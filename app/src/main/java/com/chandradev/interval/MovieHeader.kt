@@ -73,7 +73,7 @@ internal fun MovieHeader(
                     }
                 }
                 DropdownMenu(expanded = profile, onDismissRequest = { profile = false }) {
-                    listOf(Section.Watchlist, Section.Watched, Section.Shows).forEach { item ->
+                    listOf(Section.Watchlist, Section.Watched, Section.Favorites, Section.Shows).forEach { item ->
                         DropdownMenuItem(text = { Text(item.label) }, onClick = {
                             profile = false
                             navigate(item)

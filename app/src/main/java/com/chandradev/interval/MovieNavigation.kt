@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.sp
 
 internal enum class Section(val label: String) {
     Movies("Movies"), Upcoming("Upcoming"), Theatres("Theatres"), Search("Search"),
-    Shows("TV Shows"), Watchlist("Watchlist"), Watched("Watched")
+    Shows("TV Shows"), Watchlist("Watchlist"), Watched("Watched"), Favorites("Favorites")
 }
 
 private val destinations = listOf(Section.Movies, Section.Upcoming, Section.Theatres, Section.Search)

@@ -9,6 +9,8 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,6 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -48,19 +52,10 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences("library", MODE_PRIVATE)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = coral, background = ink)) {
-                var saved by remember { mutableStateOf(prefs.getStringSet("saved", null).orEmpty()) }
-                var watched by remember { mutableStateOf(prefs.getStringSet("watched", null).orEmpty()) }
+                val library = remember { Library(prefs) }
                 var place by remember { mutableStateOf(prefs.getString("place", null) ?: places.first()) }
                 ProvideTextStyle(TextStyle(fontFamily = outfit, fontSize = 16.sp)) {
-                    Interval(saved, watched, place,
-                        save = { id ->
-                            saved = saved.toggle(id)
-                            prefs.edit().putStringSet("saved", saved).apply()
-                        },
-                        watch = { id ->
-                            watched = watched.toggle(id)
-                            prefs.edit().putStringSet("watched", watched).apply()
-                        },
+                    Interval(library, place,
                         onPlace = {
                             place = it
                             prefs.edit().putString("place", it).apply()
@@ -75,8 +70,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun Interval(
-    saved: Set<String>, watched: Set<String>, place: String, save: (String) -> Unit,
-    watch: (String) -> Unit, onPlace: (String) -> Unit, exit: () -> Unit
+    library: Library, place: String, onPlace: (String) -> Unit, exit: () -> Unit
 ) {
     var section by rememberSaveable { mutableStateOf(Section.Movies) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -84,6 +78,7 @@ private fun Interval(
     var languages by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var newOnly by rememberSaveable { mutableStateOf(false) }
     val lift = rememberPosterLift()
+    val focus = LocalFocusManager.current
     val navigate: (Section) -> Unit = {
         if (section != it) {
             languages = emptyList()
@@ -91,17 +86,20 @@ private fun Interval(
             section = it
         }
     }
-    BackHandler(enabled = section != Section.Movies) { navigate(Section.Movies) }
+    BackHandler(enabled = selected == null && section != Section.Movies) { navigate(Section.Movies) }
+    BackHandler(enabled = selected != null) { selected = null }
     val titles = when (section) {
         Section.Movies, Section.Upcoming -> movieListings(section == Section.Upcoming, languages.toSet(), newOnly)
         Section.Shows -> selectTitles(Shelf.Shows, "", null)
-        Section.Watchlist -> selectTitles(Shelf.All, "", saved)
-        Section.Watched -> selectTitles(Shelf.All, "", watched)
+        Section.Watchlist -> selectTitles(Shelf.All, "", library.saved)
+        Section.Watched -> selectTitles(Shelf.All, "", library.watched)
+        Section.Favorites -> selectTitles(Shelf.All, "", library.favorites)
         Section.Search -> selectTitles(Shelf.All, query, null)
         Section.Theatres -> emptyList()
     }
 
-    Surface(color = ink, contentColor = Color.White) {
+    Surface(modifier = if (selected == null) Modifier else Modifier.clearAndSetSemantics {},
+        color = ink, contentColor = Color.White) {
         Box(Modifier.fillMaxSize().liftOverlay(lift)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             Column(Modifier.fillMaxSize()) {
@@ -127,10 +125,14 @@ private fun Interval(
                             when (section) {
                                 Section.Watchlist -> "Tap the flame on a movie or show to save it here."
                                 Section.Watched -> "Open a title and mark it watched to add it here."
+                                Section.Favorites -> "Tap the heart on a movie or show to add it here."
                                 else -> "No matches. Try another title or filter."
                             }, Modifier.padding(20.dp), color = muted
                         )
-                        else -> MovieGrid(titles, saved, lift, { selected = it.id }, save)
+                        else -> MovieGrid(titles, library.saved, lift, {
+                            focus.clearFocus()
+                            selected = it.id
+                        }, library::save)
                     }
                 }
             }
@@ -141,9 +143,16 @@ private fun Interval(
             }
         }
     }
-    catalog.find { it.id == selected }?.let { title ->
-        Details(title, title.id in saved, title.id in watched,
-            save = { save(title.id) }, watch = { watch(title.id) }, dismiss = { selected = null })
+    AnimatedVisibility(
+        visible = selected != null,
+        enter = fadeIn(tween(190)) + scaleIn(initialScale = .95f, animationSpec = tween(260)),
+        exit = fadeOut(tween(160)) + scaleOut(targetScale = .97f, animationSpec = tween(160))
+    ) {
+        val title = remember { catalog.find { it.id == selected } } ?: return@AnimatedVisibility
+        Details(title, library, dismiss = { selected = null }, navigate = {
+            selected = null
+            navigate(it)
+        })
     }
 }
 
@@ -157,37 +166,5 @@ private fun TheatreSearch(place: String) {
             val uri = Uri.parse("https://www.google.com/maps/search/?api=1&query=$query")
             context.startActivity(Intent(Intent.ACTION_VIEW, uri))
         }) { Text("Find theatres in Maps") }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun Details(
-    title: Title, saved: Boolean, watched: Boolean, save: () -> Unit, watch: () -> Unit, dismiss: () -> Unit
-) {
-    ModalBottomSheet(onDismissRequest = dismiss, containerColor = ink,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
-            Box {
-                Poster(title, Modifier.fillMaxWidth().height(340.dp))
-                Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, ink))))
-                Text(title.name, modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 22.dp),
-                    fontWeight = FontWeight.SemiBold, fontSize = 32.sp, lineHeight = 36.sp)
-            }
-            Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("${title.year}   ·   ${if (title.series) "TV Series" else "Movie"}   ·   ${title.genre}", color = muted)
-                Text(title.overview, lineHeight = 24.sp)
-                Button(watch, Modifier.fillMaxWidth()) {
-                    Text(if (watched) "Undo watched" else "Mark as watched")
-                }
-                OutlinedButton(save, Modifier.fillMaxWidth()) {
-                    Text(if (saved) "Remove from watchlist" else "Add to watchlist")
-                }
-                Text(if (title.listing == null)
-                    "This product uses the TMDB API but is not endorsed or certified by TMDB."
-                    else "Sample listing with artwork from District. Offers and audience counts are illustrative.",
-                    fontSize = 12.sp, color = muted)
-            }
-        }
     }
 }

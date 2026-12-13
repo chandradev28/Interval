@@ -13,8 +13,11 @@ data class Listing(
 )
 
 val Title.posterUrl: String
-    get() = if (listing == null) "https://image.tmdb.org/t/p/w500/$poster.jpg"
-    else "https://cdn.district.in/movies-assets/images/cinema/$poster"
+    get() = when {
+        poster.startsWith("https://") -> poster
+        listing == null -> "https://image.tmdb.org/t/p/w500/$poster.jpg"
+        else -> "https://cdn.district.in/movies-assets/images/cinema/$poster"
+    }
 
 private val hindi = listOf("Hindi")
 private val english = listOf("English")
@@ -60,10 +63,17 @@ private val cinema = listOf(
     Title("mv-242642", "Desi Kalakaar", 2026, false, "Comedy",
         "desi--kalakar--4e4f2cb0-f39e-11f1-900f-2f5458ec117e.jpg",
         "A Garhwali comedy about performers chasing a place in the spotlight.",
-        Listing("UA", listOf("Garhwali"), "10+"))
+        Listing("UA", listOf("Garhwali"), "10+")),
+    Title("movie-969681", "Spider-Man: Brand New Day", 2026, false, "Adventure",
+        "https://images.metahub.space/poster/medium/tt22084616/img",
+        "No one remembers Peter Parker. Four years after he gave up his old life to save his friends, Peter spends his days protecting New York. When his powers begin to change, he has to decide who he can trust with his secret.",
+        Listing("UA13+", dubbed, "82k+"))
 )
 
 val catalog = cinema + listOf(
+    Title("tv-224372", "A Knight of the Seven Kingdoms", 2026, true, "Action & Adventure",
+        "https://images.metahub.space/poster/medium/tt27497448/img",
+        "A century before Game of Thrones, a hedge knight named Dunk sets out for a tournament at Ashford. A boy calling himself Egg offers to be his squire. Neither expects to find himself caught in a quarrel between Targaryen princes."),
     Title("movie-693134", "Dune: Part Two", 2024, false, "Sci-Fi",
         "1pdfLvkbY9ohJlCjQH2CZjjYVvJ",
         "On Arrakis, Paul finds a home among the Fremen as a prophecy threatens to take his future out of his hands."),
@@ -88,7 +98,7 @@ enum class Shelf(val label: String) { All("All"), Movies("Movies"), Shows("TV Sh
 
 fun selectTitles(shelf: Shelf, query: String, library: Set<String>?) = catalog.filter {
     (library == null || it.id in library) &&
-        it.name.contains(query.trim(), ignoreCase = true) &&
+        it.name.replace("-", "").contains(query.trim().replace("-", ""), ignoreCase = true) &&
         (shelf == Shelf.All || it.series == (shelf == Shelf.Shows))
 }
 
