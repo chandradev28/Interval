@@ -25,16 +25,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal enum class Section(val label: String) {
-    Movies("Movies"), Upcoming("Upcoming"), Theatres("Theatres"), Search("Search"),
+    Home("Home"), Upcoming("Upcoming"), Search("Search"),
     Shows("TV Shows"), Watchlist("Watchlist"), Watched("Watched"), Favorites("Favorites")
 }
 
-private val destinations = listOf(Section.Movies, Section.Upcoming, Section.Theatres, Section.Search)
+private val destinations = listOf(Section.Home, Section.Shows, Section.Watchlist, Section.Search)
 private val glass = Brush.linearGradient(listOf(Color(0xfa29292b), Color(0xfa1f1f22)))
 
 @Composable
 internal fun MovieNavigation(section: Section, navigate: (Section) -> Unit) {
-    val selected = destinations.indexOf(section).coerceAtLeast(0)
+    val selected = when (section) {
+        Section.Watched, Section.Favorites -> 2
+        else -> destinations.indexOf(section).coerceAtLeast(0)
+    }
     BoxWithConstraints(
         Modifier.padding(horizontal = 16.dp, vertical = 0.dp).fillMaxWidth()
             .heightIn(min = 67.dp).clip(CircleShape).background(glass)
@@ -76,37 +79,33 @@ private fun TabIcon(section: Section, tint: Color) {
             fun line(x: Float, y: Float, endX: Float, endY: Float) =
                 drawLine(tint, Offset(x, y), Offset(endX, endY), stroke.width, StrokeCap.Round)
             when (section) {
-                Section.Movies -> {
-                    drawRoundRect(tint, Offset(3.5f, 10.5f), Size(17f, 10f), CornerRadius(1.6f), style = stroke)
-                    val lid = Path().apply {
-                        moveTo(3.5f, 10.5f)
-                        lineTo(2.8f, 7.5f)
-                        quadraticBezierTo(2.5f, 6.2f, 4f, 5.9f)
-                        lineTo(17.6f, 2.7f)
-                        quadraticBezierTo(19.1f, 2.4f, 19.4f, 3.8f)
-                        lineTo(20.1f, 6.6f)
+                Section.Home -> {
+                    val roof = Path().apply {
+                        moveTo(1.8f, 11.5f)
+                        lineTo(12f, 2.7f)
+                        lineTo(22.2f, 11.5f)
+                    }
+                    drawPath(roof, tint, style = stroke)
+                    line(2f, 21f, 22f, 21f)
+                    for (x in listOf(4.6f, 19.4f)) line(x, 9.5f, x, 21f)
+                    drawRoundRect(tint, Offset(10f, 14.5f), Size(4f, 6.5f), style = stroke)
+                }
+                Section.Shows -> {
+                    drawRoundRect(tint, Offset(2f, 4f), Size(20f, 14f), CornerRadius(2.5f), style = stroke)
+                    line(8f, 21f, 16f, 21f)
+                }
+                Section.Watchlist -> {
+                    val bookmark = Path().apply {
+                        moveTo(4.7f, 21f)
+                        lineTo(4.7f, 4f)
+                        quadraticBezierTo(4.7f, 2.6f, 6.3f, 2.6f)
+                        lineTo(17.7f, 2.6f)
+                        quadraticBezierTo(19.3f, 2.6f, 19.3f, 4f)
+                        lineTo(19.3f, 21f)
+                        lineTo(12f, 16.5f)
                         close()
                     }
-                    drawPath(lid, tint, style = stroke)
-                    line(7f, 5.6f, 10.5f, 8.7f)
-                    line(12.6f, 4.2f, 16.1f, 7.4f)
-                }
-                Section.Upcoming -> {
-                    drawRoundRect(tint, Offset(3f, 4f), Size(18f, 16f), CornerRadius(1f), style = stroke)
-                    line(3f, 8f, 21f, 8f)
-                    line(3f, 16f, 21f, 16f)
-                    for (x in listOf(7.5f, 12f, 16.5f)) {
-                        line(x, 4f, x, 8f)
-                        line(x, 16f, x, 20f)
-                    }
-                }
-                Section.Theatres -> {
-                    drawCircle(tint, 9.3f, Offset(11.5f, 11.5f), style = stroke)
-                    line(11.5f, 20.8f, 21.5f, 20.8f)
-                    for (center in listOf(Offset(11.5f, 6.6f), Offset(6.6f, 11.5f),
-                        Offset(16.4f, 11.5f), Offset(11.5f, 16.4f))) {
-                        drawCircle(tint, 1.55f, center)
-                    }
+                    drawPath(bookmark, tint, style = stroke)
                 }
                 Section.Search -> {
                     drawCircle(tint, 7.6f, Offset(10.4f, 10.4f), style = stroke)

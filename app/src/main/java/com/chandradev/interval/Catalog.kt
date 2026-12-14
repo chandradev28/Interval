@@ -6,10 +6,10 @@ data class Title(
     val listing: Listing? = null
 )
 
-// Snapshot for the UI prototype. These are display values, not live offers or ticket inventory.
+// Release metadata for the sample catalog.
 data class Listing(
-    val certificate: String, val languages: List<String>, val hype: String,
-    val offer: String? = null, val upcoming: Boolean = false, val reRelease: Boolean = false
+    val certificate: String, val languages: List<String>,
+    val upcoming: Boolean = false
 )
 
 val Title.posterUrl: String
@@ -23,54 +23,54 @@ private val hindi = listOf("Hindi")
 private val english = listOf("English")
 private val dubbed = listOf("English", "Hindi")
 
-private val cinema = listOf(
+private val releases = listOf(
     Title("mv-176735", "Avengers: Doomsday", 2026, false, "Action",
         "avenger-%20(1)-3e6ab470-d6ae-11f1-9d08-63dbb7fa7e8c.jpg",
         "Heroes from across the multiverse come together to face Doctor Doom.",
-        Listing("UA13+", dubbed, "855k+", "Get up to ₹200 off", upcoming = true)),
+        Listing("UA13+", dubbed, upcoming = true)),
     Title("mv-224797", "Eetha", 2026, false, "Drama",
         "eetha-8a5e70b0-e7e8-11f1-b756-af9d8eac9fe6.jpg",
         "A young performer's love of Lavani takes her from a small village to the stage.",
-        Listing("UA16+", hindi, "21.5k+", "25% off up to ₹125")),
+        Listing("UA16+", hindi)),
     Title("mv-176276", "Ramayana", 2026, false, "Adventure",
         "ramyana%20(1)%20(1)-795b1200-d45b-11f1-bcfc-6d9ff8f3eae0.jpg",
         "A prince goes into exile with his wife and brother in this retelling of the Indian epic.",
-        Listing("U", hindi, "524k+", "Get up to ₹200 off")),
+        Listing("U", hindi)),
     Title("mv-178178", "Kabhi Khushi Kabhie Gham", 2001, false, "Drama",
         "kabhi--khusi-kaabhie-gham-451dd100-f2f4-11f1-9b6c-c7e2e5fe05cf.jpg",
         "A younger brother travels to London to reunite a family divided by an old disagreement.",
-        Listing("U", hindi, "873", reRelease = true)),
+        Listing("U", hindi)),
     Title("mv-201390", "Maatrubhumi: May War Rest in Peace", 2026, false, "Drama",
         "maatrubhumi-4351bfe0-e317-11f1-8f5c-63061ed68a3c.png",
         "A soldier's family and his fellow troops face the personal cost of a border conflict.",
-        Listing("UA16+", hindi, "34k+", "25% off up to ₹125")),
+        Listing("UA16+", hindi)),
     Title("mv-201788", "Gunmaaster G9", 2026, false, "Action",
         "gum-master-G9-1287a910-df34-11f1-a060-bd63b5e9a502.jpg",
         "A dairy farmer is pulled into a dangerous conspiracy that puts his family at risk.",
-        Listing("A", hindi, "8.4k+", "25% off up to ₹125")),
+        Listing("A", hindi)),
     Title("mv-207332", "Dune: Part Three", 2026, false, "Sci-Fi",
         "poster-vertical%20(21)-23da5a10-f54f-11f1-86c6-7d86ab8253b4.jpg",
         "Paul Atreides faces the consequences of his rise to power on Arrakis.",
-        Listing("UA16+", dubbed, "93.5k+", upcoming = true)),
+        Listing("UA16+", dubbed, upcoming = true)),
     Title("mv-203156", "Violent Night 2", 2026, false, "Action",
         "_Poster-00bd4d20-909c-11f1-9ee4-17362d63e72d.jpg",
         "Santa finds himself in trouble again on his Christmas rounds.",
-        Listing("A", english, "947")),
+        Listing("A", english)),
     Title("mv-226810", "The Weight", 2026, false, "Thriller",
         "poster-vertical%20(13)-07c4da00-f3a9-11f1-900f-2f5458ec117e.jpg",
         "A father takes on a risky job during the Depression to find his way back to his daughter.",
-        Listing("UA16+", english, "686")),
+        Listing("UA16+", english)),
     Title("mv-242642", "Desi Kalakaar", 2026, false, "Comedy",
         "desi--kalakar--4e4f2cb0-f39e-11f1-900f-2f5458ec117e.jpg",
         "A Garhwali comedy about performers chasing a place in the spotlight.",
-        Listing("UA", listOf("Garhwali"), "10+")),
+        Listing("UA", listOf("Garhwali"))),
     Title("movie-969681", "Spider-Man: Brand New Day", 2026, false, "Adventure",
         "https://images.metahub.space/poster/medium/tt22084616/img",
         "No one remembers Peter Parker. Four years after he gave up his old life to save his friends, Peter spends his days protecting New York. When his powers begin to change, he has to decide who he can trust with his secret.",
-        Listing("UA13+", dubbed, "82k+"))
+        Listing("UA13+", dubbed))
 )
 
-val catalog = cinema + listOf(
+val catalog = releases + listOf(
     Title("tv-224372", "A Knight of the Seven Kingdoms", 2026, true, "Action & Adventure",
         "https://images.metahub.space/poster/medium/tt27497448/img",
         "A century before Game of Thrones, a hedge knight named Dunk sets out for a tournament at Ashford. A boy calling himself Egg offers to be his squire. Neither expects to find himself caught in a quarrel between Targaryen princes."),
@@ -105,9 +105,44 @@ fun selectTitles(shelf: Shelf, query: String, library: Set<String>?) = catalog.f
 fun Set<String>.toggle(id: String) = if (id in this) this - id else this + id
 
 fun movieListings(upcoming: Boolean, languages: Set<String>, newOnly: Boolean): List<Title> =
-    cinema.filter { title ->
-        val info = requireNotNull(title.listing)
-        (!upcoming || info.upcoming) &&
-            (!newOnly || (!info.upcoming && !info.reRelease)) &&
-            (languages.isEmpty() || info.languages.any { it in languages })
+    catalog.filter { title ->
+        val info = title.listing
+        !title.series &&
+            (!upcoming || info?.upcoming == true) &&
+            (!newOnly || (title.year == 2026 && info?.upcoming != true)) &&
+            (languages.isEmpty() || (info?.languages ?: english).any { it in languages })
     }
+
+internal enum class SearchTab(val label: String) {
+    All("All"), Shows("Shows"), Movies("Movies"), Upcoming("Upcoming"),
+    Watchlist("Watchlist"), Favorites("Favorites"), Watched("Watched")
+}
+
+internal fun searchTitles(
+    tab: SearchTab, query: String, saved: Set<String>, favorites: Set<String>, watched: Set<String>
+): List<Title> {
+    val scope = when (tab) {
+        SearchTab.Watchlist -> saved
+        SearchTab.Watched -> watched
+        SearchTab.Favorites -> favorites
+        else -> null
+    }
+    val shelf = when (tab) {
+        SearchTab.Shows -> Shelf.Shows
+        SearchTab.Movies, SearchTab.Upcoming -> Shelf.Movies
+        else -> Shelf.All
+    }
+    return selectTitles(shelf, query, scope).filter {
+        tab != SearchTab.Upcoming || it.listing?.upcoming == true
+    }
+}
+
+// Sample city selections until regional discovery feeds are connected.
+internal fun cityPicks(titles: List<Title>, city: String): List<Title> {
+    val ids = when (city) {
+        "Mumbai" -> listOf("mv-224797", "mv-201788", "mv-178178", "tv-1396")
+        "Bengaluru" -> listOf("movie-969681", "mv-207332", "tv-224372", "movie-157336")
+        else -> listOf("mv-176735", "mv-224797", "mv-176276", "mv-201390")
+    }
+    return titles.sortedBy { ids.indexOf(it.id).takeIf { index -> index >= 0 } ?: ids.size }
+}

@@ -65,7 +65,7 @@ internal fun Details(title: Title, library: Library, dismiss: () -> Unit, naviga
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         Spacer(Modifier.height(width * .78f))
                         TitleLogo(title, width)
-                        Metadata(title, progress, rating, rate)
+                        Metadata(title, progress, rating, library.showScores, rate)
                         Spacer(Modifier.height(16.dp))
                         TrackingActions(title, library, progress, rating,
                             toggle = { record(progress.markAll(facts, !progress.watched, today())) },
@@ -86,16 +86,6 @@ internal fun Details(title: Title, library: Library, dismiss: () -> Unit, naviga
                                 Text("Details", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                                 Spacer(Modifier.height(5.dp))
                                 FactPanel(title)
-                                Text("Sample metadata and scores · Artwork via MetaHub, TMDB and District",
-                                    color = secondary, fontSize = 12.sp, lineHeight = 16.sp,
-                                    modifier = Modifier.padding(top = 16.dp))
-                                if (title.listing == null) {
-                                    Text("This product uses the TMDB API but is not endorsed or certified by TMDB.",
-                                        color = secondary, fontSize = 12.sp, lineHeight = 16.sp)
-                                } else {
-                                    Text("Offers and audience counts are illustrative.",
-                                        color = secondary, fontSize = 12.sp)
-                                }
                             }
                         }
                     }
@@ -125,12 +115,12 @@ private fun RoundAction(icon: ImageVector, label: String, tint: Color, action: (
 }
 
 @Composable
-private fun Metadata(title: Title, progress: Progress, rating: Int, rate: (Int) -> Unit) {
+private fun Metadata(title: Title, progress: Progress, rating: Int, showScores: Boolean, rate: (Int) -> Unit) {
     val facts = title.facts
     Text(facts.date, fontSize = 14.sp, lineHeight = 20.sp, color = secondary)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(title.genre, fontSize = 14.sp, lineHeight = 20.sp, color = secondary)
-        facts.score?.let {
+        if (showScores) facts.score?.let {
             Spacer(Modifier.width(6.dp))
             Icon(Icons.Rounded.Star, "Audience score", Modifier.size(16.dp), tint = Color(0xff1395ad))
             Text(it, fontSize = 14.sp, color = secondary)

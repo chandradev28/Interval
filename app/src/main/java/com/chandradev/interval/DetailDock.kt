@@ -57,7 +57,7 @@ internal fun DetailDock(haze: HazeState, title: Title, library: Library, navigat
         } else {
             Row(Modifier.weight(1f).frost(haze).padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                DockItem(Icons.Rounded.Movie, "Home") { navigate(Section.Movies) }
+                DockItem(Icons.Rounded.Movie, "Home") { navigate(Section.Home) }
                 Box(Modifier.weight(1f)) {
                     Row {
                         DockItem(Icons.Rounded.Weekend, "Library") { menu = true }

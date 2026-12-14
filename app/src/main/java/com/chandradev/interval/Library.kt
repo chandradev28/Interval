@@ -25,6 +25,36 @@ internal data class Progress(
 }
 
 internal class Library(private val prefs: SharedPreferences) {
+    var displayName by mutableStateOf(prefs.getString("displayName", null) ?: "Cinephile")
+        private set
+    var showScores by mutableStateOf(prefs.getBoolean("scores", true))
+        private set
+    var hideWatched by mutableStateOf(prefs.getBoolean("hideWatched", false))
+        private set
+    var reduceMotion by mutableStateOf(prefs.getBoolean("reduceMotion", false))
+        private set
+
+    fun rename(name: String) {
+        displayName = name.trim()
+        prefs.edit().putString("displayName", displayName).apply()
+    }
+
+    fun toggleScores() {
+        showScores = !showScores
+        prefs.edit().putBoolean("scores", showScores).apply()
+    }
+
+    fun toggleHideWatched() {
+        hideWatched = !hideWatched
+        prefs.edit().putBoolean("hideWatched", hideWatched).apply()
+    }
+
+    fun toggleMotion() {
+        reduceMotion = !reduceMotion
+        prefs.edit().putBoolean("reduceMotion", reduceMotion).apply()
+    }
+
+    private val progressUpdates = androidx.compose.runtime.mutableStateMapOf<String, Progress>()
     private fun ids(key: String) = prefs.getStringSet(key, null).orEmpty().toSet()
     var saved by mutableStateOf(ids("saved"))
         private set
@@ -50,6 +80,7 @@ internal class Library(private val prefs: SharedPreferences) {
     }
 
     fun progress(title: Title): Progress {
+        progressUpdates[title.id]?.let { return it }
         val complete = title.id in watched
         // Older app versions only stored a whole-show watched flag.
         val episodes = if (complete) title.facts.episodes else ids("episodes-${title.id}")
@@ -57,6 +88,7 @@ internal class Library(private val prefs: SharedPreferences) {
     }
 
     fun record(id: String, value: Progress) {
+        progressUpdates[id] = value
         watched = if (value.watched) watched + id else watched - id
         prefs.edit().putStringSet("watched", watched)
             .putStringSet("episodes-$id", value.episodes)

@@ -1,7 +1,7 @@
 package com.chandradev.interval
 
-import android.content.Intent
-import android.net.Uri
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -14,8 +14,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -23,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
@@ -72,99 +69,102 @@ class MainActivity : ComponentActivity() {
 private fun Interval(
     library: Library, place: String, onPlace: (String) -> Unit, exit: () -> Unit
 ) {
-    var section by rememberSaveable { mutableStateOf(Section.Movies) }
-    var query by rememberSaveable { mutableStateOf("") }
+    var section by rememberSaveable { mutableStateOf(Section.Home) }
+    var profile by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
-    var languages by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    var newOnly by rememberSaveable { mutableStateOf(false) }
-    val lift = rememberPosterLift()
+    var origin by remember { mutableStateOf(Rect.Zero) }
+    val holder = rememberSaveableStateHolder()
     val focus = LocalFocusManager.current
     val navigate: (Section) -> Unit = {
-        if (section != it) {
-            languages = emptyList()
-            newOnly = false
-            section = it
+        focus.clearFocus()
+        profile = false
+        section = it
+    }
+    val back: () -> Unit = {
+        when {
+            selected != null -> selected = null
+            profile -> profile = false
+            section != Section.Home -> navigate(Section.Home)
+            else -> exit()
         }
     }
-    BackHandler(enabled = selected == null && section != Section.Movies) { navigate(Section.Movies) }
-    BackHandler(enabled = selected != null) { selected = null }
+    BackHandler(enabled = selected != null || profile || section != Section.Home) { back() }
+    val open: OpenTitle = { title, bounds ->
+        focus.clearFocus()
+        origin = bounds
+        selected = title.id
+    }
+    val lift = rememberPosterLift()
+    val hidden = profile || selected != null
+    Surface(modifier = if (hidden) Modifier.clearAndSetSemantics {} else Modifier,
+        color = ink, contentColor = Color.White) {
+        Box(Modifier.fillMaxSize().liftOverlay(lift)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+            holder.SaveableStateProvider(section.name) {
+                if (section == Section.Search) {
+                    SearchPage(place, library, back, open)
+                } else {
+                    Browse(section, library, place, onPlace, { profile = true }, back, navigate, lift, open)
+                }
+            }
+            if (WindowInsets.ime.asPaddingValues().calculateBottomPadding() == 0.dp) {
+                Box(Modifier.align(Alignment.BottomCenter)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, ink.copy(.9f))))
+                    .navigationBarsPadding().padding(bottom = 16.dp)) {
+                    MovieNavigation(section, navigate)
+                }
+            }
+        }
+    }
+    AnimatedVisibility(visible = profile,
+        enter = fadeIn(tween(165)) + slideInHorizontally(tween(230)) { it / 6 },
+        exit = fadeOut(tween(140)) + slideOutHorizontally(tween(180)) { it / 6 }) {
+        ProfilePage(library, place, onPlace, back, navigate)
+    }
+    PosterTransition(selected, origin, library, dismiss = { selected = null }, navigate = {
+        selected = null
+        navigate(it)
+    })
+}
+
+@Composable
+private fun Browse(
+    section: Section, library: Library, place: String, onPlace: (String) -> Unit,
+    onProfile: () -> Unit, back: () -> Unit, navigate: (Section) -> Unit,
+    lift: PosterLift, open: OpenTitle
+) {
+    var languages by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var newOnly by rememberSaveable { mutableStateOf(false) }
+    val hideWatched = library.hideWatched && section in listOf(Section.Home, Section.Shows)
     val titles = when (section) {
-        Section.Movies, Section.Upcoming -> movieListings(section == Section.Upcoming, languages.toSet(), newOnly)
+        Section.Home, Section.Upcoming -> movieListings(section == Section.Upcoming, languages.toSet(), newOnly)
         Section.Shows -> selectTitles(Shelf.Shows, "", null)
         Section.Watchlist -> selectTitles(Shelf.All, "", library.saved)
         Section.Watched -> selectTitles(Shelf.All, "", library.watched)
         Section.Favorites -> selectTitles(Shelf.All, "", library.favorites)
-        Section.Search -> selectTitles(Shelf.All, query, null)
-        Section.Theatres -> emptyList()
-    }
-
-    Surface(modifier = if (selected == null) Modifier else Modifier.clearAndSetSemantics {},
-        color = ink, contentColor = Color.White) {
-        Box(Modifier.fillMaxSize().liftOverlay(lift)
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
-            Column(Modifier.fillMaxSize()) {
-                MovieHeader(section, place, onPlace, navigate,
-                    back = { if (section == Section.Movies) exit() else navigate(Section.Movies) }
-                ) {
-                    when (section) {
-                        Section.Movies, Section.Upcoming -> MovieFilters(
-                            languages.toSet(), { languages = it.toList() }, newOnly, { newOnly = it },
-                            upcoming = section == Section.Upcoming
-                        )
-                        Section.Search -> OutlinedTextField(query, { query = it }, singleLine = true,
-                            leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                            placeholder = { Text("Find movies and shows") }, shape = pill,
-                            modifier = Modifier.fillMaxWidth().padding(16.dp))
-                        else -> Spacer(Modifier.height(10.dp))
-                    }
-                }
-                key(section, languages, newOnly, query) {
-                    when {
-                        section == Section.Theatres -> TheatreSearch(place)
-                        titles.isEmpty() -> Text(
-                            when (section) {
-                                Section.Watchlist -> "Tap the flame on a movie or show to save it here."
-                                Section.Watched -> "Open a title and mark it watched to add it here."
-                                Section.Favorites -> "Tap the heart on a movie or show to add it here."
-                                else -> "No matches. Try another title or filter."
-                            }, Modifier.padding(20.dp), color = muted
-                        )
-                        else -> MovieGrid(titles, library.saved, lift, {
-                            focus.clearFocus()
-                            selected = it.id
-                        }, library::save)
-                    }
-                }
-            }
-            Box(Modifier.align(Alignment.BottomCenter)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, ink.copy(.9f))))
-                .navigationBarsPadding().imePadding().padding(bottom = 16.dp)) {
-                MovieNavigation(section, navigate)
+        Section.Search -> emptyList()
+    }.filterNot { hideWatched && it.id in library.watched }
+    Column(Modifier.fillMaxSize()) {
+        MovieHeader(section, place, onPlace, onProfile, back) {
+            if (section == Section.Home || section == Section.Upcoming) {
+                MovieFilters(languages.toSet(), { languages = it.toList() }, newOnly, { newOnly = it },
+                    upcoming = section == Section.Upcoming, openUpcoming = { navigate(Section.Upcoming) })
+            } else {
+                Spacer(Modifier.height(10.dp))
             }
         }
-    }
-    AnimatedVisibility(
-        visible = selected != null,
-        enter = fadeIn(tween(190)) + scaleIn(initialScale = .95f, animationSpec = tween(260)),
-        exit = fadeOut(tween(160)) + scaleOut(targetScale = .97f, animationSpec = tween(160))
-    ) {
-        val title = remember { catalog.find { it.id == selected } } ?: return@AnimatedVisibility
-        Details(title, library, dismiss = { selected = null }, navigate = {
-            selected = null
-            navigate(it)
-        })
-    }
-}
-
-@Composable
-private fun TheatreSearch(place: String) {
-    val context = LocalContext.current
-    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Cinemas near $place", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-        OutlinedButton({
-            val query = Uri.encode("movie theatres near $place")
-            val uri = Uri.parse("https://www.google.com/maps/search/?api=1&query=$query")
-            context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-        }) { Text("Find theatres in Maps") }
+        key(languages, newOnly) {
+            if (titles.isEmpty()) {
+                Text(when (section) {
+                    Section.Watchlist -> "Tap a bookmark to add a movie or show here."
+                    Section.Watched -> "Open a title and mark it watched to add it here."
+                    Section.Favorites -> "Tap the heart on a movie or show to add it here."
+                    else -> if (hideWatched) "No unwatched titles here. Check your filters or profile settings."
+                        else "No matches. Try another filter."
+                }, Modifier.padding(20.dp), color = muted)
+            } else {
+                MovieGrid(titles, library, lift, open)
+            }
+        }
     }
 }

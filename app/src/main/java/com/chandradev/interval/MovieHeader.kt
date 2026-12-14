@@ -29,11 +29,11 @@ private val headerBackground = Brush.verticalGradient(listOf(Color(0xff19191b), 
 @Composable
 internal fun MovieHeader(
     section: Section, place: String, onPlace: (String) -> Unit,
-    navigate: (Section) -> Unit, back: () -> Unit,
+    onProfile: () -> Unit, back: () -> Unit,
     controls: @Composable () -> Unit
 ) {
     var locations by remember { mutableStateOf(false) }
-    var profile by remember { mutableStateOf(false) }
+
     Column(Modifier.fillMaxWidth().background(headerBackground)
         .padding(top = maxOf(40.dp, WindowInsets.statusBars.asPaddingValues().calculateTopPadding()))) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 1.dp),
@@ -63,21 +63,13 @@ internal fun MovieHeader(
                 }
             }
             Box(Modifier.padding(end = 5.dp)) {
-                IconButton({ profile = true }) {
+                IconButton(onProfile) {
                     Box(Modifier.size(36.dp).clip(CircleShape)
                         .background(Brush.sweepGradient(listOf(Color(0xff444448), Color(0xff414143),
                             Color(0xff444448), Color(0xff454549), Color(0xff9389d0))))
                         .padding(2.dp).background(Color(0xffadadaf), CircleShape)) {
-                        Icon(Icons.Rounded.Person, "Your library", Modifier.size(32.dp).offset(y = 3.dp),
+                        Icon(Icons.Rounded.Person, "Profile and settings", Modifier.size(32.dp).offset(y = 3.dp),
                             tint = Color(0xff1e1e21))
-                    }
-                }
-                DropdownMenu(expanded = profile, onDismissRequest = { profile = false }) {
-                    listOf(Section.Watchlist, Section.Watched, Section.Favorites, Section.Shows).forEach { item ->
-                        DropdownMenuItem(text = { Text(item.label) }, onClick = {
-                            profile = false
-                            navigate(item)
-                        })
                     }
                 }
             }
@@ -89,13 +81,14 @@ internal fun MovieHeader(
 @Composable
 internal fun MovieFilters(
     languages: Set<String>, onLanguages: (Set<String>) -> Unit,
-    newOnly: Boolean, onNew: (Boolean) -> Unit, upcoming: Boolean
+    newOnly: Boolean, onNew: (Boolean) -> Unit, upcoming: Boolean, openUpcoming: () -> Unit
 ) {
     var filtering by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
         .padding(horizontal = 16.dp, vertical = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterPill("Filters", languages.isNotEmpty() || newOnly, true) { filtering = true }
+        if (!upcoming) FilterPill("Upcoming", false, click = openUpcoming)
         languageChoices.take(2).forEach { lang ->
             FilterPill(lang, lang in languages) { onLanguages(languages.toggle(lang)) }
         }

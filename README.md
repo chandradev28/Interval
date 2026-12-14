@@ -2,11 +2,11 @@
 
 An Android movie and TV tracker built with Kotlin, Jetpack Compose and Coil.
 
-Tap a poster for full-screen details. Hold a card to lift it, drag it across the screen, and release to spring back. The flame saves a title to the watchlist. The heart on the details page adds it to Favorites. Both lists, ratings, watched dates and episode progress are stored on this device.
+Tap any poster to expand it into full-screen details. Hold a grid card to lift it, drag it across the screen, and release to spring back. The bookmark saves a title to the watchlist. The heart on the details page adds it to Favorites. Both lists, ratings, watched dates and episode progress are stored on this device.
 
-Search for **Spider-Man** or **A Knight of the Seven Kingdoms** to see the two layouts. Tap a star to rate a title or open the three-dot menu to clear the rating. For shows, switch to Episodes to track individual episodes. Completing every episode marks the series watched. The profile menu opens TV shows and saved lists.
+Search under Movies for **Spider-Man** or under Shows for **A Knight of the Seven Kingdoms**. Tap a star to rate a title or open the three-dot menu to clear the rating. For shows, switch to Episodes to track individual episodes. Completing every episode marks the series watched.
 
-Movies and Upcoming use a sample catalog with illustrative offers, audience scores, taglines and hype counts. The location picker changes the theatre search in Maps. It doesn't request GPS access or change the sample catalog. Live metadata, ratings from external services and account sync are future work.
+Tap the profile icon to edit your name, view your library, choose a location or manage audience scores, watched titles and poster motion. The city picker changes the sample selections in Search without using GPS. Regional trends, release information and audience scores use sample data. Live metadata and account sync are future work.
 
 ## Build
 
