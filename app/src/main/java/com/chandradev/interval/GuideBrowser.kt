@@ -20,10 +20,18 @@ import kotlinx.coroutines.CancellationException
 import java.time.LocalDate
 
 internal fun shortlist(available: List<Service>, market: String): List<Service> {
-    val names = if (market == "US") listOf(listOf("hulu"), listOf("hbomax", "max"))
-        else listOf(listOf("netflix"), listOf("amazonprimevideo", "primevideo"),
-            listOf("appletv", "appletvplus"), listOf("jiohotstar", "hotstar", "disneyhotstar"),
-            listOf("sonyliv"), listOf("zee5"), listOf("mubi"))
+    val names = if (market == "US") listOf(
+        listOf("hulu"), listOf("hbomax", "max"), listOf("disney", "disneyplus"),
+        listOf("paramount", "paramountplus", "paramountpluspremium", "paramountplusessential"),
+        listOf("peacock", "peacockpremium"), listOf("criterionchannel", "thecriterionchannel"),
+        listOf("shudder")
+    ) else listOf(
+        listOf("netflix"), listOf("amazonprimevideo", "primevideo"),
+        listOf("appletv", "appletvplus"), listOf("jiohotstar", "hotstar", "disneyhotstar"),
+        listOf("sonyliv"), listOf("zee5"), listOf("mubi"), listOf("sunnxt"), listOf("aha"),
+        listOf("amazonmxplayer", "mxplayer"), listOf("lionsgateplay"), listOf("crunchyroll"),
+        listOf("discovery", "discoveryplus")
+    )
     val byName = available.associateBy { it.name.lowercase().filter(Char::isLetterOrDigit) }
     return names.mapNotNull { aliases -> aliases.firstNotNullOfOrNull { byName[it] } }
         .map { it.copy(market = market) }

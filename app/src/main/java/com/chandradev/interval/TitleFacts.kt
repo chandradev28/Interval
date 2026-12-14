@@ -11,7 +11,8 @@ data class TitleFacts(
     val seasons: List<Int> = emptyList(),
     val ongoing: Boolean = false,
     val episodeNames: List<String> = emptyList(),
-    val backdropOverride: String? = null
+    val backdropOverride: String? = null,
+    val tvdbId: Int? = null
 ) {
     val logo get() = imdb?.let { "https://images.metahub.space/logo/medium/$it/img" }
     val backdrop get() = backdropOverride ?: imdb?.let { "https://images.metahub.space/background/medium/$it/img" }

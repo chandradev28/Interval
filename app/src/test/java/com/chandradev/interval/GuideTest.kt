@@ -44,10 +44,19 @@ class GuideTest {
         assertTrue(shortlist(emptyList(), "IN").isEmpty())
     }
 
+    @Test fun twentyStreamingBrandsAcrossMarkets() {
+        val services = listOf("Netflix", "Amazon Prime Video", "Apple TV+", "JioHotstar", "Sony LIV",
+            "ZEE5", "MUBI", "Sun NXT", "aha", "Amazon MX Player", "Lionsgate Play", "Crunchyroll",
+            "discovery+", "Hulu", "HBO Max", "Disney+", "Paramount+", "Peacock Premium",
+            "Criterion Channel", "Shudder", "Unlisted").mapIndexed { i, name -> Service(i+1, name, null) }
+        val selected = shortlist(services, "IN") + shortlist(services, "US")
+        assertEquals((1..20).toList(), selected.map { it.id })
+    }
+
     @Test fun showDetailsRoundTripAndIgnoreSpecials() {
         val json = JSONObject("""{
             "id":878787, "name":"Nightfall", "first_air_date":"2026-01-01", "vote_average":8.0,
-            "external_ids":{"imdb_id":"tt1234567"},
+            "external_ids":{"imdb_id":"tt1234567","tvdb_id":321},
             "credits":{"cast":[{"name":"Mira","character":"Jo","profile_path":"/m.jpg"}]},
             "seasons":[{"season_number":0,"episode_count":4},{"season_number":1,"episode_count":6}],
             "watch/providers":{"results":{
@@ -69,6 +78,7 @@ class GuideTest {
         val restored = restoreTitle(result.title!!.snapshot())
         assertEquals("tv-878787",restored.id)
         assertEquals("tt1234567",restored.facts.imdb)
+        assertEquals(321, restored.facts.tvdbId)
         assertEquals(6,restored.facts.episodes.size)
         assertEquals("4.0",restored.facts.score)
     }

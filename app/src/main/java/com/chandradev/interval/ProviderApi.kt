@@ -28,8 +28,7 @@ internal data class Enrichment(
     val tmdbScore: String? = null,
     val ratings: Map<String, String> = emptyMap(),
     val awards: String? = null,
-    val episodeImages: Map<String, String> = emptyMap(),
-    val episodeNames: Map<String, String> = emptyMap(),
+    val seriesId: Int? = null,
     val title: Title? = null,
     val guide: Guide? = null
 )
@@ -69,14 +68,6 @@ internal fun readRatings(array: JSONArray): Map<String, String> = buildMap {
             else -> if (value <= 100) "${value.toInt()}%" else continue
         }
         put(name, display)
-    }
-}
-
-internal fun readEpisodeNames(array: JSONArray, known: Set<String>): Map<String, String> = buildMap {
-    for (i in 0 until array.length()) {
-        val row = array.optJSONObject(i) ?: continue
-        val id = "S${row.optInt("seasonNumber")}E${row.optInt("number")}"
-        if (id in known) row.text("name")?.let { put(id, it) }
     }
 }
 
@@ -200,17 +191,16 @@ internal object ProviderApi {
                 val base = "https://api4.thetvdb.com/v4"
                 val series = request("$base/search/remoteid/$id", token)
                     .optJSONArray("data")?.optJSONObject(0)?.optJSONObject("series") ?: return Enrichment()
-                val number = series.getInt("id")
-                val data = request("$base/series/$number/episodes/default?page=0", token).optJSONObject("data")
-                Enrichment(
-                    overview = series.text("overview") ?: data?.optJSONObject("series")?.text("overview"),
-                    episodeImages = data?.rows("episodes").orEmpty().mapNotNull { row ->
-                        val image = row.text("image")?.takeIf { it.startsWith("https://") } ?: return@mapNotNull null
-                        "S${row.optInt("seasonNumber")}E${row.optInt("number")}" to image
-                    }.toMap(),
-                    episodeNames = readEpisodeNames(data?.optJSONArray("episodes") ?: JSONArray(), title.facts.episodes)
-                )
+                Enrichment(overview = series.text("overview"), seriesId = series.getInt("id"))
             }
+        }
+    }
+
+    fun tvSeason(credential: Credential, id: Int, season: Int, checkActive: () -> Unit): JSONObject {
+        val token = tvLogin(credential)
+        return collectTvSeason(season) { page ->
+            checkActive()
+            request("https://api4.thetvdb.com/v4/series/$id/episodes/official?season=$season&page=$page", token)
         }
     }
 }

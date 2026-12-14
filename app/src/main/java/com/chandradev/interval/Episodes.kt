@@ -55,23 +55,8 @@ internal fun EpisodeList(
             }
         }
     }
-    val remote = title.tmdbId
-    val connections = LocalConnections.current
-    var episodes by remember(remote, season, connections.revision) {
-        mutableStateOf(emptyMap<Int, org.json.JSONObject>())
-    }
-    if (remote != null && connections.enabled(Provider.TMDB)) {
-        LaunchedEffect(remote, season, connections.revision) {
-            try {
-                val entries = connections.query("tv/$remote/season/$season").rows("episodes")
-                episodes = entries.associateBy { it.optInt("episode_number") }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // Retain TVDB names and local progress offline.
-            }
-        }
-    }
+    val tmdbRows = seasonRows(Provider.TMDB, title.tmdbId, season)
+    val tvdbRows = seasonRows(Provider.TVDB, facts.tvdbId ?: tvdb?.seriesId, season)
     val total = facts.seasons[season - 1]
     val done = (1..total).count { "S${season}E$it" in progress.episodes }
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -86,17 +71,25 @@ internal fun EpisodeList(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                val episode = episodes[number]
-                val image = episode?.image("still_path", "w300") ?: tvdb?.episodeImages?.get(id)
+                val primary = tmdbRows?.optJSONObject(number.toString())
+                val fallback = tvdbRows?.optJSONObject(number.toString())
+                fun field(key: String) = primary?.text(key) ?: fallback?.text(key)
+                val image = field("image")
                     ?: facts.backdrop ?: title.posterUrl
                 AsyncImage(image, null, Modifier.width(100.dp).aspectRatio(16f / 9f)
                     .clip(RoundedCornerShape(10.dp)).background(ink), contentScale = ContentScale.Crop)
                 Column(Modifier.weight(1f)) {
-                    val name = episode?.text("name") ?: tvdb?.episodeNames?.get(id)
+                    val name = field("name")
                     Text(if (name != null) "$number. $name" else "Episode $number",
                         fontSize = 15.sp, lineHeight = 19.sp)
-                    displayDate(episode?.text("air_date"))?.let {
+                    displayDate(field("date"))?.let {
                         Text(it, fontSize = 12.sp, color = muted)
+                    }
+                    field("overview")?.let { synopsis ->
+                        var expanded by remember(title.id, id) { mutableStateOf(false) }
+                        Text(if (expanded) synopsis else "Synopsis", Modifier.clickable { expanded = !expanded }
+                            .padding(vertical = 5.dp), fontSize = 12.sp, lineHeight = 16.sp,
+                            color = if (expanded) muted else pink)
                     }
                 }
                 Icon(if (watched) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
@@ -105,5 +98,32 @@ internal fun EpisodeList(
             if (number != total) HorizontalDivider(Modifier.padding(start = 16.dp),
                 thickness = .5.dp, color = Color.White.copy(.15f))
         }
+    }
+}
+
+@Composable
+private fun seasonRows(provider: Provider, series: Int?, season: Int): org.json.JSONObject? {
+    val connections = LocalConnections.current
+    if (series == null || !connections.enabled(provider)) return null
+    return key(provider, series, season, connections.revision) {
+        var rows by remember { mutableStateOf<org.json.JSONObject?>(null) }
+        var attempt by remember { mutableIntStateOf(0) }
+        var failure by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(attempt) {
+            failure = null
+            try {
+                rows = connections.season(provider, series, season)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failure = providerHint(e)
+            }
+        }
+        failure?.let { reason ->
+            GlassButton({ attempt++ }, Modifier.padding(top = 8.dp)) {
+                Text("${provider.label} · $reason  Retry", fontSize = 13.sp)
+            }
+        }
+        rows
     }
 }

@@ -36,7 +36,7 @@ internal fun JSONObject.asTitle(tv: Boolean): Title? {
 internal fun Title.snapshot(): String = JSONObject().apply {
     put("id",id); put("name",name); put("tv",series); put("year",year); put("genre",genre)
     put("poster",posterUrl); put("overview",overview); put("number",tmdbId)
-    put("imdb",facts.imdb); put("date",facts.date); put("runtime",facts.runtime); put("score",facts.score)
+    put("tvdb",facts.tvdbId); put("imdb",facts.imdb); put("date",facts.date); put("runtime",facts.runtime); put("score",facts.score)
     put("tagline",facts.tagline); put("studio",facts.studio); put("counts",JSONArray(facts.seasons))
     put("ongoing",facts.ongoing); put("art",facts.backdropOverride)
 }.toString()
@@ -45,7 +45,7 @@ internal fun restoreTitle(raw: String): Title = with(JSONObject(raw)) {
     val counts = getJSONArray("counts")
     val facts = TitleFacts(text("imdb"),getString("date"),text("runtime"),text("score"),optString("tagline"),
         text("studio"),List(counts.length()) { counts.getInt(it) },optBoolean("ongoing"),
-        backdropOverride = text("art"))
+        backdropOverride = text("art"), tvdbId = optInt("tvdb").takeIf { it > 0 })
     val id = getString("id")
     Title(id,getString("name"),getInt("year"),getBoolean("tv"),getString("genre"),getString("poster"),
         optString("overview"),null,getInt("number"),facts)

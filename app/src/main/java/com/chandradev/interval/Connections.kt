@@ -8,6 +8,7 @@ import kotlinx.coroutines.*
 internal val LocalConnections = staticCompositionLocalOf<Connections> { error("Missing connections") }
 
 internal class Connections(context: Context) {
+    private val seasons = SeasonCache(java.io.File(context.cacheDir, "seasons-v1"))
     private val vault = ProviderVault(context)
     private val prefs = context.getSharedPreferences("provider_options", Context.MODE_PRIVATE)
     private val configured = mutableStateMapOf<Provider, Boolean>()
@@ -75,6 +76,17 @@ internal class Connections(context: Context) {
         }
     }
 
+    suspend fun season(provider: Provider, series: Int, number: Int) = withContext(Dispatchers.IO) {
+        seasons.load(provider, series, number) {
+            val key = credential(provider)
+            when (provider) {
+                Provider.TMDB -> tmdbSeason(ProviderApi.tmdb(key, "tv/$series/season/$number"), number)
+                Provider.TVDB -> ProviderApi.tvSeason(key, series, number) { ensureActive() }
+                else -> error("Unsupported episode provider")
+            }
+        }
+    }
+
     suspend fun details(provider: Provider, title: Title, market: String): Enrichment {
         val key = provider to "${title.id}-$market"
         cache[key]?.let { (expires, value) -> if (SystemClock.elapsedRealtime() < expires) return value }
@@ -107,7 +119,8 @@ internal fun rememberEnrichment(title: Title, market: String): LiveDetails {
     Provider.entries.forEach { provider ->
         if (connections.enabled(provider) &&
             (provider == Provider.TMDB || resolved.facts.imdb != null) &&
-            (provider != Provider.TVDB || resolved.series)) {
+            (provider != Provider.TVDB || (resolved.series &&
+                (resolved.facts.tvdbId == null || resolved.overview.isBlank())))) {
             key(provider) {
                 val target = if (provider == Provider.TMDB) title else resolved
                 LaunchedEffect(live, live.retry, target.facts.imdb) {
