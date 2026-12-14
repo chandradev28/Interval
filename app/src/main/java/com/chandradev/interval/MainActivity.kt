@@ -142,7 +142,7 @@ private fun Browse(
     }
     Column(Modifier.fillMaxSize().topGlow()) {
         MovieHeader(section, onProfile, back)
-        if (section in listOf(Section.Home, Section.Shows, Section.Upcoming, Section.Calendar)) {
+        if (section in listOf(Section.Home, Section.Upcoming, Section.Calendar)) {
             if (LocalConnections.current.enabled(Provider.TMDB)) {
                 if (section == Section.Calendar) ReleaseCalendar(library, open)
                 else GuideBrowser(section, library, lift, open)

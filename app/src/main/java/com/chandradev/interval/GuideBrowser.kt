@@ -5,6 +5,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,7 +43,46 @@ internal fun shortlist(available: List<Service>, market: String): List<Service> 
 
 @Composable
 internal fun GuideBrowser(section: Section, library: Library, lift: PosterLift, open: OpenTitle) {
-    val tv = section == Section.Shows
+    val tv = section == Section.Home && library.homeShows
+    // Keep requests, scroll position and type-specific filters scoped to this feed.
+    key(tv) { BrowseFeed(section, tv, library, lift, open) }
+}
+
+@Composable
+private fun HomeTypeMenu(tv: Boolean, choose: (Boolean) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(Modifier.padding(top = 12.dp)) {
+        Row(Modifier.clickable(role = Role.Button, onClickLabel = "Switch between movies and TV shows") {
+            expanded = true
+        }.heightIn(min = 46.dp).padding(end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(if (tv) "TV Shows" else "Movies", fontWeight = FontWeight.SemiBold, fontSize = 23.sp)
+            Icon(if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                null, Modifier.size(22.dp), tint = muted)
+        }
+        DropdownMenu(expanded, { expanded = false }, shape = RoundedCornerShape(20.dp),
+            containerColor = Color(0xf2222028), tonalElevation = 0.dp,
+            border = BorderStroke(1.dp, Color.White.copy(.2f))) {
+            Column(Modifier.width(192.dp).padding(horizontal = 7.dp).glass(RoundedCornerShape(15.dp))) {
+                listOf(false, true).forEach { shows ->
+                    val active = shows == tv
+                    Row(Modifier.fillMaxWidth().clickable {
+                        expanded = false
+                        if (!active) choose(shows)
+                    }.padding(horizontal = 12.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(if (shows) Icons.Rounded.Tv else Icons.Rounded.Movie, null, Modifier.size(21.dp))
+                        Text(if (shows) "TV Shows" else "Movies", Modifier.weight(1f), fontSize = 16.sp)
+                        if (active) Icon(Icons.Rounded.Check, "Selected", Modifier.size(19.dp), tint = pink)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrowseFeed(section: Section, tv: Boolean, library: Library, lift: PosterLift, open: OpenTitle) {
     val connections = LocalConnections.current
     var feed by rememberSaveable { mutableStateOf(if (section == Section.Upcoming) Feed.Upcoming else Feed.Popular) }
     val services = library.providers
@@ -53,7 +96,7 @@ internal fun GuideBrowser(section: Section, library: Library, lift: PosterLift, 
     var mood by rememberSaveable { mutableStateOf("") }
     var award by rememberSaveable { mutableStateOf("") }
     var personal by rememberSaveable { mutableStateOf(false) }
-    val taste = rememberTaste(library)
+    val taste = rememberTaste(library).filter { it.title.series == tv }
     var providers by remember { mutableStateOf(emptyList<Service>()) }
     var serviceError by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
@@ -140,12 +183,14 @@ internal fun GuideBrowser(section: Section, library: Library, lift: PosterLift, 
                 }
             }
             serviceError?.let { GlassButton({ retry++ }) { Text("Reload streaming services") } }
-            if (home) HomeShelves(library, taste, pool, lift, open)
+            if (section == Section.Home) HomeTypeMenu(tv, library::chooseHomeShows)
+            if (home) HomeShelves(tv, library, taste, pool, lift, open)
             if (personal && taste.isEmpty()) Text("Like or rate titles to personalize these results.",
                 Modifier.padding(top = 12.dp), color = muted)
-            Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (personal) "For you" else if (tv) "TV shows" else if (home) "Popular movies" else "Movies", fontWeight = FontWeight.SemiBold, fontSize = 23.sp,
-                    modifier = Modifier.weight(1f))
+            when {
+                personal -> Heading("For you")
+                home -> Heading(if (tv) "Popular TV shows" else "Popular movies")
+                section != Section.Home -> Heading(section.label)
             }
             if (titles.isEmpty() && !results.loading && results.message == null)
                 Text(if (results.more) "No matches on this page. Try more results." else "No matches for these filters.", Modifier.padding(vertical = 12.dp), color = muted)

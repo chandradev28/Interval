@@ -6,6 +6,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DiscoveryFeaturesTest {
+    @Test fun homeChartsStayInTheSelectedMediaType() {
+        for (tv in listOf(false, true)) {
+            val type = if (tv) "tv" else "movie"
+            val paths = homeCharts(tv).map { it.path }
+            assertEquals("trending/$type/day", paths.first())
+            assertEquals("trending/$type/week", paths[1])
+            assertTrue(paths.drop(2).all { it.startsWith("discover/$type?") })
+        }
+    }
+
     private fun movie(id: Int, genre: Int) = JSONObject("""{
         "id":$id, "title":"Title $id", "genre_ids":[$genre]
     }""").asTitle(false)!!

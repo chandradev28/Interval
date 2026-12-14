@@ -168,7 +168,7 @@ internal fun BoxScope.IntervalDock(
 @Composable
 private fun LibraryMenu(open: Boolean, close: () -> Unit, navigate: (Section) -> Unit) {
     GlassMenu(open, close) {
-        listOf(Section.Watchlist, Section.Watched, Section.Favorites, Section.Shows).forEach { section ->
+        listOf(Section.Watchlist, Section.Watched, Section.Favorites).forEach { section ->
             GlassItem(text = { Text(section.label) }, onClick = {
                 close()
                 navigate(section)

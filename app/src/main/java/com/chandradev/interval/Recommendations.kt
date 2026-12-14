@@ -104,19 +104,27 @@ internal fun rankedPicks(candidates: List<Title>, taste: List<Taste>, excluded: 
     return (first + rest).map { it.first }
 }
 
-private data class ShelfQuery(val label: String, val path: String, val tv: Boolean = false)
-private val charts = listOf(
-    ShelfQuery("Top 10 movies today", "trending/movie/day"),
-    ShelfQuery("Top 10 movies this week", "trending/movie/week"),
-    ShelfQuery("TV shows this week", "trending/tv/week", true),
-    ShelfQuery("Top horror", Discover(genre = 27, feed = Feed.Rated).path()),
-    ShelfQuery("Crime & mystery", Discover(genre = 80, feed = Feed.Rated).path()),
-    ShelfQuery("Top comedies", Discover(genre = 35, feed = Feed.Rated).path()),
-    ShelfQuery("Science fiction", Discover(genre = 878, feed = Feed.Rated).path())
-)
+internal data class ShelfQuery(val label: String, val path: String)
+
+internal fun homeCharts(tv: Boolean): List<ShelfQuery> {
+    val type = if (tv) "tv" else "movie"
+    val label = if (tv) "TV shows" else "movies"
+    fun rated(name: String, genre: Int) =
+        ShelfQuery(name, Discover(tv = tv, genre = genre, feed = Feed.Rated).path())
+    return listOf(
+        ShelfQuery("Top 10 $label today", "trending/$type/day"),
+        ShelfQuery("Top 10 $label this week", "trending/$type/week"),
+        if (tv) rated("Action & adventure", 10759) else rated("Top horror", 27),
+        rated("Crime & mystery", 80),
+        rated("Top comedies", 35),
+        if (tv) rated("Sci-fi & fantasy", 10765) else rated("Science fiction", 878)
+    )
+}
 
 @Composable
-internal fun HomeShelves(library: Library, taste: List<Taste>, candidates: List<Title>, lift: PosterLift, onOpen: OpenTitle) {
+internal fun HomeShelves(tv: Boolean, library: Library, taste: List<Taste>, candidates: List<Title>,
+    lift: PosterLift, onOpen: OpenTitle) {
+    val charts = remember(tv) { homeCharts(tv) }
     val api = LocalConnections.current
     var retry by remember { mutableIntStateOf(0) }
     val seeds = taste.filter { it.weight > 0 && it.title.tmdbId != null }.take(3).map { it.title }
@@ -124,7 +132,7 @@ internal fun HomeShelves(library: Library, taste: List<Taste>, candidates: List<
     var failed by remember(retry) { mutableStateOf(false) }
     val related = remember(seeds) { mutableStateMapOf<String, List<Title>>() }
     suspend fun fetch(query: ShelfQuery): List<Title> = try {
-        api.query(query.path).rows("results").mapNotNull { it.asTitle(query.tv) }
+        api.query(query.path).rows("results").mapNotNull { it.asTitle(tv) }
     } catch (e: CancellationException) { throw e } catch (_: Exception) {
         failed = true
         emptyList()
@@ -136,8 +144,8 @@ internal fun HomeShelves(library: Library, taste: List<Taste>, candidates: List<
     }
     LaunchedEffect(seeds, data) {
         for (title in seeds) {
-            val kind = if (title.series) "tv" else "movie"
-            related[title.id] = fetch(ShelfQuery(title.name, "$kind/${title.tmdbId}/recommendations", title.series))
+            val kind = if (tv) "tv" else "movie"
+            related[title.id] = fetch(ShelfQuery(title.name, "$kind/${title.tmdbId}/recommendations"))
         }
     }
     val similar = seeds.flatMap { related[it.id].orEmpty() }
@@ -153,7 +161,7 @@ internal fun HomeShelves(library: Library, taste: List<Taste>, candidates: List<
     if (data.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 18.dp), color = pink)
     charts.forEachIndexed { index, chart ->
         val titles = data[chart.label].orEmpty().filterNot { library.hideWatched && it.id in library.watched }
-        if (titles.isNotEmpty()) PosterShelf(chart.label, titles.take(10), library, lift, onOpen, index < 3)
+        if (titles.isNotEmpty()) PosterShelf(chart.label, titles.take(10), library, lift, onOpen, index < 2)
     }
     if (failed) GlassButton({ retry++ }, Modifier.padding(top = 12.dp)) { Text("Reload missing picks") }
 }

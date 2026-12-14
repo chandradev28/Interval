@@ -11,8 +11,8 @@ android {
         applicationId = "com.chandradev.interval"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.7.0"
+        versionCode = 11
+        versionName = "0.7.1"
         manifestPlaceholders["appLabel"] = "Interval"
     }
     val previewKeystore = System.getenv("INTERVAL_PREVIEW_KEYSTORE")

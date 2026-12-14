@@ -75,6 +75,14 @@ internal class Library(private val prefs: SharedPreferences) {
         edit.putStringSet("remote-ids",recent).putString("title-${title.id}",title.snapshot()).apply()
     }
 
+    var homeShows by mutableStateOf(prefs.getBoolean("homeShows", false))
+        private set
+
+    fun chooseHomeShows(shows: Boolean) {
+        homeShows = shows
+        prefs.edit().putBoolean("homeShows", shows).apply()
+    }
+
     var providers by mutableStateOf(ids("curated-services").mapNotNull { it.toIntOrNull() })
         private set
     var market by mutableStateOf(if (providers.isNotEmpty() && prefs.getString("market", null) == "US") "US" else "IN")
