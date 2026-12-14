@@ -39,7 +39,9 @@ internal fun EpisodeTabs(episodes: Boolean, select: (Boolean) -> Unit) {
 }
 
 @Composable
-internal fun EpisodeList(facts: TitleFacts, progress: Progress, toggle: (String) -> Unit) {
+internal fun EpisodeList(
+    facts: TitleFacts, progress: Progress, names: Map<String, String>, toggle: (String) -> Unit
+) {
     var season by rememberSaveable { mutableIntStateOf(1) }
     if (facts.seasons.size > 1) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -62,7 +64,7 @@ internal fun EpisodeList(facts: TitleFacts, progress: Progress, toggle: (String)
             Row(Modifier.fillMaxWidth().toggleable(watched, role = Role.Checkbox) { toggle(id) }
                 .heightIn(min = 56.dp).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                val name = facts.episodeNames.getOrNull(number - 1)
+                val name = names[id] ?: facts.episodeNames.getOrNull(number - 1)
                 Text(if (name != null) "$number.  $name" else "Episode $number",
                     modifier = Modifier.weight(1f), fontSize = 15.sp)
                 Icon(if (watched) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,

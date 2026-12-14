@@ -31,7 +31,7 @@ class CatalogTest {
         val recent = movieListings(false, setOf("Hindi", "English"), true)
         assertTrue(recent.any { it.name == "Eetha" })
         assertTrue(recent.any { it.name == "The Weight" })
-        assertFalse(recent.any { it in upcoming || it.listing?.reRelease == true })
+        assertFalse(recent.any { it in upcoming || it.year != 2026 })
         assertEquals(all.size, all.distinctBy { it.id }.size)
     }
 

@@ -17,6 +17,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -41,7 +42,13 @@ internal fun Modifier.glass(shape: Shape = panelShape) =
 internal fun Details(title: Title, library: Library, dismiss: () -> Unit, navigate: (Section) -> Unit) {
     val facts = title.facts
     val haze = remember { HazeState() }
-    var art by remember(title) { mutableStateOf(facts.backdrop ?: title.posterUrl) }
+    val live = rememberEnrichment(title, library.showScores)
+    val tmdb = live[Provider.TMDB]
+    val tvdb = live[Provider.TVDB]
+    val ratings = live[Provider.MDBLIST]?.ratings.orEmpty()
+    val localArt = facts.backdrop ?: title.posterUrl
+    val backdrop = facts.backdropOverride ?: tmdb?.backdrop ?: localArt
+    var art by remember(backdrop) { mutableStateOf(backdrop) }
     var progress by remember(title) { mutableStateOf(library.progress(title)) }
     var rating by remember(title) { mutableIntStateOf(library.rating(title.id)) }
     var episodes by rememberSaveable(title.id) { mutableStateOf(false) }
@@ -60,12 +67,12 @@ internal fun Details(title: Title, library: Library, dismiss: () -> Unit, naviga
             Box(Modifier.fillMaxSize().hazeSource(haze)) {
                 AmbientArt(art)
                 Box(Modifier.fillMaxSize().verticalScroll(scroll), contentAlignment = Alignment.TopCenter) {
-                    HeroArt(title, art, width) { art = title.posterUrl }
+                    HeroArt(title, art, width) { art = if (art != localArt) localArt else title.posterUrl }
                     Column(Modifier.width(width).navigationBarsPadding().padding(bottom = 106.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         Spacer(Modifier.height(width * .78f))
                         TitleLogo(title, width)
-                        Metadata(title, progress, rating, library.showScores, rate)
+                        Metadata(title, progress, rating, library.showScores, tmdb?.tmdbScore, rate)
                         Spacer(Modifier.height(16.dp))
                         TrackingActions(title, library, progress, rating,
                             toggle = { record(progress.markAll(facts, !progress.watched, today())) },
@@ -77,15 +84,22 @@ internal fun Details(title: Title, library: Library, dismiss: () -> Unit, naviga
                                 Spacer(Modifier.height(19.dp))
                             }
                             if (episodes) {
-                                EpisodeList(facts, progress) { key ->
+                                EpisodeList(facts, progress, tvdb?.episodeNames.orEmpty()) { key ->
                                     record(progress.toggleEpisode(facts, key, today()))
                                 }
                             } else {
-                                Synopsis(title.overview)
+                                Synopsis(tmdb?.overview ?: tvdb?.overview ?: title.overview)
+                                if (library.showScores && ratings.isNotEmpty()) ExternalRatings(ratings)
                                 Spacer(Modifier.height(18.dp))
                                 Text("Details", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                                 Spacer(Modifier.height(5.dp))
-                                FactPanel(title)
+                                FactPanel(title, tmdb?.originalTitle)
+                                val sources = listOfNotNull(
+                                    "TMDB".takeIf { tmdb != null },
+                                    "TheTVDB".takeIf { tvdb != null }
+                                )
+                                if (sources.isNotEmpty()) Text("Details via ${sources.joinToString(" and ")}",
+                                    Modifier.padding(top = 12.dp), fontSize = 12.sp, color = secondary)
                             }
                         }
                     }
@@ -115,12 +129,13 @@ private fun RoundAction(icon: ImageVector, label: String, tint: Color, action: (
 }
 
 @Composable
-private fun Metadata(title: Title, progress: Progress, rating: Int, showScores: Boolean, rate: (Int) -> Unit) {
+private fun Metadata(title: Title, progress: Progress, rating: Int, showScores: Boolean,
+    tmdbScore: String?, rate: (Int) -> Unit) {
     val facts = title.facts
     Text(facts.date, fontSize = 14.sp, lineHeight = 20.sp, color = secondary)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(title.genre, fontSize = 14.sp, lineHeight = 20.sp, color = secondary)
-        if (showScores) facts.score?.let {
+        if (showScores) (tmdbScore ?: facts.score)?.let {
             Spacer(Modifier.width(6.dp))
             Icon(Icons.Rounded.Star, "Audience score", Modifier.size(16.dp), tint = Color(0xff1395ad))
             Text(it, fontSize = 14.sp, color = secondary)
@@ -224,10 +239,31 @@ private fun Synopsis(overview: String) {
 }
 
 @Composable
-private fun FactPanel(title: Title) {
+private fun ExternalRatings(ratings: Map<String, String>) {
+    val uri = LocalUriHandler.current
+    Spacer(Modifier.height(18.dp))
+    Text("Ratings", fontWeight = FontWeight.SemiBold)
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((source, score) in ratings) {
+            Column(Modifier.glass().padding(horizontal = 15.dp, vertical = 10.dp)) {
+                Text(source, color = secondary, fontSize = 12.sp)
+                Text(score, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+    Text("Data via MDBList", Modifier.clickable { uri.openUri("https://mdblist.com/") }
+        .padding(vertical = 4.dp), color = Color.White, fontSize = 12.sp)
+}
+
+@Composable
+private fun FactPanel(title: Title, originalTitle: String?) {
     val facts = title.facts
     Column(Modifier.fillMaxWidth().glass()) {
         FactRow(Icons.Rounded.DateRange, if (title.series) "First Air Date" else "Release Date", facts.date)
+        if (originalTitle != null && originalTitle != title.name) {
+            FactRow(Icons.Rounded.LocalMovies, "Original Title", originalTitle)
+        }
         if (title.series) {
             val count = facts.seasons.size
             val status = if (facts.ongoing) "Returning Series" else "Ended"

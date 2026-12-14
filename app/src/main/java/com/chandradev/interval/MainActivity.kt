@@ -51,7 +51,9 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme(primary = coral, background = ink)) {
                 val library = remember { Library(prefs) }
                 var place by remember { mutableStateOf(prefs.getString("place", null) ?: places.first()) }
-                ProvideTextStyle(TextStyle(fontFamily = outfit, fontSize = 16.sp)) {
+                val connections = remember { Connections(applicationContext) }
+                CompositionLocalProvider(LocalConnections provides connections,
+                    LocalTextStyle provides TextStyle(fontFamily = outfit, fontSize = 16.sp)) {
                     Interval(library, place,
                         onPlace = {
                             place = it

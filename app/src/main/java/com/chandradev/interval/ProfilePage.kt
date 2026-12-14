@@ -1,5 +1,6 @@
 package com.chandradev.interval
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
@@ -29,6 +30,9 @@ internal fun ProfilePage(
 ) {
     var edit by rememberSaveable { mutableStateOf(false) }
     var locations by remember { mutableStateOf(false) }
+    var showProviders by rememberSaveable { mutableStateOf(false) }
+    val connections = LocalConnections.current
+    BackHandler(enabled = showProviders) { showProviders = false }
     Surface(Modifier.fillMaxSize(), color = ink, contentColor = Color.White) {
         Column(Modifier.fillMaxSize().topGlow().navigationBarsPadding()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
@@ -64,6 +68,9 @@ internal fun ProfilePage(
                     }
                 }
                 ProfileGroup("Settings") {
+                    ProfileItem(Icons.Rounded.Key, "API keys", "${connections.count} connected") {
+                        showProviders = true
+                    }
                     Box {
                         ProfileItem(Icons.Rounded.LocationOn, "Location", place.substringAfterLast(", ")) {
                             locations = true
@@ -81,15 +88,16 @@ internal fun ProfilePage(
                     Preference("Hide watched on Home and TV Shows", library.hideWatched, library::toggleHideWatched)
                     Preference("Reduce poster motion", library.reduceMotion, library::toggleMotion)
                 }
-                Text("Interval 0.4  ·  Saved on this device", Modifier.padding(top = 22.dp),
+                Text("Interval 0.5  ·  Saved on this device", Modifier.padding(top = 22.dp),
                     color = muted, fontSize = 13.sp)
-                Text("City trends and audience scores are samples. Artwork via MetaHub, Box Office Türkiye, TMDB and District.",
+                Text("Discovery uses sample data. Connected services update title details. Artwork via MetaHub, Box Office Türkiye, TMDB and District.",
                     Modifier.padding(top = 7.dp), color = muted, fontSize = 12.sp, lineHeight = 17.sp)
                 Text("This product uses the TMDB API but is not endorsed or certified by TMDB.",
                     Modifier.padding(top = 5.dp), color = muted, fontSize = 12.sp, lineHeight = 17.sp)
             }
         }
     }
+    if (showProviders) ProviderPage(connections) { showProviders = false }
     if (edit) {
         var draft by rememberSaveable { mutableStateOf(library.displayName) }
         AlertDialog(onDismissRequest = { edit = false }, title = { Text("Edit profile") },

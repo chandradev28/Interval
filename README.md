@@ -6,7 +6,17 @@ Tap any poster to expand it into full-screen details. Hold a grid card to lift i
 
 Search under Movies for **Spider-Man** or under Shows for **A Knight of the Seven Kingdoms**. Tap a star to rate a title or open the three-dot menu to clear the rating. For shows, switch to Episodes to track individual episodes. Completing every episode marks the series watched.
 
-Tap the profile icon to edit your name, view your library, choose a location or manage audience scores, watched titles and poster motion. The city picker changes the sample selections in Search without using GPS. Regional trends, release information and audience scores use sample data. Live metadata and account sync are future work.
+Tap the profile icon to edit your name, view your library, choose a location or manage audience scores, watched titles and poster motion. The city picker changes the sample selections in Search without using GPS. Home, Search and release schedules still use the built-in catalog.
+
+## Optional data sources
+
+Open **Profile → Settings → API keys**. Expand a provider and select **Verify and save**. Each card lets you pause access, test a stored key, replace it after a successful check, or disconnect. Keys are encrypted using Android Keystore and stored outside device backups. No shared credentials are required to build the APK.
+
+- TMDB accepts a v3 key or read access token for synopses, original titles, scores and backdrops.
+- MDBList adds ratings for the matching IMDb ID. Turning off audience scores also skips these requests.
+- TheTVDB accepts a v4 key and an optional subscriber PIN. It fills in series information and episode names for existing season and episode numbers.
+
+Verification requests a known movie or series. When you open a matched title, enabled providers receive its identifier. Results are cached in memory for an hour. Missing results and offline requests fall back to the sample information. Uninstalling the app clears local credentials.
 
 ## Build
 
