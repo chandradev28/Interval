@@ -2,6 +2,8 @@ package com.chandradev.interval
 
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -30,9 +32,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-internal val ink = Color(0xff131315)
+internal val ink = Color(0xff101016)
 internal val coral = Color(0xffff9278)
-internal val muted = Color(0xff9b9ba2)
+internal val muted = Color(0xffc3c0cf)
 internal val pill = RoundedCornerShape(50)
 internal val outfit = FontFamily(
     Font(R.font.outfit_regular, FontWeight.Normal),
@@ -48,7 +50,7 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         val prefs = getSharedPreferences("library", MODE_PRIVATE)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = coral, background = ink)) {
+            MaterialTheme(colorScheme = darkColorScheme(primary = pink, background = ink, surface = ink, onSurface = Color.White)) {
                 val library = remember { Library(prefs) }
                 var place by remember { mutableStateOf(prefs.getString("place", null) ?: places.first()) }
                 val connections = remember { Connections(applicationContext) }
@@ -93,27 +95,31 @@ private fun Interval(
     BackHandler(enabled = selected != null || profile || section != Section.Home) { back() }
     val open: OpenTitle = { title, bounds ->
         focus.clearFocus()
+        library.rememberTitle(title)
         origin = bounds
         selected = title.id
     }
     val lift = rememberPosterLift()
+    val haze = remember { HazeState() }
     val hidden = profile || selected != null
     Surface(modifier = if (hidden) Modifier.clearAndSetSemantics {} else Modifier,
         color = ink, contentColor = Color.White) {
         Box(Modifier.fillMaxSize().liftOverlay(lift)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
-            holder.SaveableStateProvider(section.name) {
-                if (section == Section.Search) {
-                    SearchPage(place, library, back, open)
-                } else {
-                    Browse(section, library, place, onPlace, { profile = true }, back, navigate, lift, open)
+            Box(Modifier.fillMaxSize().hazeSource(haze)) {
+                holder.SaveableStateProvider(section.name) {
+                    if (section == Section.Search) {
+                        SearchPage(place, library, back, open)
+                    } else {
+                        Browse(section, library, place, onPlace, { profile = true }, back, navigate, lift, open)
+                    }
                 }
             }
             if (WindowInsets.ime.asPaddingValues().calculateBottomPadding() == 0.dp) {
                 Box(Modifier.align(Alignment.BottomCenter)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, ink.copy(.9f))))
                     .navigationBarsPadding().padding(bottom = 16.dp)) {
-                    MovieNavigation(section, navigate)
+                    MovieNavigation(section, navigate, haze)
                 }
             }
         }
@@ -141,18 +147,29 @@ private fun Browse(
     val titles = when (section) {
         Section.Home, Section.Upcoming -> movieListings(section == Section.Upcoming, languages.toSet(), newOnly)
         Section.Shows -> selectTitles(Shelf.Shows, "", null)
-        Section.Watchlist -> selectTitles(Shelf.All, "", library.saved)
-        Section.Watched -> selectTitles(Shelf.All, "", library.watched)
-        Section.Favorites -> selectTitles(Shelf.All, "", library.favorites)
+        Section.Watchlist -> library.titles.filter { it.id in library.saved }
+        Section.Watched -> library.titles.filter { it.id in library.watched }
+        Section.Favorites -> library.titles.filter { it.id in library.favorites }
         Section.Search -> emptyList()
     }.filterNot { hideWatched && it.id in library.watched }
-    Column(Modifier.fillMaxSize()) {
+    val live = LocalConnections.current.enabled(Provider.TMDB) &&
+        section in listOf(Section.Home, Section.Shows, Section.Upcoming)
+    Column(Modifier.fillMaxSize().topGlow()) {
         MovieHeader(section, place, onPlace, onProfile, back) {
-            if (section == Section.Home || section == Section.Upcoming) {
+            if (!live && (section == Section.Home || section == Section.Upcoming)) {
                 MovieFilters(languages.toSet(), { languages = it.toList() }, newOnly, { newOnly = it },
                     upcoming = section == Section.Upcoming, openUpcoming = { navigate(Section.Upcoming) })
             } else {
                 Spacer(Modifier.height(10.dp))
+            }
+        }
+        if (live) {
+            GuideBrowser(section, library, lift, open)
+            return@Column
+        }
+        if (section == Section.Home || section == Section.Shows) {
+            GlassButton(onProfile, Modifier.padding(start = 16.dp, bottom = 8.dp)) {
+                Text("Offline picks  ·  Connect TMDB in Profile", fontSize = 13.sp)
             }
         }
         key(languages, newOnly) {

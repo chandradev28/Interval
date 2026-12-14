@@ -25,6 +25,49 @@ internal data class Progress(
 }
 
 internal class Library(private val prefs: SharedPreferences) {
+    private val known = mutableStateMapOf<String, Title>().apply {
+        putAll(catalog.associateBy { it.id })
+        prefs.getStringSet("remote-ids", emptySet()).orEmpty().forEach { id ->
+            runCatching { restoreTitle(prefs.getString("title-$id", null).orEmpty()) }
+                .getOrNull()?.let { put(id, it) }
+        }
+    }
+    val titles get() = known.values.toList()
+    fun find(id: String?) = id?.let { known[it] }
+    fun rememberTitle(title: Title) {
+        if (title.tmdbId == null) return
+        val previous = known[title.id]
+        if (previous == title || (previous?.tmdbId != null && previous.facts.imdb != null &&
+                title.facts.imdb == null)) return
+        known[title.id] = title
+        val recent = prefs.getStringSet("remote-ids", emptySet()).orEmpty().toMutableSet()
+        val edit = prefs.edit()
+        if (recent.size >= 80 && title.id !in recent) {
+            val expired = recent.firstOrNull { it !in saved && it !in favorites && it !in watched &&
+                rating(it) == 0 && ids("episodes-$it").isEmpty() }
+            if (expired != null) {
+                recent.remove(expired)
+                edit.remove("title-$expired")
+            }
+        }
+        recent.add(title.id)
+        edit.putStringSet("remote-ids",recent).putString("title-${title.id}",title.snapshot()).apply()
+    }
+
+    var providers by mutableStateOf(ids("services-IN").mapNotNull { it.toIntOrNull() })
+        private set
+    fun chooseServices(chosen: List<Int>) {
+        providers = chosen.distinct()
+        prefs.edit().putStringSet("services-IN", providers.map { it.toString() }.toSet()).apply()
+    }
+
+    var autoTrailers by mutableStateOf(prefs.getBoolean("autoTrailers", true))
+        private set
+    fun toggleTrailers() {
+        autoTrailers = !autoTrailers
+        prefs.edit().putBoolean("autoTrailers",autoTrailers).apply()
+    }
+
     var displayName by mutableStateOf(prefs.getString("displayName", null) ?: "Cinephile")
         private set
     var showScores by mutableStateOf(prefs.getBoolean("scores", true))

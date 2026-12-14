@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.sp
 
 internal val places = listOf("Connaught Place, New Delhi", "Bandra, Mumbai", "Indiranagar, Bengaluru")
 private val languageChoices = listOf("Hindi", "English", "Garhwali")
-private val headerBackground = Brush.verticalGradient(listOf(Color(0xff19191b), Color(0xff1f1f21)))
+
 
 @Composable
 internal fun MovieHeader(
@@ -34,16 +34,16 @@ internal fun MovieHeader(
 ) {
     var locations by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxWidth().background(headerBackground)
+    Column(Modifier.fillMaxWidth()
         .padding(top = maxOf(40.dp, WindowInsets.statusBars.asPaddingValues().calculateTopPadding()))) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 1.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            IconButton(back) {
+            IconButton(back, Modifier.padding(horizontal = 8.dp).size(38.dp).glass(CircleShape)) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", Modifier.size(22.dp))
             }
             Box(Modifier.weight(1f).padding(start = 5.dp)) {
                 Column(Modifier.clickable { locations = true }) {
-                    Text(section.label, fontSize = 15.sp, lineHeight = 18.sp,
+                    Text(section.label, fontSize = 20.sp, lineHeight = 24.sp,
                         fontWeight = FontWeight.SemiBold, color = Color(0xffededee))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(place, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium,
@@ -53,9 +53,9 @@ internal fun MovieHeader(
                         Icon(Icons.Rounded.KeyboardArrowDown, "Choose location", Modifier.size(14.dp))
                     }
                 }
-                DropdownMenu(expanded = locations, onDismissRequest = { locations = false }) {
+                GlassMenu(expanded = locations, onDismissRequest = { locations = false }) {
                     places.forEach { city ->
-                        DropdownMenuItem(text = { Text(city) }, onClick = {
+                        GlassItem(text = { Text(city) }, onClick = {
                             onPlace(city)
                             locations = false
                         })
@@ -65,9 +65,9 @@ internal fun MovieHeader(
             Box(Modifier.padding(end = 5.dp)) {
                 IconButton(onProfile) {
                     Box(Modifier.size(36.dp).clip(CircleShape)
-                        .background(Brush.sweepGradient(listOf(Color(0xff444448), Color(0xff414143),
-                            Color(0xff444448), Color(0xff454549), Color(0xff9389d0))))
-                        .padding(2.dp).background(Color(0xffadadaf), CircleShape)) {
+                        .background(Brush.sweepGradient(listOf(Color(0xffed9db4), Color(0xff9785b9),
+                            Color(0xffed9db4), Color(0xff99688d), Color(0xff9389d0))))
+                        .padding(2.dp).background(Color(0xfff1ddee), CircleShape)) {
                         Icon(Icons.Rounded.Person, "Profile and settings", Modifier.size(32.dp).offset(y = 3.dp),
                             tint = Color(0xff1e1e21))
                     }
@@ -98,7 +98,7 @@ internal fun MovieFilters(
     if (filtering) {
         var pending by remember { mutableStateOf(languages) }
         var recent by remember { mutableStateOf(newOnly) }
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { filtering = false }, title = { Text("Filters") },
             text = {
                 Column {
@@ -109,14 +109,14 @@ internal fun MovieFilters(
                 }
             },
             confirmButton = {
-                TextButton({
+                GlassButton({
                     onLanguages(pending)
                     onNew(recent)
                     filtering = false
                 }) { Text("Apply") }
             },
             dismissButton = {
-                TextButton({
+                GlassButton({
                     pending = emptySet()
                     recent = false
                 }) { Text("Reset") }
@@ -130,15 +130,14 @@ private fun FilterOption(label: String, checked: Boolean, toggle: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, role = Role.Checkbox) { toggle() },
         verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
-        Checkbox(checked, onCheckedChange = null)
+        GlassSwitch(checked)
     }
 }
 
 @Composable
-private fun FilterPill(label: String, active: Boolean, filters: Boolean = false, click: () -> Unit) {
-    Row(Modifier.clip(pill).background(if (active) Color.White else Color(0xff2e2e30))
-        .border(1.dp, Color.White.copy(.18f), pill).clickable(onClick = click)
-        .heightIn(min = 32.dp).padding(horizontal = 12.dp),
+internal fun FilterPill(label: String, active: Boolean, filters: Boolean = false, click: () -> Unit) {
+    Row(Modifier.glass(pill).background(if (active) Color.White.copy(.92f) else Color.Transparent).clickable(onClick = click)
+        .heightIn(min = 37.dp).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         val tint = if (active) ink else Color.White
         if (filters) {

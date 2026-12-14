@@ -1,7 +1,7 @@
 package com.chandradev.interval
 
 // Static catalog data until the metadata providers are connected.
-internal data class TitleFacts(
+data class TitleFacts(
     val imdb: String?,
     val date: String,
     val runtime: String?,
@@ -62,4 +62,4 @@ private val factsById = mapOf(
         "One summer can change everything.", "Netflix", listOf(8, 9, 8, 9, 8))
 )
 
-internal val Title.facts: TitleFacts get() = factsById.getValue(id)
+internal val Title.facts: TitleFacts get() = metadata ?: factsById.getValue(id)

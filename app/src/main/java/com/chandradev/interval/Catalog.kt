@@ -3,7 +3,8 @@ package com.chandradev.interval
 data class Title(
     val id: String, val name: String, val year: Int, val series: Boolean,
     val genre: String, val poster: String, val overview: String,
-    val listing: Listing? = null
+    val listing: Listing? = null,
+    val tmdbId: Int? = null, val metadata: TitleFacts? = null
 )
 
 // Release metadata for the sample catalog.
@@ -14,6 +15,7 @@ data class Listing(
 
 val Title.posterUrl: String
     get() = when {
+        poster.isBlank() -> ""
         poster.startsWith("https://") -> poster
         listing == null -> "https://image.tmdb.org/t/p/w500/$poster.jpg"
         else -> "https://cdn.district.in/movies-assets/images/cinema/$poster"

@@ -3,7 +3,10 @@ package com.chandradev.interval
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URL
-import java.net.URLEncoder
+import java.io.IOException
+import java.net.UnknownHostException
+import java.net.SocketTimeoutException
+import javax.net.ssl.SSLException
 import java.util.Locale
 import javax.net.ssl.HttpsURLConnection
 
@@ -24,10 +27,12 @@ internal data class Enrichment(
     val backdrop: String? = null,
     val tmdbScore: String? = null,
     val ratings: Map<String, String> = emptyMap(),
-    val episodeNames: Map<String, String> = emptyMap()
+    val episodeNames: Map<String, String> = emptyMap(),
+    val title: Title? = null,
+    val guide: Guide? = null
 )
 
-private fun JSONObject.text(field: String): String? =
+internal fun JSONObject.text(field: String): String? =
     if (isNull(field)) null else optString(field).trim().ifBlank { null }
 
 internal fun readRatings(array: JSONArray): Map<String, String> = buildMap {
@@ -71,9 +76,25 @@ internal fun readEpisodeNames(array: JSONArray, known: Set<String>): Map<String,
     }
 }
 
-internal object ProviderApi {
-    private fun encode(value: String) = URLEncoder.encode(value, "UTF-8")
+internal fun networkHint(error: IOException) = when (error) {
+    is UnknownHostException -> "Cannot find the service. Check Private DNS or try another network."
+    is SocketTimeoutException -> "The service timed out. Try again on another connection."
+    is SSLException -> "Secure connection failed. Check the phone clock and network."
+    else -> "Could not reach the service. Check your connection and try again."
+}
 
+internal fun normalizeTmdb(input: String): String {
+    val key = input.trim().trim('"', '\'', '‘', '’', '“', '”')
+        .replace(Regex("""(?i)^(?:authorization\s*:\s*)?(?:bearer\s+|api_key\s*=\s*)"""), "")
+        .filterNot { it.isWhitespace() || it == '\u200b' || it == '\ufeff' }
+    return when {
+        key.matches(Regex("[a-fA-F0-9]{32}")) -> key.lowercase(Locale.ROOT)
+        key.matches(Regex("""[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+""")) -> key
+        else -> throw ProviderFailure("Use the 32-character TMDB API key or the full read access token.")
+    }
+}
+
+internal object ProviderApi {
     // No redirects, HTTP logging, persistent HTTP cache or raw error bodies.
     private fun request(url: String, bearer: String? = null, body: JSONObject? = null): JSONObject {
         val connection = URL(url).openConnection() as HttpsURLConnection
@@ -83,6 +104,7 @@ internal object ProviderApi {
             connection.readTimeout = 10000
             connection.useCaches = false
             connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("User-Agent", "Interval/0.6 (Android)")
             if (bearer != null) connection.setRequestProperty("Authorization", "Bearer $bearer")
             if (body != null) {
                 connection.requestMethod = "POST"
@@ -90,27 +112,51 @@ internal object ProviderApi {
                 connection.setRequestProperty("Content-Type", "application/json")
                 connection.outputStream.use { it.write(body.toString().toByteArray()) }
             }
-            when (connection.responseCode) {
-                in 200..299 -> return JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                400, 401, 403 -> throw ProviderFailure("Access denied. Check the key and any required PIN.")
+            val status = connection.responseCode
+            // Some networks return an HTML block page rather than a TMDB JSON error.
+            if (status in 500..599 || (status == 403 && connection.contentType?.contains("text/html") == true)) {
+                throw IOException("Service unreachable")
+            }
+            when (status) {
+                in 200..299 -> {
+                    val bodyText = connection.inputStream.bufferedReader().use { it.readText() }
+                    if (!bodyText.trimStart().startsWith("{")) throw IOException("Invalid server response")
+                    return JSONObject(bodyText)
+                }
+                401 -> throw ProviderFailure("Key rejected (401). Check the key or subscriber PIN.")
+                403 -> throw ProviderFailure("Access denied (403). Check account permissions or network restrictions.")
+                404 -> throw ProviderFailure("Title unavailable on this service (404).")
+                400 -> throw ProviderFailure("Invalid request (400). Check the key or PIN.")
                 429 -> throw ProviderFailure("Request limit reached. Try later.")
-                else -> throw ProviderFailure("Provider unavailable. Try again later.")
+                else -> throw ProviderFailure("Provider unavailable (HTTP $status). Try again later.")
             }
         } finally {
             connection.disconnect()
         }
     }
 
-    private fun tmdb(credential: Credential, path: String): JSONObject {
-        val url = "https://api.themoviedb.org/3/$path"
-        val key = credential.key
-        if (key.startsWith("eyJ")) return request(url, bearer = key)
-        val separator = if ('?' in path) "&" else "?"
-        return request("$url${separator}api_key=${encode(key)}")
+    @Volatile private var preferredHost = "api.themoviedb.org"
+
+    internal fun tmdb(credential: Credential, path: String): JSONObject {
+        val key = normalizeTmdb(credential.key)
+        val first = preferredHost
+        fun fetch(host: String): JSONObject {
+            val url = "https://$host/3/$path"
+            val separator = if ('?' in path) "&" else "?"
+            return if ('.' in key) request(url, bearer = key)
+                else request("$url${separator}api_key=$key")
+        }
+        return try {
+            fetch(first)
+        } catch (error: IOException) {
+            // Retry transport failures on TMDB's other host, never forward redirects.
+            val second = if (first == "api.themoviedb.org") "api.tmdb.org" else "api.themoviedb.org"
+            fetch(second).also { preferredHost = second }
+        }
     }
 
     private fun mdb(credential: Credential, type: String, id: String) =
-        request("https://api.mdblist.com/imdb/$type/$id/?apikey=${encode(credential.key)}")
+        request("https://api.mdblist.com/imdb/$type/$id/?apikey=${encoded(credential.key)}")
 
     private fun tvLogin(credential: Credential): String {
         val body = JSONObject().put("apikey", credential.key)
@@ -122,7 +168,7 @@ internal object ProviderApi {
 
     fun verify(provider: Provider, credential: Credential) {
         val ok = when (provider) {
-            Provider.TMDB -> tmdb(credential, "movie/550").optInt("id") == 550
+            Provider.TMDB -> tmdb(credential, "authentication").optBoolean("success")
             Provider.MDBLIST -> mdb(credential, "movie", "tt0137523").optJSONArray("ratings") != null
             Provider.TVDB -> request("https://api4.thetvdb.com/v4/series/81189", tvLogin(credential))
                 .optJSONObject("data")?.optInt("id") == 81189
@@ -131,29 +177,18 @@ internal object ProviderApi {
     }
 
     fun load(provider: Provider, credential: Credential, title: Title): Enrichment {
-        val id = title.facts.imdb ?: return Enrichment()
-        require(id.matches(Regex("tt[0-9]+")))
+        fun externalId() = title.facts.imdb?.takeIf { it.matches(Regex("tt[0-9]+")) }
         return when (provider) {
-            Provider.TMDB -> {
-                val key = if (title.series) "tv_results" else "movie_results"
-                val result = tmdb(credential, "find/$id?external_source=imdb_id")
-                    .optJSONArray(key)?.optJSONObject(0) ?: return Enrichment()
-                val path = result.text("backdrop_path")
-                val vote = result.optDouble("vote_average", 0.0)
-                Enrichment(
-                    overview = result.text("overview"),
-                    originalTitle = result.text(if (title.series) "original_name" else "original_title"),
-                    backdrop = path?.let { "https://image.tmdb.org/t/p/w1280$it" },
-                    tmdbScore = if (vote > 0) String.format(Locale.US, "%.1f", vote / 2) else null
-                )
-            }
+            Provider.TMDB -> fetchGuide(credential, title)
             Provider.MDBLIST -> {
+                val id = externalId() ?: return Enrichment()
                 val type = if (title.series) "show" else "movie"
                 val ratings = mdb(credential, type, id).optJSONArray("ratings") ?: return Enrichment()
                 Enrichment(ratings = readRatings(ratings))
             }
             Provider.TVDB -> {
                 if (!title.series) return Enrichment()
+                val id = externalId() ?: return Enrichment()
                 val token = tvLogin(credential)
                 val base = "https://api4.thetvdb.com/v4"
                 val series = request("$base/search/remoteid/$id", token)

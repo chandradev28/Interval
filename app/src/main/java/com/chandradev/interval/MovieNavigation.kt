@@ -1,5 +1,6 @@
 package com.chandradev.interval
 
+import dev.chrisbanes.haze.HazeState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
@@ -30,30 +31,29 @@ internal enum class Section(val label: String) {
 }
 
 private val destinations = listOf(Section.Home, Section.Shows, Section.Watchlist, Section.Search)
-private val glass = Brush.linearGradient(listOf(Color(0xfa29292b), Color(0xfa1f1f22)))
+
 
 @Composable
-internal fun MovieNavigation(section: Section, navigate: (Section) -> Unit) {
+internal fun MovieNavigation(section: Section, navigate: (Section) -> Unit, haze: HazeState) {
     val selected = when (section) {
         Section.Watched, Section.Favorites -> 2
         else -> destinations.indexOf(section).coerceAtLeast(0)
     }
     BoxWithConstraints(
         Modifier.padding(horizontal = 16.dp, vertical = 0.dp).fillMaxWidth()
-            .heightIn(min = 67.dp).clip(CircleShape).background(glass)
-            .border(1.dp, Color.White.copy(.065f), CircleShape)
+            .heightIn(min = 67.dp).frost(haze)
     ) {
         val cell = maxWidth / destinations.size
         val x by animateDpAsState(cell * selected, label = "Active tab")
         Box(Modifier.matchParentSize().offset(x = x)) {
             Box(Modifier.width(cell).fillMaxHeight().padding(3.dp)
-                .background(Color.White.copy(.075f), CircleShape))
+                .glass(CircleShape))
         }
         Row(Modifier.fillMaxWidth().selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
             destinations.forEachIndexed { index, item ->
                 val active = index == selected
                 val opacity by animateFloatAsState(if (active) 1f else .72f, label = "Tab opacity")
-                val tint = Color.White.copy(alpha = opacity)
+                val tint = if (active) pink else Color.White.copy(alpha = opacity)
                 Column(
                     Modifier.weight(1f).heightIn(min = 67.dp).clip(CircleShape)
                         .selectable(active, role = Role.Tab) { navigate(item) }

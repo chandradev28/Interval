@@ -19,6 +19,13 @@ internal class Connections(context: Context) {
         }
     }
 
+    var revision by mutableIntStateOf(0)
+        private set
+
+    suspend fun query(path: String) = withContext(Dispatchers.IO) {
+        ProviderApi.tmdb(credential(Provider.TMDB), path)
+    }
+
     val count get() = configured.values.count { it }
     fun saved(provider: Provider) = configured.containsKey(provider)
     fun enabled(provider: Provider) = configured[provider] == true
@@ -28,6 +35,7 @@ internal class Connections(context: Context) {
         configured[provider] = value
         prefs.edit().putBoolean(provider.name, value).apply()
         cache.keys.removeAll { it.first == provider }
+        revision++
     }
 
     private fun credential(provider: Provider) = try {
@@ -43,7 +51,14 @@ internal class Connections(context: Context) {
         if (candidate != null) {
             // Verify before replacing the last working configuration.
             withContext(NonCancellable) {
-                withContext(Dispatchers.IO) { vault.put(provider, candidate) }
+                try {
+                    withContext(Dispatchers.IO) {
+                        vault.put(provider, candidate)
+                        check(vault.read(provider).key == candidate.key)
+                    }
+                } catch (_: Exception) {
+                    throw ProviderFailure("Verified, but could not save. Check free space and device security.")
+                }
                 configured[provider] = true
                 enable(provider, true)
             }
@@ -55,6 +70,7 @@ internal class Connections(context: Context) {
             withContext(Dispatchers.IO) { vault.delete(provider) }
             configured.remove(provider)
             cache.keys.removeAll { it.first == provider }
+            revision++
             prefs.edit().remove(provider.name).apply()
         }
     }
@@ -65,33 +81,48 @@ internal class Connections(context: Context) {
         val result = withContext(Dispatchers.IO) {
             ProviderApi.load(provider, credential(provider), title)
         }
+        if (cache.size >= 48) cache.remove(cache.keys.first())
         cache[key] = (SystemClock.elapsedRealtime() + 60 * 60 * 1000L) to result
         return result
     }
 }
 
+internal fun providerHint(error: Exception) = when (error) {
+    is ProviderFailure -> error.hint
+    is java.io.IOException -> networkHint(error)
+    else -> "Unexpected response from this service. Please retry."
+}
+
+internal class LiveDetails {
+    val data = mutableStateMapOf<Provider, Enrichment>()
+    val errors = mutableStateMapOf<Provider, String>()
+    var retry by mutableIntStateOf(0)
+}
+
 @Composable
-internal fun rememberEnrichment(title: Title, showScores: Boolean): Map<Provider, Enrichment> {
+internal fun rememberEnrichment(title: Title, showScores: Boolean): LiveDetails {
     val connections = LocalConnections.current
-    val loaded = remember(title.id) { mutableStateMapOf<Provider, Enrichment>() }
-    if (title.facts.imdb != null) {
-        Provider.entries.forEach { provider ->
-            if (connections.enabled(provider) &&
-                (provider != Provider.MDBLIST || showScores) &&
-                (provider != Provider.TVDB || title.series)) {
-                key(provider) {
-                    LaunchedEffect(title.id, connections) {
-                        try {
-                            loaded[provider] = connections.details(provider, title)
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            // Keep the local title usable when a provider is offline.
-                        }
+    val live = remember(title.id, connections.revision) { LiveDetails() }
+    val resolved = live.data[Provider.TMDB]?.title ?: title
+    Provider.entries.forEach { provider ->
+        if (connections.enabled(provider) &&
+            (provider == Provider.TMDB || resolved.facts.imdb != null) &&
+            (provider != Provider.MDBLIST || showScores) &&
+            (provider != Provider.TVDB || resolved.series)) {
+            key(provider) {
+                val target = if (provider == Provider.TMDB) title else resolved
+                LaunchedEffect(live, live.retry, target.facts.imdb) {
+                    live.errors.remove(provider)
+                    try {
+                        live.data[provider] = connections.details(provider, target)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        live.errors[provider] = providerHint(error)
                     }
                 }
             }
         }
     }
-    return loaded
+    return live
 }

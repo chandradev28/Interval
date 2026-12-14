@@ -24,17 +24,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 
-private val cardShape = RoundedCornerShape(12.dp)
-internal val lavender = Color(0xffab9aff)
+private val cardShape = RoundedCornerShape(19.dp)
+internal val lavender = Color(0xffcdbbff)
 
 @Composable
-internal fun MovieGrid(titles: List<Title>, library: Library, lift: PosterLift, onOpen: OpenTitle) {
+internal fun MovieGrid(titles: List<Title>, library: Library, lift: PosterLift, onOpen: OpenTitle,
+    header: (@Composable ColumnScope.() -> Unit)? = null, footer: (@Composable () -> Unit)? = null) {
     val pairs = remember(titles) { titles.chunked(2) }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 7.dp, bottom = 146.dp),
         verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {
+        if (header != null) item { Column(content = header) }
         items(pairs, key = { it.first().id }) { pair ->
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -44,6 +46,7 @@ internal fun MovieGrid(titles: List<Title>, library: Library, lift: PosterLift, 
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
+        if (footer != null) item { footer() }
     }
 }
 
@@ -53,11 +56,11 @@ private fun MovieCard(
 ) {
     val source = remember(title.id) { mutableStateOf(Rect.Zero) }
     val saved = title.id in library.saved
-    val progress = library.progress(title)
+    val tracked = library.find(title.id) ?: title
+    val progress = library.progress(tracked)
     Column(
         modifier.then(if (library.reduceMotion) Modifier else Modifier.liftable(title.id, lift))
-            .clip(cardShape).background(Color(0xff1c1c20))
-            .border(1.dp, Color.White.copy(.09f), cardShape)
+            .glass(cardShape)
             .clickable(onClickLabel = "View details") {
                 if (lift.card == null) onOpen(title, source.value)
             }
@@ -76,14 +79,13 @@ private fun MovieCard(
                     fontSize = 16.sp, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Icon(if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                     "Watchlist for ${title.name}", tint = if (saved) lavender else Color.White,
-                    modifier = Modifier.size(30.dp).clip(RoundedCornerShape(9.dp))
-                        .background(Color.White.copy(.08f)).toggleable(saved, role = Role.Checkbox) {
-                            if (lift.card == null) library.save(title.id)
+                    modifier = Modifier.size(30.dp).glass(pill).toggleable(saved, role = Role.Checkbox) {
+                            if (lift.card == null) { library.rememberTitle(title); library.save(title.id) }
                         }.padding(5.dp))
             }
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title.caption(progress), color = if (title.listing?.upcoming == true) lavender else muted,
+                Text(tracked.caption(progress), color = if (title.listing?.upcoming == true) lavender else muted,
                     fontSize = 12.5.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f))
                 if (library.showScores) title.facts.score?.let {
@@ -91,11 +93,11 @@ private fun MovieCard(
                     Text(it, fontSize = 12.sp, color = Color.White)
                 }
             }
-            if (title.series && progress.episodes.isNotEmpty() && !progress.watched) {
+            if (tracked.series && tracked.facts.episodes.isNotEmpty() && progress.episodes.isNotEmpty() && !progress.watched) {
                 Box(Modifier.padding(top = 7.dp).fillMaxWidth().height(3.dp).clip(pill)
                     .background(Color.White.copy(.12f))) {
                     Box(Modifier.fillMaxHeight()
-                        .fillMaxWidth(progress.episodes.size.toFloat() / title.facts.episodes.size)
+                        .fillMaxWidth(progress.episodes.size.toFloat() / tracked.facts.episodes.size)
                         .background(lavender))
                 }
             }
@@ -107,7 +109,9 @@ internal fun Title.caption(progress: Progress): String = when {
     series && progress.watched -> if (facts.ongoing) "Up to date" else "Completed"
     series && progress.episodes.isNotEmpty() -> "${progress.episodes.size}/${facts.episodes.size} episodes"
     listing?.upcoming == true -> facts.date
+    series && facts.seasons.isEmpty() -> listOfNotNull(year.takeIf { it > 0 }?.toString(), genre).joinToString(" · ")
     series -> "$year · ${facts.seasons.size} ${if (facts.seasons.size == 1) "season" else "seasons"}"
+    year <= 0 -> genre
     else -> "$year · $genre"
 }
 

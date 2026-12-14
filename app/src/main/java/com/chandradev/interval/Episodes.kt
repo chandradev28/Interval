@@ -23,8 +23,7 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 internal fun EpisodeTabs(episodes: Boolean, select: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().selectableGroup().clip(pill)
-        .background(Color.White.copy(.13f)).padding(2.dp)) {
+    Row(Modifier.fillMaxWidth().selectableGroup().glass(pill).padding(2.dp)) {
         listOf("Details", "Episodes").forEachIndexed { index, name ->
             val active = episodes == (index == 1)
             val color by animateColorAsState(if (active) Color.White.copy(.28f) else Color.Transparent,
@@ -40,14 +39,35 @@ internal fun EpisodeTabs(episodes: Boolean, select: (Boolean) -> Unit) {
 
 @Composable
 internal fun EpisodeList(
-    facts: TitleFacts, progress: Progress, names: Map<String, String>, toggle: (String) -> Unit
+    title: Title, progress: Progress, names: Map<String, String>, toggle: (String) -> Unit
 ) {
-    var season by rememberSaveable { mutableIntStateOf(1) }
+    val facts = title.facts
+    if (facts.seasons.isEmpty()) { Text("Episode information is not available yet.", color = muted); return }
+    var season by rememberSaveable(facts.seasons.size) { mutableIntStateOf(1) }
     if (facts.seasons.size > 1) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (number in 1..facts.seasons.size) {
-                FilterChip(number == season, { season = number }, { Text("Season $number") }, shape = pill)
+                FilterPill("Season $number", number == season) { season = number }
+            }
+        }
+    }
+    val remote = title.tmdbId
+    val connections = LocalConnections.current
+    var seasonNames by remember(remote, season) { mutableStateOf(emptyMap<String, String>()) }
+    if (remote != null && connections.enabled(Provider.TMDB)) {
+        LaunchedEffect(remote, season, connections.revision) {
+            try {
+                val entries = connections.query("tv/$remote/season/$season").rows("episodes")
+                seasonNames = entries.mapNotNull { episode ->
+                    val name = episode.text("name") ?: return@mapNotNull null
+                    val air = displayDate(episode.text("air_date"))
+                    "S${season}E${episode.optInt("episode_number")}" to if (air == null) name else "$name · $air"
+                }.toMap()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Retain TVDB names and local progress offline.
             }
         }
     }
@@ -64,7 +84,7 @@ internal fun EpisodeList(
             Row(Modifier.fillMaxWidth().toggleable(watched, role = Role.Checkbox) { toggle(id) }
                 .heightIn(min = 56.dp).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                val name = names[id] ?: facts.episodeNames.getOrNull(number - 1)
+                val name = seasonNames[id] ?: names[id] ?: facts.episodeNames.getOrNull(number - 1)
                 Text(if (name != null) "$number.  $name" else "Episode $number",
                     modifier = Modifier.weight(1f), fontSize = 15.sp)
                 Icon(if (watched) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,

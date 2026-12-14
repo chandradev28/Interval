@@ -1,6 +1,9 @@
 package com.chandradev.interval
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -30,22 +33,40 @@ import dev.chrisbanes.haze.hazeSource
 internal val pink = Color(0xffff739c)
 private val blue = Color(0xff179bff)
 private val secondary = Color.White.copy(.73f)
-private val panelShape = RoundedCornerShape(11.dp)
-private val glow = Brush.linearGradient(listOf(Color.White.copy(.20f), Color.White.copy(.095f)))
-private val edge = Brush.linearGradient(listOf(Color.White.copy(.33f), Color.White.copy(.09f),
-    Color.White.copy(.21f)))
-
-internal fun Modifier.glass(shape: Shape = panelShape) =
-    clip(shape).background(glow).border(1.dp, edge, shape)
-
 @Composable
 internal fun Details(title: Title, library: Library, dismiss: () -> Unit, navigate: (Section) -> Unit) {
-    val facts = title.facts
+    val history = remember(title.id) { mutableStateListOf(title) }
+    val close: () -> Unit = { if (history.size > 1) history.removeAt(history.lastIndex) else dismiss() }
+    BackHandler(history.size > 1) { close() }
+    val current = history.last()
+    key(current.id) {
+        TitleDetails(current, library, close, navigate) { next ->
+            library.rememberTitle(next)
+            history.add(library.find(next.id) ?: next)
+        }
+    }
+}
+
+@Composable
+private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
+    navigate: (Section) -> Unit, open: (Title) -> Unit) {
     val haze = remember { HazeState() }
-    val live = rememberEnrichment(title, library.showScores)
-    val tmdb = live[Provider.TMDB]
-    val tvdb = live[Provider.TVDB]
-    val ratings = live[Provider.MDBLIST]?.ratings.orEmpty()
+    val live = rememberEnrichment(base, library.showScores)
+    val tmdb = live.data[Provider.TMDB]
+    val tvdb = live.data[Provider.TVDB]
+    val title = tmdb?.title ?: base
+    val guide = tmdb?.guide
+    val facts = title.facts
+    LaunchedEffect(title) { library.rememberTitle(title) }
+    val ratings = live.data[Provider.MDBLIST]?.ratings.orEmpty()
+    val trailer = guide?.trailer
+    var playing by remember(trailer) { mutableStateOf(false) }
+    LaunchedEffect(trailer) {
+        if (trailer != null && library.autoTrailers && !library.reduceMotion) {
+            delay(900)
+            playing = true
+        }
+    }
     val localArt = facts.backdrop ?: title.posterUrl
     val backdrop = facts.backdropOverride ?: tmdb?.backdrop ?: localArt
     var art by remember(backdrop) { mutableStateOf(backdrop) }
@@ -64,36 +85,76 @@ internal fun Details(title: Title, library: Library, dismiss: () -> Unit, naviga
     Surface(Modifier.fillMaxSize(), color = ink, contentColor = Color.White) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val width = minOf(maxWidth, 540.dp, maxHeight * .77f)
+            val videoTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 62.dp
+            val videoHeight = maxOf(width * .5625f, 200.dp)
+            val canPlay = width >= 210.dp && maxHeight >= videoTop + videoHeight + 70.dp
+            val player = canPlay && playing && trailer != null
+            val limit = with(LocalDensity.current) { videoHeight.toPx() * .42f }
+            val visible by remember(limit) { derivedStateOf { scroll.value < limit } }
+            val uri = LocalUriHandler.current
             Box(Modifier.fillMaxSize().hazeSource(haze)) {
                 AmbientArt(art)
                 Box(Modifier.fillMaxSize().verticalScroll(scroll), contentAlignment = Alignment.TopCenter) {
                     HeroArt(title, art, width) { art = if (art != localArt) localArt else title.posterUrl }
                     Column(Modifier.width(width).navigationBarsPadding().padding(bottom = 106.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
-                        Spacer(Modifier.height(width * .78f))
-                        TitleLogo(title, width)
+                        if (player && trailer != null) {
+                            Spacer(Modifier.height(videoTop))
+                            Box(Modifier.fillMaxWidth().height(videoHeight).clip(RoundedCornerShape(16.dp))) {
+                                Trailer(trailer, visible) { playing = false }
+                            }
+                            Spacer(Modifier.height(12.dp))
+                        } else {
+                            Spacer(Modifier.height(width * .78f))
+                        }
+                        TitleLogo(title, width, guide?.logo)
                         Metadata(title, progress, rating, library.showScores, tmdb?.tmdbScore, rate)
+                        if (trailer != null) {
+                            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (canPlay) GlassButton({
+                                    playing = !playing
+                                }) { Text(if (playing) "Show poster" else "▶  Play trailer") }
+                                GlassButton({ uri.openUri("https://www.youtube.com/watch?v=$trailer") }) { Text("YouTube ↗") }
+                            }
+                        }
                         Spacer(Modifier.height(16.dp))
                         TrackingActions(title, library, progress, rating,
                             toggle = { record(progress.markAll(facts, !progress.watched, today())) },
                             clear = { rate(0) })
                         Column(Modifier.fillMaxWidth().padding(horizontal = 17.dp)) {
                             Spacer(Modifier.height(20.dp))
+                            live.errors.forEach { (provider, reason) ->
+                                GlassButton({ live.retry++ }, Modifier.padding(bottom = 10.dp)) {
+                                    Text("${provider.label} · $reason  Retry", fontSize = 13.sp)
+                                }
+                            }
                             if (title.series) {
                                 EpisodeTabs(episodes) { episodes = it }
                                 Spacer(Modifier.height(19.dp))
                             }
                             if (episodes) {
-                                EpisodeList(facts, progress, tvdb?.episodeNames.orEmpty()) { key ->
+                                EpisodeList(title, progress, tvdb?.episodeNames.orEmpty()) { key ->
                                     record(progress.toggleEpisode(facts, key, today()))
                                 }
                             } else {
-                                Synopsis(tmdb?.overview ?: tvdb?.overview ?: title.overview)
-                                if (library.showScores && ratings.isNotEmpty()) ExternalRatings(ratings)
+                                val synopsis = tmdb?.overview ?: tvdb?.overview ?: title.overview
+                                if (synopsis.isNotBlank()) Synopsis(synopsis)
+                                if (guide != null) Availability(guide)
+                                if (library.showScores) {
+                                    val scores = buildMap<String, String> {
+                                        tmdb?.tmdbScore?.let { put("TMDB", "$it/5") }
+                                        for ((source, value) in ratings) if (!containsKey(source)) put(source, value)
+                                    }
+                                    if (scores.isNotEmpty()) ExternalRatings(scores, ratings.isNotEmpty())
+                                }
                                 Spacer(Modifier.height(18.dp))
                                 Text("Details", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                                 Spacer(Modifier.height(5.dp))
-                                FactPanel(title, tmdb?.originalTitle)
+                                FactPanel(title, tmdb?.originalTitle, guide)
+                                if (guide != null) {
+                                    Cast(guide.cast)
+                                    MoreLikeThis(guide, open)
+                                }
                                 val sources = listOfNotNull(
                                     "TMDB".takeIf { tmdb != null },
                                     "TheTVDB".takeIf { tvdb != null }
@@ -122,8 +183,7 @@ internal fun Details(title: Title, library: Library, dismiss: () -> Unit, naviga
 
 @Composable
 private fun RoundAction(icon: ImageVector, label: String, tint: Color, action: () -> Unit) {
-    IconButton(action, Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(.30f))
-        .border(1.dp, Color.White.copy(.13f), CircleShape)) {
+    IconButton(action, Modifier.size(44.dp).glass(CircleShape).background(Color.Black.copy(.24f))) {
         Icon(icon, label, tint = tint, modifier = Modifier.size(24.dp))
     }
 }
@@ -134,7 +194,7 @@ private fun Metadata(title: Title, progress: Progress, rating: Int, showScores: 
     val facts = title.facts
     Text(facts.date, fontSize = 14.sp, lineHeight = 20.sp, color = secondary)
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(title.genre, fontSize = 14.sp, lineHeight = 20.sp, color = secondary)
+        Text(title.genre.substringBefore(", "), fontSize = 14.sp, lineHeight = 20.sp, color = secondary)
         if (showScores) (tmdbScore ?: facts.score)?.let {
             Spacer(Modifier.width(6.dp))
             Icon(Icons.Rounded.Star, "Audience score", Modifier.size(16.dp), tint = Color(0xff1395ad))
@@ -154,7 +214,7 @@ private fun Metadata(title: Title, progress: Progress, rating: Int, showScores: 
             }
         }
     }
-    Text(facts.tagline, fontStyle = FontStyle.Italic, fontSize = 14.sp, lineHeight = 20.sp,
+    if (facts.tagline.isNotBlank()) Text(facts.tagline, fontStyle = FontStyle.Italic, fontSize = 14.sp, lineHeight = 20.sp,
         color = secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 20.dp))
 }
 
@@ -186,18 +246,18 @@ private fun TrackingActions(
             IconButton({ menu = true }, Modifier.size(44.dp).glass(CircleShape)) {
                 Icon(Icons.Rounded.MoreHoriz, "More actions", Modifier.size(19.dp))
             }
-            DropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem(text = {
+            GlassMenu(menu, { menu = false }) {
+                GlassItem(text = {
                     Text(if (title.id in library.saved) "Remove from watchlist" else "Add to watchlist")
                 }, onClick = {
                     library.save(title.id)
                     menu = false
                 })
-                if (rating > 0) DropdownMenuItem(text = { Text("Clear rating") }, onClick = {
+                if (rating > 0) GlassItem(text = { Text("Clear rating") }, onClick = {
                     clear()
                     menu = false
                 })
-                if (progress.watched) DropdownMenuItem(text = { Text("Mark unwatched") }, onClick = {
+                if (progress.watched) GlassItem(text = { Text("Mark unwatched") }, onClick = {
                     toggle()
                     menu = false
                 })
@@ -239,7 +299,7 @@ private fun Synopsis(overview: String) {
 }
 
 @Composable
-private fun ExternalRatings(ratings: Map<String, String>) {
+private fun ExternalRatings(ratings: Map<String, String>, hasMdb: Boolean) {
     val uri = LocalUriHandler.current
     Spacer(Modifier.height(18.dp))
     Text("Ratings", fontWeight = FontWeight.SemiBold)
@@ -252,23 +312,23 @@ private fun ExternalRatings(ratings: Map<String, String>) {
             }
         }
     }
-    Text("Data via MDBList", Modifier.clickable { uri.openUri("https://mdblist.com/") }
+    if (hasMdb) Text("Data via MDBList", Modifier.clickable { uri.openUri("https://mdblist.com/") }
         .padding(vertical = 4.dp), color = Color.White, fontSize = 12.sp)
 }
 
 @Composable
-private fun FactPanel(title: Title, originalTitle: String?) {
+private fun FactPanel(title: Title, originalTitle: String?, guide: Guide?) {
     val facts = title.facts
     Column(Modifier.fillMaxWidth().glass()) {
         FactRow(Icons.Rounded.DateRange, if (title.series) "First Air Date" else "Release Date", facts.date)
         if (originalTitle != null && originalTitle != title.name) {
             FactRow(Icons.Rounded.LocalMovies, "Original Title", originalTitle)
         }
-        if (title.series) {
+        if (title.series && facts.seasons.isNotEmpty()) {
             val count = facts.seasons.size
-            val status = if (facts.ongoing) "Returning Series" else "Ended"
+            val status = if (guide != null) "" else if (facts.ongoing) " · Returning series" else " · Ended"
             FactRow(Icons.Rounded.Tv, "Show Status",
-                "$count ${if (count == 1) "Season" else "Seasons"} · ${facts.episodes.size} Episodes ($status)")
+                "$count ${if (count == 1) "Season" else "Seasons"} · ${facts.episodes.size} Episodes$status")
         }
         facts.studio?.let {
             FactRow(Icons.Rounded.Business, if (title.series) "Original TV Network" else "Production", it)
@@ -276,7 +336,15 @@ private fun FactPanel(title: Title, originalTitle: String?) {
         facts.runtime?.let {
             FactRow(Icons.Rounded.Schedule, if (title.series) "Episode Runtime" else "Runtime", it)
         }
-        title.listing?.let {
+        guide?.info?.forEach { (name, value) ->
+            FactRow(when (name) {
+                "Languages", "Country" -> Icons.Rounded.Language
+                "Created by", "Directed by" -> Icons.Rounded.Person
+                "Next episode" -> Icons.Rounded.DateRange
+                else -> Icons.Rounded.Theaters
+            }, name, value)
+        }
+        if (guide == null) title.listing?.let {
             FactRow(Icons.Rounded.Language, "Languages", it.languages.joinToString(", "))
             FactRow(Icons.Rounded.Theaters, "Certificate", it.certificate)
         }

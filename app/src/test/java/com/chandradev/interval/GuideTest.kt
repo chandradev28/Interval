@@ -1,0 +1,63 @@
+package com.chandradev.interval
+
+import java.time.LocalDate
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class GuideTest {
+    @Test fun understandsBothTypesOfPastedTmdbCredentials() {
+        val hex = "a1".repeat(16)
+        assertEquals(hex, normalizeTmdb("  api_key=${hex.uppercase()}\u200b "))
+        assertEquals("header.body.signature", normalizeTmdb("Authorization: Bearer header.body.signature"))
+        assertTrue(runCatching { normalizeTmdb("incomplete") }.exceptionOrNull() is ProviderFailure)
+    }
+
+    @Test fun dateAndServiceFiltersSurviveYearBoundary() {
+        val request = Discover(tv = true, feed = Feed.Week, services = "8|9", access = "free|ads",
+            rating = 7, genre = 18).path(LocalDate.of(2026,12,31))
+        assertTrue(request.contains("first_air_date.gte=2026-12-28"))
+        assertTrue(request.contains("first_air_date.lte=2027-01-03"))
+        assertTrue(request.contains("watch_region=IN"))
+        assertTrue(request.contains("with_watch_providers=8%7C9"))
+        assertTrue(request.contains("with_watch_monetization_types=free%7Cads"))
+        assertTrue(request.contains("vote_average.gte=7"))
+        assertTrue(Discover(null, query = "A & B").path().startsWith("search/multi?query=A+%26+B"))
+    }
+
+    @Test fun showDetailsRoundTripAndIgnoreSpecials() {
+        val json = JSONObject("""{
+            "id":878787, "name":"Nightfall", "first_air_date":"2026-01-01", "vote_average":8.0,
+            "external_ids":{"imdb_id":"tt1234567"},
+            "credits":{"cast":[{"name":"Mira","character":"Jo","profile_path":"/m.jpg"}]},
+            "seasons":[{"season_number":0,"episode_count":4},{"season_number":1,"episode_count":6}],
+            "watch/providers":{"results":{
+                "US":{"free":[{"provider_id":1,"provider_name":"One"}]},
+                "IN":{"link":"https://www.themoviedb.org/tv/878787/watch?locale=IN",
+                    "rent":[{"provider_id":9,"provider_name":"Two"}],
+                    "flatrate":[{"provider_id":9,"provider_name":"Two"}]}}},
+            "videos":{"results":[
+                {"site":"YouTube","type":"Trailer","official":true,"key":"bad-key"},
+                {"site":"YouTube","type":"Trailer","key":"abcdefghijkl"},
+                {"site":"YouTube","type":"Trailer","key":"abcde123456"}]}
+        }""")
+        val result = parseGuide(json, json.asTitle(true)!!)
+        val guide = result.guide!!
+        assertEquals("Jo",guide.cast.single().role)
+        assertEquals(listOf("Subscription","Rent"),guide.offers.map { it.kind })
+        assertEquals("abcde123456",guide.trailer)
+        val restored = restoreTitle(result.title!!.snapshot())
+        assertEquals("tv-878787",restored.id)
+        assertEquals("tt1234567",restored.facts.imdb)
+        assertEquals(6,restored.facts.episodes.size)
+        assertEquals("4.0",restored.facts.score)
+    }
+
+    @Test fun missingVideoAndOffersAreNotInvented() {
+        val result = parseGuide(JSONObject("""{"id":123456,"title":"Test","runtime":97}"""),
+            JSONObject("""{"id":123456,"title":"Test"}""").asTitle(false)!!)
+        assertNull(result.guide!!.trailer)
+        assertTrue(result.guide!!.offers.isEmpty())
+        assertEquals("1h 37m", result.title!!.facts.runtime)
+    }
+}

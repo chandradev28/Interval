@@ -1,0 +1,138 @@
+package com.chandradev.interval
+
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import org.json.JSONObject
+
+internal data class Actor(val name: String, val role: String?, val photo: String?)
+internal data class Service(val id: Int, val name: String, val logo: String?)
+internal data class Offer(val kind: String, val service: Service)
+internal data class Guide(
+    val cast: List<Actor>,
+    val offers: List<Offer>,
+    val watchUrl: String?,
+    val trailer: String?,
+    val logo: String?,
+    val info: List<Pair<String, String>>,
+    val related: List<Title>,
+    val reviews: List<Pair<String, String>>
+)
+
+internal fun JSONObject.rows(field: String): List<JSONObject> {
+    val items = optJSONArray(field) ?: return emptyList()
+    return List(items.length()) { items.optJSONObject(it) }.filterNotNull()
+}
+
+internal fun JSONObject.image(field: String, size: String = "w185") =
+    text(field)?.takeIf { it.startsWith("/") }?.let { "https://image.tmdb.org/t/p/$size$it" }
+
+internal fun JSONObject.service(): Service? {
+    val id = optInt("provider_id")
+    if (id <= 0) return null
+    return Service(id, text("provider_name") ?: return null, image("logo_path", "w92"))
+}
+
+internal fun displayDate(raw: String?): String? = raw?.let {
+    runCatching { LocalDate.parse(it).format(DateTimeFormatter.ofPattern("MMM d, uuuu", Locale.ENGLISH)) }.getOrNull()
+}
+
+private fun JSONObject.names(field: String, key: String = "name") =
+    rows(field).mapNotNull { it.text(key) }.distinct().take(5).joinToString(", ").ifBlank { null }
+
+private val offerKinds = linkedMapOf(
+    "flatrate" to "Subscription", "free" to "Free", "ads" to "With ads", "rent" to "Rent", "buy" to "Buy"
+)
+
+internal val videoId = Regex("[A-Za-z0-9_-]{11}")
+
+internal fun parseGuide(json: JSONObject, original: Title): Enrichment {
+    val tv = original.series
+    val old = original.facts
+    val people = json.optJSONObject("credits")
+    val leads = if (tv) json.names("created_by") else people?.rows("crew")
+        ?.filter { it.text("job") == "Director" }?.mapNotNull { it.text("name") }?.joinToString(", ")?.ifBlank { null }
+    val cast = people?.rows("cast").orEmpty().take(24).mapNotNull {
+        Actor(it.text("name") ?: return@mapNotNull null, it.text("character"), it.image("profile_path"))
+    }
+    val region = json.optJSONObject("watch/providers")?.optJSONObject("results")?.optJSONObject("IN")
+    val offers = offerKinds.flatMap { (field, kind) ->
+        region?.rows(field).orEmpty().mapNotNull { it.service()?.let { service -> Offer(kind, service) } }
+    }.distinctBy { it.kind to it.service.id }
+    val videos = json.optJSONObject("videos")?.rows("results").orEmpty()
+    val trailer = videos.filter {
+        it.text("site") == "YouTube" && it.text("type") == "Trailer" && videoId.matches(it.optString("key"))
+    }.maxByOrNull { (if (it.optBoolean("official")) 2 else 0) + (if (it.text("iso_639_1") == "en") 1 else 0) }
+        ?.text("key")
+    val logo = json.optJSONObject("images")?.rows("logos")?.filter { it.text("file_path")?.endsWith(".png") == true }
+        ?.maxByOrNull { if (it.text("iso_639_1") == "en") 1 else 0 }?.image("file_path", "w500")
+    val episodeMinutes = json.optJSONArray("episode_run_time")?.optInt(0) ?: 0
+    val minutes = if (tv) episodeMinutes.takeIf { it > 0 } ?: json.optJSONObject("last_episode_to_air")?.optInt("runtime")
+        else json.optInt("runtime")
+    val duration = minutes?.takeIf { it > 0 }?.let {
+        listOfNotNull(if (it >= 60) "${it / 60}h" else null, if (it % 60 > 0) "${it % 60}m" else null).joinToString(" ")
+    }
+    val seasons = json.rows("seasons").filter { it.optInt("season_number") in 1..500 }
+        .associate { it.optInt("season_number") to it.optInt("episode_count").coerceIn(0, 10000) }
+    val counts = if (seasons.isEmpty()) old.seasons else (1..seasons.keys.max()).map { seasons[it] ?: 0 }
+    val vote = json.optDouble("vote_average", 0.0)
+    val rating = if (vote > 0) String.format(Locale.US, "%.1f", vote / 2.0) else null
+    val first = json.text(if (tv) "first_air_date" else "release_date")
+    val facts = old.copy(
+        imdb = json.optJSONObject("external_ids")?.text("imdb_id") ?: json.text("imdb_id") ?: old.imdb,
+        date = displayDate(first) ?: old.date,
+        runtime = duration ?: old.runtime, score = rating ?: old.score,
+        tagline = json.text("tagline") ?: old.tagline,
+        studio = json.names(if (tv) "networks" else "production_companies") ?: old.studio,
+        seasons = counts, ongoing = json.optBoolean("in_production", old.ongoing),
+        backdropOverride = old.backdropOverride ?: json.image("backdrop_path", "w1280")
+    )
+    val originalTitle = json.text(if (tv) "original_name" else "original_title")
+    val title = original.copy(
+        tmdbId = json.getInt("id"), metadata = facts,
+        genre = json.names("genres") ?: original.genre, overview = json.text("overview") ?: original.overview,
+        poster = json.image("poster_path", "w500") ?: original.poster,
+        year = first?.take(4)?.toIntOrNull() ?: original.year
+    )
+    val cert = if (tv) json.optJSONObject("content_ratings")?.rows("results")
+        ?.firstOrNull { it.text("iso_3166_1") == "IN" }?.text("rating")
+    else json.optJSONObject("release_dates")?.rows("results")
+        ?.firstOrNull { it.text("iso_3166_1") == "IN" }?.rows("release_dates")?.firstNotNullOfOrNull { it.text("certification") }
+    val next = json.optJSONObject("next_episode_to_air")
+    val info = buildList {
+        leads?.let { add((if (tv) "Created by" else "Directed by") to it) }
+        json.text("status")?.let { add("Status" to it) }
+        if (next != null) displayDate(next.text("air_date"))?.let {
+            add("Next episode" to "S${next.optInt("season_number")} E${next.optInt("episode_number")} · $it")
+        }
+        json.names("spoken_languages", "english_name")?.let { add("Languages" to it) }
+        json.names("production_countries")?.let { add("Country" to it) }
+        cert?.let { add("Certificate in India" to it) }
+    }
+    val related = json.optJSONObject("recommendations")?.rows("results").orEmpty().mapNotNull {
+        it.asTitle(tv)
+    }.filter { it.id != original.id }.distinctBy { it.id }.take(12)
+    val reviews = json.optJSONObject("reviews")?.rows("results").orEmpty().mapNotNull {
+        val text = it.text("content") ?: return@mapNotNull null
+        (it.text("author") ?: "TMDB member") to text.take(5000)
+    }.take(10)
+    val link = region?.text("link")?.takeIf { it.startsWith("https://www.themoviedb.org/") }
+    return Enrichment(title.overview, originalTitle, facts.backdropOverride, rating, title = title,
+        guide = Guide(cast, offers, link, trailer, logo, info, related, reviews))
+}
+
+internal fun fetchGuide(key: Credential, title: Title): Enrichment {
+    val type = if (title.series) "tv" else "movie"
+    val imdb = title.facts.imdb
+    val match = title.tmdbId ?: if (imdb != null && imdb.matches(Regex("tt[0-9]+"))) {
+        ProviderApi.tmdb(key, "find/$imdb?external_source=imdb_id").rows("${type}_results").firstOrNull()?.optInt("id")
+    } else null
+    val id = match ?: run {
+        ProviderApi.tmdb(key, "search/$type?query=${encoded(title.name)}&year=${title.year}").rows("results")
+            .firstOrNull { it.text(if (title.series) "name" else "title").equals(title.name, true) }?.optInt("id")
+    }
+    if (id == null || id <= 0) throw ProviderFailure("No matching title on TMDB.")
+    val certificate = if (title.series) "content_ratings" else "release_dates"
+    val extras = "external_ids,credits,watch/providers,videos,images,recommendations,reviews,$certificate"
+    return parseGuide(ProviderApi.tmdb(key, "$type/$id?append_to_response=$extras&include_image_language=en,null&include_video_language=en,hi,null"), title)
+}

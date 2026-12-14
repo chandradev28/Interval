@@ -35,7 +35,7 @@ private val frosted = HazeStyle(
     tint = HazeTint(Color(0x42575555)), fallbackTint = HazeTint(Color(0xee48484b))
 )
 
-private fun Modifier.frost(haze: HazeState): Modifier = clip(pill)
+internal fun Modifier.frost(haze: HazeState): Modifier = clip(pill)
     .hazeEffect(haze, style = frosted).border(1.dp, Color.White.copy(.21f), pill)
 
 @Composable
@@ -85,43 +85,48 @@ internal fun DetailDock(haze: HazeState, title: Title, library: Library, navigat
         }
     }
     if (stats) {
-        val series = catalog.count { it.series && it.id in library.watched }
-        val films = catalog.count { !it.series && it.id in library.watched }
-        AlertDialog(onDismissRequest = { stats = false }, title = { Text("Statistics") },
+        val series = library.titles.count { it.series && it.id in library.watched }
+        val films = library.titles.count { !it.series && it.id in library.watched }
+        GlassDialog(onDismissRequest = { stats = false }, title = { Text("Statistics") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Movies watched   $films")
-                    Text("Shows completed   $series")
-                    Text("On your watchlist   ${library.saved.size}")
-                    Text("Favorites   ${library.favorites.size}")
+                    listOf("Movies watched" to films, "Shows completed" to series,
+                        "Watchlist" to library.saved.size, "Favorites" to library.favorites.size
+                    ).forEach { (name, count) ->
+                        Row(Modifier.fillMaxWidth().glass().padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(name, Modifier.weight(1f), fontSize = 15.sp)
+                            Text(count.toString(), color = pink, fontSize = 20.sp)
+                        }
+                    }
                 }
-            }, confirmButton = { TextButton({ stats = false }) { Text("Done") } })
+            }, confirmButton = { GlassButton({ stats = false }) { Text("Done") } })
     }
     if (community) {
         val id = title.facts.imdb
-        AlertDialog(onDismissRequest = { community = false }, title = { Text("Community") },
+        GlassDialog(onDismissRequest = { community = false }, title = { Text("Community") },
             text = {
                 Column {
-                    if (id != null) TextButton({
+                    if (id != null) GlassButton({
                         community = false
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.imdb.com/title/$id/reviews/")))
                     }) { Text("Read audience reviews on IMDb") }
-                    TextButton({
+                    GlassButton({
                         community = false
                         val text = title.name + if (id != null) " https://www.imdb.com/title/$id/" else ""
                         val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
                         context.startActivity(Intent.createChooser(share, "Share title"))
                     }) { Text("Share title") }
                 }
-            }, confirmButton = { TextButton({ community = false }) { Text("Done") } })
+            }, confirmButton = { GlassButton({ community = false }) { Text("Done") } })
     }
 }
 
 @Composable
 private fun LibraryMenu(open: Boolean, close: () -> Unit, navigate: (Section) -> Unit) {
-    DropdownMenu(open, close) {
+    GlassMenu(open, close) {
         listOf(Section.Watchlist, Section.Watched, Section.Favorites, Section.Shows).forEach { section ->
-            DropdownMenuItem(text = { Text(section.label) }, onClick = {
+            GlassItem(text = { Text(section.label) }, onClick = {
                 close()
                 navigate(section)
             })

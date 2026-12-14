@@ -36,7 +36,7 @@ internal fun PosterTransition(
         enter = if (reduce) fadeIn(tween(120)) else EnterTransition.None,
         exit = if (reduce) fadeOut(tween(100)) else ExitTransition.None
     ) {
-        val title = remember { catalog.find { it.id == id } } ?: return@AnimatedVisibility
+        val title = remember { library.find(id) } ?: return@AnimatedVisibility
         val amount by transition.animateFloat(
             transitionSpec = {
                 if (reduce) tween(100)

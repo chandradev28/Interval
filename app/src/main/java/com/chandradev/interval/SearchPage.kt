@@ -36,10 +36,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal fun Modifier.topGlow() = drawBehind {
-    drawRect(Brush.radialGradient(
-        listOf(Color(0xff0e3454), Color(0xff112639), Color.Transparent),
-        center = Offset(size.width / 2, -26.dp.toPx()), radius = 151.dp.toPx()
-    ))
+    drawRect(Brush.verticalGradient(listOf(Color(0xff14141c), ink, Color(0xff100e15))))
+    drawRect(Brush.radialGradient(listOf(Color(0x80425975), Color.Transparent),
+        center = Offset(size.width * .82f, size.height * .05f), radius = size.width * .86f))
+    drawRect(Brush.radialGradient(listOf(Color(0x594d365b), Color.Transparent),
+        center = Offset(size.width * .55f, size.height * .77f), radius = size.width))
+    drawRect(Brush.radialGradient(listOf(Color(0x66a7424b), Color.Transparent),
+        center = Offset(-size.width * .1f, size.height * .37f), radius = size.width * .9f))
 }
 
 @Composable
@@ -47,7 +50,7 @@ internal fun PageHeader(label: String, back: () -> Unit) {
     Spacer(Modifier.height(maxOf(40.dp, WindowInsets.statusBars.asPaddingValues().calculateTopPadding())))
     Row(Modifier.fillMaxWidth().height(58.dp).padding(start = 9.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        IconButton(back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", Modifier.size(23.dp)) }
+        IconButton(back, Modifier.padding(end = 12.dp).size(40.dp).glass(CircleShape)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", Modifier.size(23.dp)) }
         Text(label, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
     }
 }
@@ -55,22 +58,38 @@ internal fun PageHeader(label: String, back: () -> Unit) {
 @Composable
 internal fun SearchPage(place: String, library: Library, back: () -> Unit, onOpen: OpenTitle) {
     var query by rememberSaveable { mutableStateOf("") }
-    var tab by rememberSaveable { mutableStateOf(SearchTab.Movies) }
+    var tab by rememberSaveable { mutableStateOf(SearchTab.All) }
     val city = place.substringAfterLast(", ")
-    val matches = searchTitles(tab, query, library.saved, library.favorites, library.watched)
+    val request = when (tab) {
+        SearchTab.All -> Discover(tv = null, query = query)
+        SearchTab.Movies -> Discover(query = query)
+        SearchTab.Shows -> Discover(tv = true, query = query)
+        SearchTab.Upcoming -> Discover(feed = Feed.Upcoming)
+        else -> null
+    }
+    val live = rememberResults(request)
+    val scope = when (tab) {
+        SearchTab.Watchlist -> library.saved
+        SearchTab.Favorites -> library.favorites
+        SearchTab.Watched -> library.watched
+        else -> null
+    }
+    val matches = when {
+        scope != null -> library.titles.filter { it.id in scope && it.name.contains(query.trim(), true) }
+        live != null -> live.titles.filter { tab != SearchTab.Upcoming || it.name.contains(query.trim(),true) }
+        else -> searchTitles(tab, query, library.saved, library.favorites, library.watched)
+    }
     Column(Modifier.fillMaxSize().topGlow().imePadding()) {
         PageHeader("Search", back)
         SearchField(query, tab) { query = it }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup()
-            .padding(horizontal = 13.dp)) {
+            .padding(horizontal = 13.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             SearchTab.entries.forEach { item ->
                 val active = tab == item
-                Box(Modifier.height(46.dp).widthIn(min = if (item == SearchTab.Movies) 66.dp else 59.dp)
+                Box(Modifier.height(37.dp).glass(pill)
+                    .background(if (active) pink.copy(.28f) else Color.Transparent)
                     .selectable(active, role = Role.Tab) { tab = item }
-                    .drawBehind {
-                        if (active) drawRect(Color(0xff9780ff),
-                            topLeft = Offset(0f, size.height - 2.dp.toPx()))
-                    }.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                    .padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
                     Text(item.label, color = if (active) Color.White else muted,
                         fontWeight = FontWeight.Medium, fontSize = 13.sp)
                 }
@@ -80,11 +99,12 @@ internal fun SearchPage(place: String, library: Library, back: () -> Unit, onOpe
         key(tab, query) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 145.dp)) {
                 when {
+                    matches.isEmpty() && live != null && (live.loading || live.message != null) -> Unit
                     matches.isEmpty() -> item {
                         Text(if (query.isNotBlank()) "No matches in ${tab.label.lowercase()}."
                             else "Your ${tab.label.lowercase()} list is empty.",
                             modifier = Modifier.padding(20.dp), color = muted)
-                        if (tab != SearchTab.All) TextButton({ tab = SearchTab.All },
+                        if (tab != SearchTab.All) GlassButton({ tab = SearchTab.All },
                             modifier = Modifier.padding(horizontal = 12.dp)) { Text("Search all titles") }
                     }
                     query.isNotBlank() || tab !in listOf(SearchTab.All, SearchTab.Movies, SearchTab.Shows) -> {
@@ -95,14 +115,14 @@ internal fun SearchPage(place: String, library: Library, back: () -> Unit, onOpe
                         }
                     }
                     else -> {
-                        val picks = cityPicks(matches, city)
+                        val picks = if (live == null) cityPicks(matches, city) else matches
                         val ranked = matches.filter { it.facts.score != null }
                             .sortedByDescending { it.facts.score?.toFloatOrNull() ?: 0f }
                         item {
-                            SearchHeading("Trending in $city", trending = true)
+                            SearchHeading(if (live == null) "Picks for $city" else if (tab == SearchTab.All) "Trending this week" else "Popular", trending = true)
                             SearchRail(picks.take(6), 2, library, onOpen)
                         }
-                        item {
+                        if (ranked.isNotEmpty() && library.showScores) item {
                             Spacer(Modifier.height(31.dp))
                             SearchHeading(when (tab) {
                                 SearchTab.Shows -> "Top rated shows"
@@ -118,6 +138,7 @@ internal fun SearchPage(place: String, library: Library, back: () -> Unit, onOpe
                         }
                     }
                 }
+                if (live != null) item { ResultFooter(live) }
             }
         }
     }
@@ -132,7 +153,7 @@ private fun SearchField(query: String, tab: SearchTab, change: (String) -> Unit)
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 5.dp, bottom = 9.dp)
-            .clip(pill).background(Color(0xff252527)).border(1.dp, Color.White.copy(.06f), pill)
+            .glass(pill)
             .heightIn(min = 44.dp),
         decorationBox = { input ->
             Row(Modifier.padding(start = 13.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -143,7 +164,7 @@ private fun SearchField(query: String, tab: SearchTab, change: (String) -> Unit)
                         SearchTab.Movies -> "Search for 'Gunmaaster G9'"
                         SearchTab.Shows -> "Search for 'Breaking Bad'"
                         else -> "Search movies and shows"
-                    }, color = Color(0xff89898f), fontSize = 15.sp, maxLines = 1)
+                    }, color = Color(0xffc1bcca), fontSize = 15.sp, maxLines = 1)
                     input()
                 }
                 if (query.isNotEmpty()) IconButton({ change("") }, Modifier.size(40.dp)) {
@@ -166,17 +187,17 @@ private fun SearchHeading(label: String, trending: Boolean = false) {
                 })
             Spacer(Modifier.width(9.dp))
         }
-        Text(label, color = Color(0xff939398), fontSize = 17.sp, lineHeight = 21.sp,
+        Text(label, color = Color(0xfff7f1f4), fontSize = 17.sp, lineHeight = 21.sp,
             fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
 private fun SearchRail(titles: List<Title>, rows: Int, library: Library, onOpen: OpenTitle) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(24.dp),
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(horizontal = 16.dp)) {
         items(titles.chunked(rows), key = { it.first().id }) { group ->
-            Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 group.forEach { title ->
                     SearchTile(title, library, onOpen, round = rows == 3,
                         modifier = Modifier.width(if (rows == 3) 210.dp else 196.dp))
@@ -189,8 +210,9 @@ private fun SearchRail(titles: List<Title>, rows: Int, library: Library, onOpen:
 @Composable
 private fun SearchTile(title: Title, library: Library, onOpen: OpenTitle, round: Boolean, modifier: Modifier) {
     val source = remember(title.id) { mutableStateOf(Rect.Zero) }
-    val progress = library.progress(title)
-    Row(modifier.clip(RoundedCornerShape(10.dp)).clickable { onOpen(title, source.value) },
+    val tracked = library.find(title.id) ?: title
+    val progress = library.progress(tracked)
+    Row(modifier.glass().clickable { onOpen(title, source.value) }.padding(8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Poster(title, Modifier.size(60.dp).clip(if (round) CircleShape else RoundedCornerShape(10.dp))
             .posterBounds(source))
@@ -198,12 +220,12 @@ private fun SearchTile(title: Title, library: Library, onOpen: OpenTitle, round:
             Text(title.name, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium,
                 maxLines = if (round) 2 else 1, overflow = TextOverflow.Ellipsis)
             val score = title.facts.score.takeIf { library.showScores }
-            val caption = if (progress.watched) "Watched  ·  ${title.year}" else title.caption(progress)
+            val caption = if (progress.watched) "Watched  ·  ${title.year}" else tracked.caption(progress)
             Text(if (score == null) caption else "★ $score  ·  $caption",
                 style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontFamily = outfit,
                     fontWeight = FontWeight.Medium,
                     brush = if (round) SolidColor(muted) else Brush.horizontalGradient(
-                        listOf(Color(0xffffd564), Color(0xffff8961)))),
+                        listOf(Color(0xffffd3e1), lavender))),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

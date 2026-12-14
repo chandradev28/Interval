@@ -62,8 +62,8 @@ internal fun HeroArt(title: Title, url: String, width: Dp, fallback: () -> Unit)
 }
 
 @Composable
-internal fun TitleLogo(title: Title, width: Dp) {
-    val url = title.facts.logo
+internal fun TitleLogo(title: Title, width: Dp, liveLogo: String?) {
+    val url = liveLogo ?: title.facts.logo
     var loaded by remember(url) { mutableStateOf(false) }
     val knight = title.id == "tv-224372"
     val spider = title.id == "movie-969681"
@@ -84,7 +84,7 @@ internal fun TitleLogo(title: Title, width: Dp) {
             AsyncImage(url, if (loaded) title.name else null,
                 modifier = Modifier.fillMaxWidth(if (knight) .835f else .81f).fillMaxHeight(),
                 alignment = if (knight) BiasAlignment(0f, -.32f) else Alignment.Center,
-                contentScale = if (knight || spider) ContentScale.Crop else ContentScale.Fit,
+                contentScale = if (liveLogo == null && (knight || spider)) ContentScale.Crop else ContentScale.Fit,
                 onSuccess = { loaded = true }, onError = { loaded = false })
         }
     }

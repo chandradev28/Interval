@@ -1,7 +1,5 @@
 package com.chandradev.interval
 
-import android.view.WindowManager
-import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -16,7 +14,6 @@ import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -27,17 +24,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import java.io.IOException
 
 @Composable
 internal fun ProviderPage(connections: Connections, back: () -> Unit) {
-    val window = LocalActivity.current?.window
-    DisposableEffect(window) {
-        val flag = WindowManager.LayoutParams.FLAG_SECURE
-        val hadFlag = ((window?.attributes?.flags ?: 0) and flag) != 0
-        window?.addFlags(flag)
-        onDispose { if (!hadFlag) window?.clearFlags(flag) }
-    }
     var expanded by remember { mutableStateOf<Provider?>(null) }
     Surface(Modifier.fillMaxSize(), color = ink, contentColor = Color.White) {
         Column(Modifier.fillMaxSize().topGlow().navigationBarsPadding().imePadding()
@@ -46,7 +35,7 @@ internal fun ProviderPage(connections: Connections, back: () -> Unit) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, bottom = 36.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("Add your own keys to enrich movie and TV details. Each service is optional.",
+                Text("Connect TMDB for discovery, cast and trailers. Add other sources for ratings and episode names.",
                     color = muted, fontSize = 14.sp, lineHeight = 20.sp)
                 Provider.entries.forEach { provider ->
                     key(provider) {
@@ -101,20 +90,15 @@ private fun ProviderCard(
                     throw cancelled
                 } catch (error: Exception) {
                     failed = true
-                    message = when (error) {
-                        is ProviderFailure -> error.hint
-                        is IOException -> "Could not complete the request. Check your connection and try again."
-                        else -> "Could not complete this change. Please try again."
-                    }
+                    message = providerHint(error)
                 } finally {
                     busy = false
                 }
             }
         }
     }
-    Column(Modifier.fillMaxWidth().clip(shape)
-        .background(Brush.linearGradient(listOf(Color(0xff27272e), Color(0xff1b1b20))))
-        .border(1.dp, if (expanded) accent.copy(.34f) else Color.White.copy(.08f), shape)
+    Column(Modifier.fillMaxWidth().glass(shape)
+        .background(accent.copy(if (expanded) .065f else .012f))
         .animateContentSize()) {
         Row(Modifier.fillMaxWidth().clickable(enabled = !busy, onClick = expand)
             .padding(horizontal = 15.dp, vertical = 17.dp),
@@ -144,8 +128,7 @@ private fun ProviderCard(
                 if (saved) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Use for title details", modifier = Modifier.weight(1f), fontSize = 15.sp)
-                        Switch(active, { connections.enable(provider, it) }, enabled = !busy,
-                            colors = SwitchDefaults.colors(checkedTrackColor = accent, checkedThumbColor = ink))
+                        GlassSwitch(active, { connections.enable(provider, it) }, enabled = !busy)
                     }
                 }
                 // Discard unsaved input on exit, rotation and process recreation.
@@ -161,17 +144,17 @@ private fun ProviderCard(
                         pin = it
                         message = null
                     }
-                    if (provider == Provider.TMDB) Text("Accepts a v3 key or an API read access token.",
+                    if (provider == Provider.TMDB) Text("Paste a v3 API key or API read access token. A Bearer prefix is optional.",
                         fontSize = 12.sp, color = muted)
-                    Button(onClick = {
-                        val candidate = Credential(draft.trim(), pin.trim())
+                    GlassButton(onClick = {
                         runAction("Verified and saved on this device.") {
+                            val key = if (provider == Provider.TMDB) normalizeTmdb(draft) else draft.trim()
+                            val candidate = Credential(key, pin.trim())
                             connections.verify(provider, candidate)
                             draft = ""
                             pin = ""
                         }
-                    }, enabled = !busy && draft.isNotBlank(), modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = ink)) {
+                    }, enabled = !busy && draft.isNotBlank(), modifier = Modifier.fillMaxWidth().clip(pill).background(accent.copy(.19f))) {
                         Text(if (saved) "Verify and replace" else "Verify and save", fontWeight = FontWeight.SemiBold)
                     }
                 }
@@ -184,21 +167,21 @@ private fun ProviderCard(
                 if (saved) {
                     var confirm by remember { mutableStateOf(false) }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        TextButton(enabled = !busy, onClick = {
+                        GlassButton(enabled = !busy, onClick = {
                             runAction("Saved key verified.") { connections.verify(provider, null) }
                         }) { Text("Test saved key", color = Color.White) }
-                        TextButton(enabled = !busy, onClick = { confirm = true }) { Text("Remove") }
+                        GlassButton(enabled = !busy, onClick = { confirm = true }) { Text("Remove") }
                     }
-                    if (confirm) AlertDialog(onDismissRequest = { confirm = false },
+                    if (confirm) GlassDialog(onDismissRequest = { confirm = false },
                         title = { Text("Disconnect ${provider.label}?") },
                         text = { Text("This removes the key from this device. Your library stays intact.") },
                         confirmButton = {
-                            TextButton({
+                            GlassButton({
                                 confirm = false
                                 runAction("Key removed.") { connections.remove(provider) }
                             }) { Text("Remove") }
                         },
-                        dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } })
+                        dismissButton = { GlassButton({ confirm = false }) { Text("Cancel") } })
                 }
             }
         }
@@ -209,12 +192,12 @@ private fun ProviderCard(
 private fun SecretField(
     value: String, label: String, enabled: Boolean, next: Boolean, change: (String) -> Unit
 ) {
-    OutlinedTextField(value, { change(it.trim()) }, Modifier.fillMaxWidth(),
+    OutlinedTextField(value, change, Modifier.fillMaxWidth().glass(RoundedCornerShape(14.dp)),
         singleLine = true, enabled = enabled, shape = RoundedCornerShape(14.dp),
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password,
             imeAction = if (next) ImeAction.Next else ImeAction.Done),
         label = { Text(label, fontSize = 14.sp) },
-        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = lavender,
+        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = lavender, unfocusedBorderColor = Color.Transparent,
             focusedLabelColor = lavender, cursorColor = lavender))
 }
