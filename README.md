@@ -28,7 +28,11 @@ Use JDK 17 and Android SDK 35. Set ANDROID_HOME or use Android Studio to configu
 
 On Windows, run `gradlew.bat testDebugUnitTest assembleDebug`. The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
-GitHub Actions runs the tests and publishes **Interval-debug** as a workflow artifact. Extract the ZIP to install the debug APK. Debug signing keys can differ between builds.
+GitHub Actions runs the tests and checks the APK signature and launcher. For builds from `android-starter` or `main`, download **Interval-Preview**, extract the ZIP and open **Interval-Preview.apk** on Android 8 or newer.
+
+**Keep the original Interval installed** if you need its data. Interval Preview uses a separate app ID (`com.chandradev.interval.preview`) and starts with an empty library. Later Preview APKs use the same signing key so they can update Preview in place. Local and pull request builds use Interval Dev.
+
+The Preview workflow reads the debug keystore from the repository secret `INTERVAL_PREVIEW_KEYSTORE_B64` and checks the APK against its public certificate fingerprint. Preserve the same key for future Preview updates. The key is for testing only.
 
 ## Credits
 

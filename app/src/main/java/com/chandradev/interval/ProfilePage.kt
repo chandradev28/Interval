@@ -88,7 +88,7 @@ internal fun ProfilePage(
                     Preference("Hide watched on Home and TV Shows", library.hideWatched, library::toggleHideWatched)
                     Preference("Reduce poster motion", library.reduceMotion, library::toggleMotion)
                 }
-                Text("Interval 0.5  ·  Saved on this device", Modifier.padding(top = 22.dp),
+                Text("Interval 0.5.1  ·  Saved on this device", Modifier.padding(top = 22.dp),
                     color = muted, fontSize = 13.sp)
                 Text("Discovery uses sample data. Connected services update title details. Artwork via MetaHub, Box Office Türkiye, TMDB and District.",
                     Modifier.padding(top = 7.dp), color = muted, fontSize = 12.sp, lineHeight = 17.sp)

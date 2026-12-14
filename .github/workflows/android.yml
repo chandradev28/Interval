@@ -21,10 +21,42 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - name: Prepare Preview signing key
+        id: preview
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/android-starter' || github.ref == 'refs/heads/main')
+        env:
+          KEYSTORE_B64: ${{ secrets.INTERVAL_PREVIEW_KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          : "${KEYSTORE_B64:?Missing Interval Preview signing key}"
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | tr -d '\r\n' | base64 --decode > "$RUNNER_TEMP/preview.keystore"
+          echo "INTERVAL_PREVIEW_KEYSTORE=$RUNNER_TEMP/preview.keystore" >> "$GITHUB_ENV"
       - name: Test and build debug APK
         run: ./gradlew testDebugUnitTest assembleDebug
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/preview.keystore"
+      - name: Verify installable APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          tools=$(dirname "$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)")
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/signature.txt"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -E '^(package:|sdkVersion:|targetSdkVersion:|launchable-activity:)' "$RUNNER_TEMP/badging.txt"
+          grep -q '^launchable-activity:' "$RUNNER_TEMP/badging.txt"
+          if [[ -n "${INTERVAL_PREVIEW_KEYSTORE:-}" ]]; then
+            grep -Fq "package: name='com.chandradev.interval.preview'" "$RUNNER_TEMP/badging.txt"
+            grep -Fqx 'Signer #1 certificate SHA-256 digest: 334b8d4d806f30950394361d3b3df4cc6e2a29e53bbc043fc5795c16dffbc6f8' "$RUNNER_TEMP/signature.txt"
+            cp "$apk" Interval-Preview.apk
+          else
+            cp "$apk" Interval-Dev.apk
+          fi
+          sha256sum "$apk"
       - uses: actions/upload-artifact@v6
         with:
-          name: Interval-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: ${{ steps.preview.outcome == 'success' && 'Interval-Preview' || 'Interval-Dev' }}
+          path: Interval-*.apk
           if-no-files-found: error
