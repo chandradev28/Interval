@@ -11,8 +11,8 @@ android {
         applicationId = "com.chandradev.interval"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.5.1"
+        versionCode = 7
+        versionName = "0.5.2"
         manifestPlaceholders["appLabel"] = "Interval"
     }
     val previewKeystore = System.getenv("INTERVAL_PREVIEW_KEYSTORE")
@@ -20,11 +20,17 @@ android {
         signingConfigs.getByName("debug") {
             storeFile = file(previewKeystore)
             storeType = "PKCS12"
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
         }
+        // Let the installer extract native libraries instead of mapping them from the APK.
+        packaging.jniLibs.useLegacyPackaging = true
     }
     buildTypes.getByName("debug") {
         // Keep preview updates separate from older builds with one-off signing keys.
         val preview = !previewKeystore.isNullOrBlank()
+        isDebuggable = !preview
         applicationIdSuffix = if (preview) ".preview" else ".dev"
         manifestPlaceholders["appLabel"] = if (preview) "Interval Preview" else "Interval Dev"
     }

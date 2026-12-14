@@ -12,6 +12,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    outputs:
+      preview: ${{ steps.preview.outcome }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-java@v5
@@ -61,8 +63,36 @@ jobs:
             cp "$apk" Interval-Dev.apk
           fi
           sha256sum "$apk"
-      - uses: actions/upload-artifact@v6
+      - name: Upload standalone APK
+        uses: actions/upload-artifact@v7
         with:
-          name: ${{ steps.preview.outcome == 'success' && 'Interval-Preview' || 'Interval-Dev' }}
-          path: Interval-*.apk
+          path: ${{ steps.preview.outcome == 'success' && 'Interval-Preview.apk' || 'Interval-Dev.apk' }}
+          archive: false
           if-no-files-found: error
+
+  install:
+    needs: build
+    if: needs.build.outputs.preview == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: Interval-Preview.apk
+          skip-decompress: true
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install and open the downloaded APK on Android 11
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          script: |
+            adb install --no-streaming Interval-Preview.apk
+            adb shell am start -W -n com.chandradev.interval.preview/com.chandradev.interval.MainActivity
+            sleep 5
+            adb shell pidof com.chandradev.interval.preview
