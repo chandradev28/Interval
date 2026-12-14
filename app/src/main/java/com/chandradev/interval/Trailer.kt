@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -52,6 +53,7 @@ internal fun Trailer(
     id: String, onStarted: () -> Unit, onFailure: () -> Unit, close: () -> Unit
 ) {
     val lifecycle = (LocalActivity.current as? ComponentActivity)?.lifecycle
+    val uri by rememberUpdatedState(LocalUriHandler.current)
     var resumed by remember { mutableStateOf(lifecycle?.currentState == Lifecycle.State.RESUMED) }
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
