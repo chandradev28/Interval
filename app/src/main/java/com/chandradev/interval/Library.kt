@@ -2,6 +2,7 @@ package com.chandradev.interval
 
 import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.time.LocalDate
@@ -32,8 +33,8 @@ internal class Library(private val prefs: SharedPreferences) {
                 .getOrNull()?.let { put(id, it) }
         }
     }
-    val titles get() = known.values.toList()
-    fun find(id: String?) = id?.let { known[it] }
+    val titles: List<Title> get() = known.values.toList()
+    fun find(id: String?): Title? = id?.let { known[it] }
     fun rememberTitle(title: Title) {
         if (title.tmdbId == null) return
         val previous = known[title.id]
@@ -97,7 +98,7 @@ internal class Library(private val prefs: SharedPreferences) {
         prefs.edit().putBoolean("reduceMotion", reduceMotion).apply()
     }
 
-    private val progressUpdates = androidx.compose.runtime.mutableStateMapOf<String, Progress>()
+    private val progressUpdates = mutableStateMapOf<String, Progress>()
     private fun ids(key: String) = prefs.getStringSet(key, null).orEmpty().toSet()
     var saved by mutableStateOf(ids("saved"))
         private set
