@@ -5,7 +5,6 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.animation.core.animateFloatAsState
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -23,7 +22,9 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import coil3.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -36,23 +37,39 @@ import dev.chrisbanes.haze.hazeSource
 internal val pink = Color(0xffff739c)
 private val blue = Color(0xff179bff)
 private val secondary = Color.White.copy(.73f)
+private sealed interface DetailPage {
+    data class Work(val title: Title) : DetailPage
+    data class Person(val actor: Actor) : DetailPage
+}
+
 @Composable
 internal fun Details(title: Title, library: Library, dismiss: () -> Unit, navigate: (Section) -> Unit) {
-    val history = remember(title.id) { mutableStateListOf(title) }
-    val close: () -> Unit = { if (history.size > 1) history.removeAt(history.lastIndex) else dismiss() }
+    val history = remember(title.id) { mutableStateListOf<DetailPage>(DetailPage.Work(title)) }
+    val state = rememberSaveableStateHolder()
+    val close: () -> Unit = {
+        if (history.size > 1) {
+            state.removeState(history.lastIndex)
+            history.removeAt(history.lastIndex)
+        } else dismiss()
+    }
     BackHandler(history.size > 1) { close() }
-    val current = history.last()
-    key(current.id) {
-        TitleDetails(current, library, close, navigate) { next ->
-            library.rememberTitle(next)
-            history.add(library.find(next.id) ?: next)
+    val open: (Title) -> Unit = { next ->
+        library.rememberTitle(next)
+        history.add(DetailPage.Work(library.find(next.id) ?: next))
+    }
+    state.SaveableStateProvider(history.lastIndex) {
+        when (val current = history.last()) {
+            is DetailPage.Work -> TitleDetails(current.title, library, close, navigate, open) {
+                history.add(DetailPage.Person(it))
+            }
+            is DetailPage.Person -> PersonPage(current.actor, library, close, navigate, open)
         }
     }
 }
 
 @Composable
 private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
-    navigate: (Section) -> Unit, open: (Title) -> Unit) {
+    navigate: (Section) -> Unit, open: (Title) -> Unit, person: (Actor) -> Unit) {
     val haze = remember { HazeState() }
     val live = rememberEnrichment(base, library.market)
     val tmdb = live.data[Provider.TMDB]
@@ -66,12 +83,13 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
     var attempt by remember(trailers) { mutableIntStateOf(0) }
     val trailer = trailers.getOrNull(attempt)
     var requested by remember(trailers) { mutableStateOf(false) }
-    var playing by remember(trailers) { mutableStateOf(false) }
+    var playerVisible by remember(trailers) { mutableStateOf(false) }
+    var unavailable by remember(trailers) { mutableStateOf(false) }
     var manual by remember(trailers) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val stopTrailer = {
         requested = false
-        playing = false
+        playerVisible = false
     }
     val localArt = facts.backdrop ?: title.posterUrl
     val backdrop = facts.backdropOverride ?: tmdb?.backdrop ?: localArt
@@ -94,8 +112,8 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
             val width = minOf(maxWidth, 540.dp, maxHeight * .77f)
             val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             val videoTop = topInset + 62.dp
-            val videoHeight = maxOf(maxWidth * .5625f, 200.dp)
-            val canPlay = maxWidth >= 200.dp && maxHeight >= videoTop + videoHeight + 86.dp
+            val videoHeight = (maxWidth * .5625f).coerceAtMost(maxHeight - videoTop).coerceAtLeast(200.dp)
+            val canPlay = maxWidth >= 200.dp && maxHeight >= videoTop + videoHeight
             val heroHeight = if (canPlay && trailers.isNotEmpty()) maxOf(width * .78f, videoTop + videoHeight)
                 else width * .78f
             val density = LocalDensity.current
@@ -111,8 +129,7 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                 }
             }
             LaunchedEffect(visible) { if (!visible) stopTrailer() }
-            val posterAlpha by animateFloatAsState(if (playing && visible) 0f else 1f, label = "Hero artwork")
-            val uri = LocalUriHandler.current
+            val posterAlpha by animateFloatAsState(if (playerVisible && visible) 0f else 1f, label = "Hero artwork")
             // Keep the live WebView out of the blur capture layer.
             Box(Modifier.fillMaxSize().then(if (requested) Modifier else Modifier.hazeSource(haze))) {
                 Box(Modifier.fillMaxSize().then(if (requested) Modifier.hazeSource(haze) else Modifier)) {
@@ -138,9 +155,12 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                     if (requested && visible && canPlay && trailer != null) {
                         key(trailer) {
                             Box(Modifier.fillMaxWidth().padding(top = videoTop).height(videoHeight)) {
-                                Trailer(trailer, onStarted = { playing = true }, onFailure = {
-                                    playing = false
-                                    if (attempt < trailers.lastIndex) attempt++ else stopTrailer()
+                                HybridTrailer(trailer, onAvailable = { playerVisible = true }, onFailure = {
+                                    playerVisible = false
+                                    if (attempt < trailers.lastIndex) attempt++ else {
+                                        unavailable = true
+                                        stopTrailer()
+                                    }
                                 }, close = stopTrailer)
                             }
                         }
@@ -161,36 +181,40 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                                     manual = true
                                     if (requested) stopTrailer() else scope.launch {
                                         scroll.animateScrollTo(0)
+                                        unavailable = false
                                         attempt = 0
                                         requested = true
                                     }
                                 }) {
                                     Text(when {
-                                        playing -> "Show poster"
+                                        playerVisible -> "Show poster"
                                         requested -> "Cancel loading"
+                                        unavailable -> "Retry trailer"
                                         else -> "▶  Play trailer"
                                     })
                                 }
-                                GlassButton({ uri.openUri("https://www.youtube.com/watch?v=$trailer") }) { Text("YouTube ↗") }
                             }
                         }
+                        if (unavailable && !requested) Text("Trailer unavailable", color = muted, fontSize = 13.sp)
                         Spacer(Modifier.height(16.dp))
                         TrackingActions(title, library, progress, rating,
                             toggle = { record(progress.markAll(facts, !progress.watched, today())) },
                             clear = { rate(0) })
+                        TasteButtons(title, library)
                         Column(Modifier.fillMaxWidth().padding(horizontal = 17.dp)) {
                             Spacer(Modifier.height(20.dp))
-                            live.errors.forEach { (provider, reason) ->
+                            live.errors.values.distinct().forEach { reason ->
                                 GlassButton({ live.retry++ }, Modifier.padding(bottom = 10.dp)) {
-                                    Text("${provider.label} · $reason  Retry", fontSize = 13.sp)
+                                    Text("$reason  Retry", fontSize = 13.sp)
                                 }
                             }
                             if (title.series) {
-                                EpisodeTabs(episodes) { episodes = it }
+                                val count = guide?.seasons?.size?.takeIf { it > 0 } ?: facts.seasons.count { it > 0 }
+                                EpisodeTabs(episodes, count > 1) { episodes = it }
                                 Spacer(Modifier.height(19.dp))
                             }
                             if (episodes) {
-                                EpisodeList(title, progress, tvdb) { key ->
+                                EpisodeList(title, progress, tvdb, guide?.seasons.orEmpty(), library) { key ->
                                     record(progress.toggleEpisode(facts, key, today()))
                                 }
                             } else {
@@ -202,7 +226,7 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                                         tmdb?.tmdbScore?.let { put("TMDB", "$it/5") }
                                         for ((source, value) in ratings) if (!containsKey(source)) put(source, value)
                                     }
-                                    if (scores.isNotEmpty()) ExternalRatings(scores, ratings.isNotEmpty())
+                                    if (scores.isNotEmpty()) ExternalRatings(scores)
                                 }
                                 Production(guide?.studios.orEmpty(), if (title.series) null else facts.studio)
                                 live.data[Provider.MDBLIST]?.awards?.let { Awards(it, facts.imdb) }
@@ -211,15 +235,11 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                                 Spacer(Modifier.height(5.dp))
                                 FactPanel(title, tmdb?.originalTitle, guide)
                                 if (guide != null) {
-                                    Cast(guide.cast)
-                                    MoreLikeThis(guide, open)
+                                    guide.collection?.let { CollectionRail(it, title, library, open) }
+                                    Cast("Cast", guide.cast, person)
+                                    Cast("Crew", guide.crew, person)
+                                    MoreLikeThis(guide, library, open)
                                 }
-                                val sources = listOfNotNull(
-                                    "TMDB".takeIf { tmdb != null },
-                                    "TheTVDB".takeIf { tvdb != null }
-                                )
-                                if (sources.isNotEmpty()) Text("Details via ${sources.joinToString(" and ")}",
-                                    Modifier.padding(top = 12.dp), fontSize = 12.sp, color = secondary)
                             }
                         }
                     }
@@ -230,18 +250,21 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
                 RoundAction(Icons.Rounded.KeyboardArrowDown, "Close details", Color.White, dismiss)
-                Text(title.name, Modifier.weight(1f).padding(horizontal = 8.dp).graphicsLayer {
+                Box(Modifier.weight(1f).padding(horizontal = 10.dp).height(44.dp).graphicsLayer {
                     val distance = scroll.value + headerPx - heroPx - logoHeight / 2f
                     alpha = (distance / 28.dp.toPx()).coerceIn(0f, 1f)
-                }, style = LocalTextStyle.current.copy(
-                    shadow = Shadow(Color.Black, Offset(0f, 2f), 9f)),
-                    fontWeight = FontWeight.SemiBold, fontSize = 17.sp, lineHeight = 20.sp,
-                    textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }, contentAlignment = Alignment.Center) {
+                    var fallback by remember(guide?.logo) { mutableStateOf(false) }
+                    val logo = if (fallback) facts.logo else guide?.logo ?: facts.logo
+                    if (logo != null) AsyncImage(logo, title.name,
+                        Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
+                        onError = { fallback = true })
+                }
                 RoundAction(if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     if (favorite) "Remove from favorites" else "Add to favorites",
                     if (favorite) pink else Color.White) { library.favorite(title.id) }
             }
-            IntervalDock(haze, dockScroll, library, navigate, title = title)
+            IntervalDock(haze, dockScroll, library, navigate)
         }
     }
 }
@@ -332,7 +355,7 @@ private fun TrackingActions(
 }
 
 @Composable
-private fun Synopsis(overview: String) {
+internal fun Synopsis(overview: String) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var overflow by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().glass().animateContentSize().padding(horizontal = 15.dp, vertical = 14.dp)) {
@@ -364,8 +387,7 @@ private fun Synopsis(overview: String) {
 }
 
 @Composable
-private fun ExternalRatings(ratings: Map<String, String>, hasMdb: Boolean) {
-    val uri = LocalUriHandler.current
+private fun ExternalRatings(ratings: Map<String, String>) {
     Spacer(Modifier.height(18.dp))
     Text("Ratings", fontWeight = FontWeight.SemiBold)
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
@@ -374,8 +396,6 @@ private fun ExternalRatings(ratings: Map<String, String>, hasMdb: Boolean) {
             RatingMark(source, score)
         }
     }
-    if (hasMdb) Text("Data via MDBList", Modifier.clickable { uri.openUri("https://mdblist.com/") }
-        .padding(vertical = 4.dp), color = Color.White, fontSize = 12.sp)
 }
 
 @Composable
@@ -401,7 +421,6 @@ private fun FactPanel(title: Title, originalTitle: String?, guide: Guide?) {
         guide?.info?.forEach { (name, value) ->
             FactRow(when (name) {
                 "Languages", "Country" -> Icons.Rounded.Language
-                "Created by", "Directed by" -> Icons.Rounded.Person
                 "Next episode" -> Icons.Rounded.DateRange
                 else -> Icons.Rounded.Theaters
             }, name, value)

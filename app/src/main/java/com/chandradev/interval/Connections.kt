@@ -27,6 +27,13 @@ internal class Connections(context: Context) {
         ProviderApi.tmdb(credential(Provider.TMDB), path)
     }
 
+    suspend fun awards(tv: Boolean, entries: List<Title>): Map<Int, String> {
+        if (!enabled(Provider.MDBLIST)) throw ProviderFailure("Connect MDBList in Profile to filter by awards.")
+        val ids = entries.mapNotNull { it.tmdbId }
+        if (ids.isEmpty()) return emptyMap()
+        return withContext(Dispatchers.IO) { ProviderApi.awardSummaries(credential(Provider.MDBLIST), tv, ids) { ensureActive() } }
+    }
+
     val count get() = configured.values.count { it }
     fun saved(provider: Provider) = configured.containsKey(provider)
     fun enabled(provider: Provider) = configured[provider] == true

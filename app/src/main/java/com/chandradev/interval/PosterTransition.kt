@@ -60,7 +60,7 @@ internal fun PosterTransition(
                     translationX = (origin.center.x - size.width / 2) * remaining
                     translationY = (origin.center.y - size.height / 2) * remaining
                     val inset = (size.height - size.width * posterRatio).coerceAtLeast(0f) * remaining / 2
-                    val radius = 10.dp.toPx() * remaining / scaleX.coerceAtLeast(.1f)
+                    val radius = library.posterRadius.dp.toPx() * remaining / scaleX.coerceAtLeast(.1f)
                     clip = remaining > 0f
                     shape = GenericShape { area, _ ->
                         addRoundRect(RoundRect(Rect(0f, inset, area.width, area.height - inset), CornerRadius(radius)))

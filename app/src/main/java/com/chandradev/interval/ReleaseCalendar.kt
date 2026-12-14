@@ -1,0 +1,240 @@
+package com.chandradev.interval
+
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.*
+import org.json.JSONObject
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+internal enum class ReleaseKind(val label: String, val tint: Color) {
+    Movie("Movies", pink), Premiere("Seasons", lavender), Episode("Episodes", Color(0xff73dbcd))
+}
+
+internal data class Release(val title: Title, val day: LocalDate, val kind: ReleaseKind, val info: String)
+
+internal fun seasonReleases(show: Title, season: Int, json: JSONObject): List<Release> =
+    json.rows("episodes").mapNotNull { ep ->
+        val date = runCatching { LocalDate.parse(ep.text("air_date") ?: "") }.getOrNull() ?: return@mapNotNull null
+        val number = ep.optInt("episode_number")
+        if (number <= 0 || ep.optInt("season_number", season) != season) return@mapNotNull null
+        val kind = if (number == 1) ReleaseKind.Premiere else ReleaseKind.Episode
+        val prefix = if (number == 1) "Season $season premiere · " else ""
+        Release(show, date, kind, "${prefix}S${season}E$number" + (ep.text("name")?.let { " · $it" } ?: ""))
+    }
+
+private suspend fun Connections.showDates(title: Title, from: LocalDate, to: LocalDate): List<Release> {
+    val id = title.tmdbId ?: return emptyList()
+    val show = query("tv/$id")
+    val seasons = show.rows("seasons").filter { it.optInt("season_number") > 0 }.mapNotNull { season ->
+        val date = runCatching { LocalDate.parse(season.text("air_date").orEmpty()) }.getOrNull()
+        if (date == null || date > to) null else date to season.optInt("season_number")
+    }.sortedBy { it.first }
+    // Include the season already in progress and every new season beginning in this window.
+    val relevant = listOfNotNull(seasons.lastOrNull { it.first <= from }) + seasons.filter { it.first > from }
+    val events = mutableListOf<Release>()
+    for ((date, season) in relevant) {
+        val data = query("tv/$id/season/$season")
+        val rows = seasonReleases(title, season, data).filter { it.day in from..to }
+        if (date in from..to && rows.none { it.kind == ReleaseKind.Premiere })
+            events.add(Release(title, date, ReleaseKind.Premiere, "Season $season premiere"))
+        events.addAll(rows)
+    }
+    return events
+}
+
+private fun movieDate(title: Title, row: JSONObject): Release? {
+    val day = runCatching { LocalDate.parse(row.text("release_date").orEmpty()) }.getOrNull() ?: return null
+    return Release(title, day, ReleaseKind.Movie, "Movie release")
+}
+
+@Composable
+internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle) {
+    var epoch by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
+    val day = LocalDate.ofEpochDay(epoch)
+    val month = day.withDayOfMonth(1)
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var mine by rememberSaveable { mutableStateOf(false) }
+    var filter by rememberSaveable { mutableStateOf<ReleaseKind?>(null) }
+    val connections = LocalConnections.current
+    var revision by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { while (true) { delay(600000); revision++ } }
+    val tracked = if (mine) library.titles.filter { it.tmdbId != null && (it.id in library.saved ||
+        it.id in library.favorites || it.id in library.liked || (it.series && (it.id in library.watched ||
+        library.progress(it).episodes.isNotEmpty()))) } else emptyList()
+    val start = if (mine) month else day
+    val end = if (mine) month.plusMonths(1).minusDays(1) else day
+    val source = listOf(start, mine, tracked.map { it.id }.sorted(), connections.revision)
+    var page by remember(source) { mutableIntStateOf(1) }
+    var events by remember(source) { mutableStateOf(emptyList<Release>()) }
+    var busy by remember(source) { mutableStateOf(true) }
+    var more by remember(source) { mutableStateOf(false) }
+    var issue by remember(source) { mutableStateOf(false) }
+    LaunchedEffect(source, page, revision) {
+        busy = true
+        issue = false
+        more = false
+        delay(200)
+        val found = mutableListOf<Release>()
+        fun publish() { events = found.distinct() }
+        try {
+            val shows = mutableListOf<Title>()
+            if (mine) {
+                shows.addAll(tracked.filter { it.series })
+                for (film in tracked.filterNot { it.series }) {
+                    try {
+                        movieDate(film, connections.query("movie/${film.tmdbId}"))?.let {
+                            if (it.day in start..end) found.add(it)
+                        }
+                    } catch (e: CancellationException) { throw e } catch (_: Exception) { issue = true }
+                }
+            } else {
+                if (page > 1) found.addAll(events)
+                for (tv in listOf(false, true)) {
+                    val type = if (tv) "tv" else "movie"
+                    val field = if (tv) "air_date" else "primary_release_date"
+                    try {
+                        val data = connections.query("discover/$type?$field.gte=$day&$field.lte=$day&sort_by=popularity.desc&include_adult=false&page=$page")
+                        more = more || page < minOf(500, data.optInt("total_pages"))
+                        for (row in data.rows("results")) {
+                            val title = row.asTitle(tv) ?: continue
+                            if (tv) shows.add(title)
+                            else movieDate(title, row)?.let { if (it.day == day) found.add(it) }
+                        }
+                        publish()
+                    } catch (e: CancellationException) { throw e } catch (_: Exception) { issue = true }
+                }
+            }
+            publish()
+            for (batch in shows.chunked(3)) {
+                val rows = batch.map { show -> async {
+                    try { connections.showDates(show, start, end) }
+                    catch (e: CancellationException) { throw e } catch (_: Exception) { issue = true; emptyList<Release>() }
+                } }.awaitAll()
+                found.addAll(rows.flatten())
+                publish()
+            }
+        } finally { busy = false }
+    }
+    val selected = events.filter { it.day == day && (filter == null || it.kind == filter) }
+        .sortedBy { if (it.kind == ReleaseKind.Premiere) 0 else 1 }
+    val markers = remember(events) { events.groupBy { it.day }.mapValues { (_, rows) -> rows.map { it.kind }.distinct() } }
+    val pretty = day.format(DateTimeFormatter.ofPattern("EEEE, d MMM", Locale.ENGLISH))
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(day, mine, filter) { list.scrollToItem(0) }
+    LazyColumn(Modifier.fillMaxSize(), state = list,
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 145.dp, top = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Column(Modifier.fillMaxWidth().glass().animateContentSize(tween(360)).padding(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton({ epoch = (if (expanded) day.minusMonths(1) else day.minusWeeks(1)).toEpochDay() }) {
+                        Icon(Icons.Rounded.ChevronLeft, "Previous")
+                    }
+                    Row(Modifier.weight(1f).clickable { expanded = !expanded }.padding(vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        AnimatedContent(month, label = "Calendar month") {
+                            Text(it.format(DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH)),
+                                fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Icon(if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, "Toggle month")
+                    }
+                    Text("Today", Modifier.glass(pill).clickable { epoch = LocalDate.now().toEpochDay() }
+                        .padding(horizontal = 10.dp, vertical = 7.dp), fontSize = 13.sp)
+                    IconButton({ epoch = (if (expanded) day.plusMonths(1) else day.plusWeeks(1)).toEpochDay() }) {
+                        Icon(Icons.Rounded.ChevronRight, "Next")
+                    }
+                }
+                Row {
+                    listOf("M","T","W","T","F","S","S").forEach {
+                        Box(Modifier.weight(1f).padding(vertical = 5.dp), contentAlignment = Alignment.Center) {
+                            Text(it, fontSize = 12.sp, color = muted)
+                        }
+                    }
+                }
+                val anchor = if (expanded) month else day
+                val first = anchor.minusDays(anchor.dayOfWeek.value - 1L)
+                val weeks = if (expanded) (month.lengthOfMonth() + month.dayOfWeek.value + 5) / 7 else 1
+                repeat(weeks) { week ->
+                    Row {
+                        repeat(7) { offset ->
+                            val date = first.plusDays(week * 7L + offset)
+                            val active = date == day
+                            val tint by animateColorAsState(if (active) pink else Color.Transparent, tween(260), label = "Selected day")
+                            Column(Modifier.weight(1f).clip(pill).clickable { epoch = date.toEpochDay() },
+                                horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(Modifier.size(35.dp).background(tint, CircleShape), contentAlignment = Alignment.Center) {
+                                    Text(date.dayOfMonth.toString(), fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
+                                        color = when {
+                                            active -> ink
+                                            date == LocalDate.now() -> pink
+                                            date.month == day.month -> Color.White
+                                            else -> muted.copy(.5f)
+                                        })
+                                }
+                                Row(Modifier.height(9.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    markers[date].orEmpty().forEach {
+                                        Box(Modifier.size(4.dp).background(it.tint, CircleShape))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                FilterPill("All", !mine && filter == null) { mine = false; filter = null }
+                FilterPill("My library", mine) { mine = !mine }
+                ReleaseKind.entries.forEach { kind ->
+                    FilterPill(kind.label, filter == kind) { filter = if (filter == kind) null else kind }
+                }
+            }
+        }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(pretty, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 20.sp)
+                IconButton({ page = 1; revision++ }) { Icon(Icons.Rounded.Refresh, "Refresh schedule", tint = lavender) }
+            }
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = pink)
+            if (issue) Text("Some dates could not load. Tap refresh to retry.", color = muted)
+            if (!busy && !issue && selected.isEmpty())
+                Text(if (mine && tracked.isEmpty()) "Save movies or follow shows to see their releases here."
+                    else "No releases listed for this day in this selection.", color = muted)
+        }
+        items(selected) { event ->
+            val bounds = remember(event) { mutableStateOf(Rect.Zero) }
+            Row(Modifier.fillMaxWidth().glass().clickable { onOpen(event.title, bounds.value) }.padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Poster(event.title, Modifier.width(68.dp).aspectRatio(2f / 3f).clip(library.posterShape).posterBounds(bounds))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(event.kind.label, color = event.kind.tint, fontSize = 12.sp)
+                    Text(event.title.name, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                    Text(event.info, color = muted, fontSize = 14.sp, lineHeight = 18.sp)
+                }
+                Icon(Icons.Rounded.ChevronRight, null, tint = muted)
+            }
+        }
+        if (more && !busy) item { GlassButton({ busy = true; page++ }) { Text("More releases") } }
+    }
+}

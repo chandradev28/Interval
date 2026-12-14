@@ -5,7 +5,9 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import org.json.JSONObject
 
-internal data class Actor(val name: String, val role: String?, val photo: String?)
+internal data class Actor(val name: String, val role: String?, val photo: String?, val id: Int?)
+internal data class SeasonArt(val number: Int, val name: String, val poster: String?, val year: String?)
+internal data class MovieCollection(val id: Int, val name: String)
 internal data class Studio(val name: String, val logo: String?)
 internal data class Service(val id: Int, val name: String, val logo: String?, val market: String = "IN")
 internal data class Offer(val kind: String, val service: Service)
@@ -18,7 +20,10 @@ internal data class Guide(
     val logo: String?,
     val info: List<Pair<String, String>>,
     val related: List<Title>,
-    val reviews: List<Pair<String, String>>
+    val reviews: List<Pair<String, String>>,
+    val crew: List<Actor>,
+    val seasons: List<SeasonArt>,
+    val collection: MovieCollection?
 ) {
     val trailer get() = trailers.firstOrNull()
 }
@@ -53,20 +58,40 @@ internal val videoId = Regex("[A-Za-z0-9_-]{11}")
 internal fun parseGuide(json: JSONObject, original: Title, market: String = "IN"): Enrichment {
     val tv = original.series
     val old = original.facts
-    val people = json.optJSONObject("credits")
-    val leads = if (tv) json.names("created_by") else people?.rows("crew")
-        ?.filter { it.text("job") == "Director" }?.mapNotNull { it.text("name") }?.joinToString(", ")?.ifBlank { null }
-    val cast = people?.rows("cast").orEmpty().take(24).mapNotNull {
-        Actor(it.text("name") ?: return@mapNotNull null, it.text("character"), it.image("profile_path"))
+    val people = json.optJSONObject("aggregate_credits") ?: json.optJSONObject("credits")
+    fun JSONObject.person(role: String?): Actor? {
+        val name = text("name") ?: return null
+        return Actor(name, role, image("profile_path", "w342"), optInt("id").takeIf { it > 0 })
     }
+    val creators = if (tv) json.rows("created_by").mapNotNull { it.person("Creator") } else emptyList()
+    val productionTeam = people?.rows("crew").orEmpty().flatMap { entry ->
+        val jobs = entry.rows("jobs").mapNotNull { it.text("job") }.distinct()
+        if (jobs.isEmpty()) listOfNotNull(entry.person(entry.text("job")))
+        else jobs.mapNotNull { entry.person(it) }
+    }.sortedBy { if (it.role == "Director") 0 else 1 }
+    val crew = (creators + productionTeam).distinctBy { Triple(it.id, it.name, it.role) }
+    val cast = people?.rows("cast").orEmpty().mapNotNull { entry ->
+        val roles = entry.rows("roles").mapNotNull { it.text("character") }.distinct()
+        entry.person(entry.text("character") ?: roles.joinToString(", ").ifBlank { null })
+    }
+    val collection = if (tv) null else json.optJSONObject("belongs_to_collection")?.let {
+        val id = it.optInt("id")
+        if (id > 0) MovieCollection(id, it.text("name") ?: "Collection") else null
+    }
+    val seasonArt = json.rows("seasons").mapNotNull {
+        val number = it.optInt("season_number")
+        if (number !in 1..500) return@mapNotNull null
+        SeasonArt(number, it.text("name") ?: "Season $number", it.image("poster_path", "w500"),
+            it.text("air_date")?.take(4))
+    }.distinctBy { it.number }.sortedBy { it.number }
     val region = json.optJSONObject("watch/providers")?.optJSONObject("results")?.optJSONObject(market)
     val offers = offerKinds.flatMap { (field, kind) ->
         region?.rows(field).orEmpty().mapNotNull { it.service()?.let { service -> Offer(kind, service) } }
     }.distinctBy { it.kind to it.service.id }
     val videos = json.optJSONObject("videos")?.rows("results").orEmpty()
     val trailers = videos.filter {
-        it.text("site") == "YouTube" && it.text("type") == "Trailer" && videoId.matches(it.optString("key"))
-    }.sortedByDescending { (if (it.optBoolean("official")) 2 else 0) + (if (it.text("iso_639_1") == "en") 1 else 0) }
+        it.text("site") == "YouTube" && it.text("type") in listOf("Trailer", "Teaser") && videoId.matches(it.optString("key"))
+    }.sortedByDescending { (if (it.text("type") == "Trailer") 4 else 0) + (if (it.optBoolean("official")) 2 else 0) + (if (it.text("iso_639_1") == "en") 1 else 0) }
         .mapNotNull { it.text("key") }.distinct().take(3)
     val studios = json.rows("production_companies").mapNotNull {
         Studio(it.text("name") ?: return@mapNotNull null, it.image("logo_path", "w300"))
@@ -108,7 +133,6 @@ internal fun parseGuide(json: JSONObject, original: Title, market: String = "IN"
         ?.firstOrNull { it.text("iso_3166_1") == "IN" }?.rows("release_dates")?.firstNotNullOfOrNull { it.text("certification") }
     val next = json.optJSONObject("next_episode_to_air")
     val info = buildList {
-        leads?.let { add((if (tv) "Created by" else "Directed by") to it) }
         json.text("status")?.let { add("Status" to it) }
         if (next != null) displayDate(next.text("air_date"))?.let {
             add("Next episode" to "S${next.optInt("season_number")} E${next.optInt("episode_number")} · $it")
@@ -122,11 +146,11 @@ internal fun parseGuide(json: JSONObject, original: Title, market: String = "IN"
     }.filter { it.id != original.id }.distinctBy { it.id }.take(12)
     val reviews = json.optJSONObject("reviews")?.rows("results").orEmpty().mapNotNull {
         val text = it.text("content") ?: return@mapNotNull null
-        (it.text("author") ?: "TMDB member") to text.take(5000)
+        (it.text("author") ?: "Reviewer") to text.take(5000)
     }.take(10)
     val link = region?.text("link")?.takeIf { it.startsWith("https://www.themoviedb.org/") }
     return Enrichment(title.overview, originalTitle, facts.backdropOverride, rating, title = title,
-        guide = Guide(cast, offers, link, trailers, studios, logo, info, related, reviews))
+        guide = Guide(cast, offers, link, trailers, studios, logo, info, related, reviews, crew, seasonArt, collection))
 }
 
 internal fun fetchGuide(key: Credential, title: Title, market: String): Enrichment {
@@ -141,6 +165,7 @@ internal fun fetchGuide(key: Credential, title: Title, market: String): Enrichme
     }
     if (id == null || id <= 0) throw ProviderFailure("No matching title on TMDB.")
     val certificate = if (title.series) "content_ratings" else "release_dates"
-    val extras = "external_ids,credits,watch/providers,videos,images,recommendations,reviews,$certificate"
+    val credits = if (title.series) "aggregate_credits" else "credits"
+    val extras = "external_ids,$credits,watch/providers,videos,images,recommendations,reviews,$certificate"
     return parseGuide(ProviderApi.tmdb(key, "$type/$id?append_to_response=$extras&include_image_language=en,null&include_video_language=en,hi,null"), title, market)
 }

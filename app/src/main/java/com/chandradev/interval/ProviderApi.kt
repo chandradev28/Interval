@@ -115,6 +115,7 @@ internal object ProviderApi {
             when (status) {
                 in 200..299 -> {
                     val bodyText = connection.inputStream.bufferedReader().use { it.readText() }
+                    if (bodyText.trimStart().startsWith("[")) return JSONObject().put("items", JSONArray(bodyText))
                     if (!bodyText.trimStart().startsWith("{")) throw IOException("Invalid server response")
                     return JSONObject(bodyText)
                 }
@@ -148,6 +149,30 @@ internal object ProviderApi {
             val second = if (first == "api.themoviedb.org") "api.tmdb.org" else "api.themoviedb.org"
             fetch(second).also { preferredHost = second }
         }
+    }
+
+    fun awardSummaries(credential: Credential, tv: Boolean, ids: List<Int>, checkActive: () -> Unit): Map<Int, String> {
+        val type = if (tv) "show" else "movie"
+        val rows = request("https://api.mdblist.com/tmdb/$type/?apikey=${encoded(credential.key)}",
+            body = JSONObject().put("ids", JSONArray(ids))).rows("items")
+        if (rows.none { it.has("awards") }) {
+            // Some batch responses omit optional awards. Only check the visible page.
+            val summaries = mutableMapOf<Int, String>()
+            var supported = false
+            for (id in ids) {
+                checkActive()
+                val data = request("https://api.mdblist.com/tmdb/$type/$id/?append_to_response=awards&apikey=${encoded(credential.key)}")
+                if (data.has("awards")) supported = true
+                data.text("awards")?.let { summaries[id] = it }
+            }
+            if (!supported) throw ProviderFailure("Award information unavailable for these results.")
+            return summaries
+        }
+        return rows.mapNotNull { row ->
+            val id = row.optJSONObject("ids")?.optInt("tmdb")?.takeIf { it > 0 } ?: row.optInt("tmdbid")
+            val summary = row.text("awards")
+            if (id in ids && summary != null) id to summary else null
+        }.toMap()
     }
 
     private fun mdb(credential: Credential, type: String, id: String) =

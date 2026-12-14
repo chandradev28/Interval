@@ -1,7 +1,5 @@
 package com.chandradev.interval
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -26,7 +24,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -67,7 +64,7 @@ internal val LocalDockScroll = staticCompositionLocalOf { DockScroll() }
 @Composable
 internal fun BoxScope.IntervalDock(
     haze: HazeState, scroll: DockScroll, library: Library, navigate: (Section) -> Unit,
-    section: Section? = null, title: Title? = null
+    section: Section? = null
 ) {
     val keyboardOpen = WindowInsets.ime.asPaddingValues().calculateBottomPadding() > 0.dp
     val dismissKeyboard by rememberUpdatedState(keyboardOpen && section == Section.Search)
@@ -77,7 +74,7 @@ internal fun BoxScope.IntervalDock(
         for (event in scroll.movement) {
             if (dismissKeyboard) focus.clearFocus()
             compact = true
-            while (withTimeoutOrNull(180L) { scroll.movement.receive() } != null) {
+            while (withTimeoutOrNull(480L) { scroll.movement.receive() } != null) {
                 // Keep the dock compact through the last frame of a fling.
             }
             compact = false
@@ -98,11 +95,9 @@ internal fun BoxScope.IntervalDock(
     }
     var menu by remember { mutableStateOf(false) }
     var stats by remember { mutableStateOf(false) }
-    var community by remember { mutableStateOf(false) }
-    val context = LocalContext.current
     val collapse by animateFloatAsState(
         if (compact) 1f else 0f,
-        animationSpec = tween(if (compact) 200 else 270),
+        animationSpec = tween(if (compact) 440 else 560),
         label = "Compact navigation"
     )
     Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 9.dp)
@@ -123,7 +118,7 @@ internal fun BoxScope.IntervalDock(
                             LibraryMenu(menu, { menu = false }, navigate)
                         }
                         DockItem(Icons.Rounded.PieChart, "Statistics") { stats = true }
-                        DockItem(Icons.Rounded.Groups, "Community") { community = true }
+                        DockItem(Icons.Rounded.CalendarMonth, "Calendar") { navigate(Section.Calendar) }
                     }
                 }
                 if (collapse >= .5f) {
@@ -167,37 +162,7 @@ internal fun BoxScope.IntervalDock(
                 }
             }, confirmButton = { GlassButton({ stats = false }) { Text("Done") } })
     }
-    if (community) {
-        val id = title?.facts?.imdb
-        GlassDialog(onDismissRequest = { community = false }, title = { Text("Community") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (title == null) {
-                        GlassButton({
-                            community = false
-                            search()
-                        }) { Text("Find a title to read reviews") }
-                        val watchlist = library.titles.filter { it.id in library.saved }
-                        if (watchlist.isNotEmpty()) GlassButton({
-                            community = false
-                            val text = watchlist.joinToString("\n") { it.name }
-                            val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-                            context.startActivity(Intent.createChooser(share, "Share watchlist"))
-                        }) { Text("Share watchlist") }
-                    }
-                    if (id != null) GlassButton({
-                        community = false
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.imdb.com/title/$id/reviews/")))
-                    }) { Text("Read audience reviews on IMDb") }
-                    if (title != null) GlassButton({
-                        community = false
-                        val text = title.name + if (id != null) " https://www.imdb.com/title/$id/" else ""
-                        val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-                        context.startActivity(Intent.createChooser(share, "Share title"))
-                    }) { Text("Share title") }
-                }
-            }, confirmButton = { GlassButton({ community = false }) { Text("Done") } })
-    }
+
 }
 
 @Composable

@@ -2,6 +2,7 @@ package com.chandradev.interval
 
 import org.junit.Assert.*
 import org.junit.Test
+import org.json.JSONObject
 
 class DetailsTest {
     private val empty = Progress(false, null, emptySet())
@@ -43,5 +44,56 @@ class DetailsTest {
     @Test fun markingAMovieDoesNotCreateEpisodes() {
         val movie = catalog.single { it.id == "movie-969681" }.facts
         assertEquals(Progress(true, date, emptySet()), empty.markAll(movie, true, date))
+    }
+
+    @Test fun seasonPostersAndPeopleKeepTheirOwnIds() {
+        val show = JSONObject("""{
+            "id":90001,"name":"Example",
+            "created_by":[{"name":"Sam","id":19}],
+            "aggregate_credits":{
+                "crew":[{"id":21,"name":"Jay","jobs":[{"job":"Director"}]}],
+                "cast":[{"id":22,"name":"Kelly","roles":[{"character":"Alex"}]}]
+            },
+            "seasons":[
+                {"season_number":2,"episode_count":3,"poster_path":"/second.jpg"},
+                {"season_number":0,"episode_count":1},
+                {"season_number":1,"episode_count":5}
+            ]
+        }""")
+        val guide = parseGuide(show, show.asTitle(true)!!).guide!!
+        assertEquals(listOf(1, 2), guide.seasons.map { it.number })
+        assertNull(guide.seasons.first().poster)
+        assertTrue(guide.seasons.last().poster!!.endsWith("/second.jpg"))
+        assertEquals(listOf("Creator","Director"), guide.crew.map { it.role })
+        assertEquals(22, guide.cast.single().id)
+        assertEquals("Alex", guide.cast.single().role)
+    }
+
+    @Test fun filmographyCombinesRolesAndKeepsMovieAndTvIdsDistinct() {
+        val info = biography(JSONObject("""{"combined_credits":{
+            "cast":[{"id":80001,"media_type":"movie","title":"Movie","character":"Hero","release_date":"2001-01-01"},
+                    {"id":80001,"media_type":"tv","name":"Show","first_air_date":"2005-02-02"}],
+            "crew":[{"id":80001,"media_type":"movie","title":"Movie","job":"Director"}]
+        }}"""), Actor("Sam", null, null, 19))
+        assertEquals(listOf("Show","Movie"), info.credits.map { it.title.name })
+        assertEquals("Hero · Director", info.credits.last().roles)
+    }
+
+    @Test fun collectionIsInReleaseOrderAndTrailerPrecedesTeaser() {
+        val movie = JSONObject("""{
+            "id":80001,"title":"Movie","belongs_to_collection":{"id":17,"name":"Collection"},
+            "videos":{"results":[
+                {"site":"YouTube","type":"Teaser","key":"abcdefghijk","official":true},
+                {"site":"YouTube","type":"Trailer","key":"12345678901"}
+            ]}
+        }""")
+        val guide = parseGuide(movie, movie.asTitle(false)!!).guide!!
+        assertEquals(17, guide.collection!!.id)
+        assertEquals(listOf("12345678901", "abcdefghijk"), guide.trailers)
+        val works = collectionParts(JSONObject("""{"parts":[
+            {"id":80002,"title":"Sequel"},
+            {"id":80001,"title":"Movie","release_date":"2001-01-01"}
+        ]}"""))
+        assertEquals(listOf("Movie","Sequel"), works.map { it.name })
     }
 }

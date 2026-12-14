@@ -1,6 +1,8 @@
 package com.chandradev.interval
 
 import android.content.SharedPreferences
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +28,21 @@ internal data class Progress(
 }
 
 internal class Library(private val prefs: SharedPreferences) {
+    var liked by mutableStateOf(ids("liked"))
+        private set
+    var disliked by mutableStateOf(ids("disliked"))
+        private set
+    var ratingRevision by mutableStateOf(0)
+        private set
+
+    fun respond(title: Title, positive: Boolean) {
+        rememberTitle(title)
+        val id = title.id
+        liked = if (positive) liked.toggle(id) else liked - id
+        disliked = if (!positive) disliked.toggle(id) else disliked - id
+        prefs.edit().putStringSet("liked", liked).putStringSet("disliked", disliked).apply()
+    }
+
     private val known = mutableStateMapOf<String, Title>().apply {
         // Restore pre-TMDB bookmarks only for titles the user actually tracked.
         val legacy = ids("saved") + ids("watched") + ids("favorites")
@@ -47,7 +64,7 @@ internal class Library(private val prefs: SharedPreferences) {
         val recent = prefs.getStringSet("remote-ids", emptySet()).orEmpty().toMutableSet()
         val edit = prefs.edit()
         if (recent.size >= 80 && title.id !in recent) {
-            val expired = recent.firstOrNull { it !in saved && it !in favorites && it !in watched &&
+            val expired = recent.firstOrNull { it !in saved && it !in favorites && it !in watched && it !in liked && it !in disliked &&
                 rating(it) == 0 && ids("episodes-$it").isEmpty() }
             if (expired != null) {
                 recent.remove(expired)
@@ -66,6 +83,24 @@ internal class Library(private val prefs: SharedPreferences) {
         market = if (chosen.isEmpty()) "IN" else region
         providers = chosen.distinct()
         prefs.edit().putString("market", market).putStringSet("curated-services", providers.map { it.toString() }.toSet()).apply()
+    }
+
+    var posterColumns by mutableStateOf(prefs.getInt("posterColumns", 2).coerceIn(1, 3))
+        private set
+    var posterRadius by mutableStateOf(prefs.getInt("posterRadius", 19))
+        private set
+    var posterSpacing by mutableStateOf(prefs.getInt("posterGap", 14))
+        private set
+    val posterShape get() = RoundedCornerShape(posterRadius.dp)
+    val posterGap get() = posterSpacing.dp
+    val posterWidth get() = when (posterColumns) { 1 -> 156.dp; 3 -> 98.dp; else -> 122.dp }
+
+    fun setPosters(columns: Int, radius: Int, spacing: Int) {
+        posterColumns = columns
+        posterRadius = radius
+        posterSpacing = spacing
+        prefs.edit().putInt("posterColumns", columns).putInt("posterRadius", radius)
+            .putInt("posterGap", spacing).apply()
     }
 
     var autoTrailers by mutableStateOf(prefs.getBoolean("autoTrailers", true))
@@ -127,6 +162,7 @@ internal class Library(private val prefs: SharedPreferences) {
 
     fun rate(id: String, stars: Int) {
         prefs.edit().putInt("stars-$id", stars).apply()
+        ratingRevision++
     }
 
     fun progress(title: Title): Progress {

@@ -49,7 +49,11 @@ internal fun GuideBrowser(section: Section, library: Library, lift: PosterLift, 
     var score by rememberSaveable { mutableIntStateOf(0) }
     var access by rememberSaveable { mutableStateOf("") }
     var language by rememberSaveable { mutableStateOf("") }
-    var filter by remember { mutableStateOf(false) }
+    var facet by rememberSaveable { mutableStateOf("") }
+    var mood by rememberSaveable { mutableStateOf("") }
+    var award by rememberSaveable { mutableStateOf("") }
+    var personal by rememberSaveable { mutableStateOf(false) }
+    val taste = rememberTaste(library)
     var providers by remember { mutableStateOf(emptyList<Service>()) }
     var serviceError by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
@@ -78,28 +82,42 @@ internal fun GuideBrowser(section: Section, library: Library, lift: PosterLift, 
         }
     }
     val request = Discover(tv, feed, services = services.joinToString("|"), genre = genre, year = year,
-        rating = score, language = language, access = access, market = library.market)
+        rating = score, language = language, access = access, market = library.market, mood = mood, award = award)
     val results = rememberResults(request) ?: return
-    val active = genre > 0 || year > 0 || score > 0 || language.isNotBlank() || access.isNotBlank()
+    val active = personal || award.isNotBlank() || mood.isNotBlank() || genre > 0 || year > 0 || score > 0 || language.isNotBlank() || access.isNotBlank()
     val reset = {
         library.chooseServices(emptyList())
         feed = Feed.Popular
+        mood = ""
+        award = ""
+        personal = false
+        facet = ""
         genre = 0
         score = 0
         year = 0
         language = ""
         access = ""
     }
+    val home = section == Section.Home && !active && services.isEmpty() && feed == Feed.Popular
+    val accessNames = linkedMapOf("flatrate" to "Subscription", "free|ads" to "Free", "rent" to "Rent", "buy" to "Buy")
+    val facets = linkedMapOf(
+        "Mood" to mood, "Genre" to genres[genre].orEmpty(), "Awards" to award,
+        "Year" to if (year == 0) "" else year.toString(),
+        "Language" to language.uppercase(), "Release" to if (feed == Feed.Popular) "" else feed.label,
+        "Score" to if (score == 0) "" else "$score+", "Access" to accessNames[access].orEmpty()
+    )
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        FilterPill("Filters", active, true) { filter = true }
-        Feed.entries.forEach { choice -> FilterPill(choice.label, choice == feed) {
-            feed = choice
-            if (!choice.allowsYear) year = 0
-        } }
+        if (active || services.isNotEmpty() || feed != Feed.Popular) FilterPill("Reset", false) { reset() }
+        FilterPill("For you", personal) { personal = !personal }
+        facets.forEach { (label, value) ->
+            FilterPill(value.ifEmpty { label }, value.isNotEmpty()) { facet = label }
+        }
     }
-    val titles = results.titles.filterNot { library.hideWatched && it.id in library.watched }
-    key(request) {
+    val pool = results.titles.filterNot { library.hideWatched && it.id in library.watched }
+    val titles = if (!personal) pool else rankedPicks(pool, taste,
+        library.watched + library.disliked + library.liked + library.favorites + taste.filter { it.weight < 0 }.map { it.title.id })
+    key(request, personal) {
         MovieGrid(titles, library, lift, open, header = {
             if (providers.isNotEmpty()) {
                 LazyRow(state = serviceRow, horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -122,45 +140,74 @@ internal fun GuideBrowser(section: Section, library: Library, lift: PosterLift, 
                 }
             }
             serviceError?.let { GlassButton({ retry++ }) { Text("Reload streaming services") } }
+            if (home) HomeShelves(library, taste, pool, lift, open)
+            if (personal && taste.isEmpty()) Text("Like or rate titles to personalize these results.",
+                Modifier.padding(top = 12.dp), color = muted)
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (tv) "TV shows" else "Movies", fontWeight = FontWeight.SemiBold, fontSize = 23.sp,
+                Text(if (personal) "For you" else if (tv) "TV shows" else if (home) "Popular movies" else "Movies", fontWeight = FontWeight.SemiBold, fontSize = 23.sp,
                     modifier = Modifier.weight(1f))
-                if (active || services.isNotEmpty()) GlassButton(reset, Modifier.padding(start = 9.dp)) { Text("Reset") }
             }
             if (titles.isEmpty() && !results.loading && results.message == null)
-                Text("No matches for these filters.", Modifier.padding(vertical = 12.dp), color = muted)
+                Text(if (results.more) "No matches on this page. Try more results." else "No matches for these filters.", Modifier.padding(vertical = 12.dp), color = muted)
         }, footer = { ResultFooter(results) })
     }
-    if (filter) {
-        var draft by remember { mutableStateOf(request) }
-        GlassDialog({ filter = false }, title = { Text("Filters") }, text = {
-            ChoiceRow("How to watch", listOf("" to "Any", "flatrate" to "Subscription", "free|ads" to "Free",
-                "rent" to "Rent", "buy" to "Buy"), draft.access) { draft = draft.copy(access = it) }
-            val allowed = genres.filterKeys { if (tv) it !in listOf(28,12,878,27,10749,53,14) else it !in listOf(10759,10765,10764) }
-            ChoiceRow("Genre", listOf(0 to "Any") + allowed.toList(), draft.genre) { draft = draft.copy(genre = it) }
-            ChoiceRow("Original language", listOf("" to "All", "hi" to "Hindi", "en" to "English", "ta" to "Tamil",
-                "te" to "Telugu", "ml" to "Malayalam", "kn" to "Kannada", "bn" to "Bengali", "ko" to "Korean",
-                "ja" to "Japanese"), draft.language) { draft = draft.copy(language = it) }
-            ChoiceRow("Minimum TMDB score / 10", listOf(0 to "Any", 6 to "6+", 7 to "7+", 8 to "8+", 9 to "9+"), draft.rating) { draft = draft.copy(rating = it) }
-            val now = LocalDate.now().year
-            if (feed.allowsYear) ChoiceRow(if (tv) "Premiere year" else "Release year", listOf(0 to "All") + (now downTo 1900).map { it to it.toString() }, draft.year) { draft = draft.copy(year = it) }
-        }, confirmButton = { GlassButton({
-            genre = draft.genre
-            access = draft.access
-            year = draft.year
-            language = draft.language
-            score = draft.rating
-            filter = false
-        }) { Text("Apply") } },
-            dismissButton = { GlassButton({ reset(); filter = false }) { Text("Reset") } })
-    }
-}
-
-@Composable
-private fun <T: Any> ChoiceRow(label: String, itemsList: List<Pair<T,String>>, selected: T, select: (T) -> Unit) {
-    Text(label, Modifier.padding(top = 10.dp, bottom = 8.dp), color = muted, fontSize = 14.sp)
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        items(itemsList) { (key, value) -> FilterPill(value, key == selected) { select(key) } }
+    if (facet.isNotEmpty()) {
+        val allowed = genres.filterKeys { if (tv) it !in listOf(28,12,878,27,10749,53,14) else it !in listOf(10759,10765,10764) }
+        val choices: List<Pair<String,String>> = when (facet) {
+            "Mood" -> moodGenres(tv).keys.map { it to it }
+            "Genre" -> allowed.map { it.key.toString() to it.value }
+            "Awards" -> listOf("Winners","Nominees", if (tv) "Emmy winners" else "Oscar winners").map { it to it }
+            "Year" -> (LocalDate.now().year downTo 1900).map { it.toString() to it.toString() }
+            "Language" -> listOf("hi" to "Hindi", "en" to "English", "ta" to "Tamil", "te" to "Telugu",
+                "ml" to "Malayalam", "kn" to "Kannada", "bn" to "Bengali", "mr" to "Marathi",
+                "pa" to "Punjabi", "ko" to "Korean", "ja" to "Japanese", "fr" to "French",
+                "es" to "Spanish", "de" to "German", "it" to "Italian", "zh" to "Chinese")
+            "Score" -> (5..9).map { it.toString() to "$it+ / 10" }
+            "Access" -> accessNames.toList()
+            else -> Feed.entries.map { it.name to it.label }
+        }
+        val current = when (facet) {
+            "Genre" -> if (genre == 0) "" else genre.toString()
+            "Language" -> language
+            "Access" -> access
+            "Score" -> if (score == 0) "" else score.toString()
+            "Release" -> feed.name
+            else -> facets[facet].orEmpty()
+        }
+        GlassDialog({ facet = "" }, title = { Text(facet) }, text = {
+            if (facet == "Awards") Text("Checks award records for each page of results.", color = muted, fontSize = 13.sp)
+            if (facet == "Mood") Text("Moods group related genres.", color = muted, fontSize = 13.sp)
+            val options = if (facet == "Release") choices else listOf("" to "Any") + choices
+            options.chunked(2).forEach { pair ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pair.forEach { (value, label) ->
+                        val selected = value == current
+                        Box(Modifier.weight(1f).glass(pill, if (selected) pink.copy(.36f) else Color.Transparent)
+                            .clickable {
+                                when (facet) {
+                                    "Genre" -> genre = value.toIntOrNull() ?: 0
+                                    "Year" -> {
+                                        year = value.toIntOrNull() ?: 0
+                                        if (year > 0 && !feed.allowsYear) feed = Feed.Popular
+                                    }
+                                    "Language" -> language = value
+                                    "Score" -> score = value.toIntOrNull() ?: 0
+                                    "Access" -> access = value
+                                    "Mood" -> mood = value
+                                    "Awards" -> award = value
+                                    "Release" -> {
+                                        feed = Feed.valueOf(value)
+                                        if (!feed.allowsYear) year = 0
+                                    }
+                                }
+                                facet = ""
+                            }.padding(vertical = 12.dp, horizontal = 6.dp), contentAlignment = Alignment.Center) {
+                            Text(label, fontSize = 14.sp)
+                        }
+                    }
+                }
+            }
+        }, confirmButton = { GlassButton({ facet = "" }) { Text("Close") } })
     }
 }
 

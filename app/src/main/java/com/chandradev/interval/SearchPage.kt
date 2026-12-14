@@ -224,7 +224,7 @@ private fun SearchTile(title: Title, library: Library, onOpen: OpenTitle, round:
     val progress = library.progress(tracked)
     Row(modifier.glass().clickable { onOpen(title, source.value) }.padding(8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Poster(title, Modifier.size(60.dp).clip(if (round) CircleShape else RoundedCornerShape(10.dp))
+        Poster(title, Modifier.size(60.dp).clip(if (round) CircleShape else library.posterShape)
             .posterBounds(source))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title.name, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium,

@@ -27,6 +27,7 @@ internal fun ProfilePage(
     library: Library,
     back: () -> Unit, navigate: (Section) -> Unit
 ) {
+    var posters by rememberSaveable { mutableStateOf(false) }
     var credits by rememberSaveable { mutableStateOf(false) }
     var edit by rememberSaveable { mutableStateOf(false) }
     var showProviders by rememberSaveable { mutableStateOf(false) }
@@ -70,17 +71,23 @@ internal fun ProfilePage(
                     ProfileItem(Icons.Rounded.Key, "API keys", "${connections.count} connected") {
                         showProviders = true
                     }
+                    ProfileItem(Icons.Rounded.Movie, "Posters", when (library.posterColumns) {
+                        1 -> "Large"
+                        3 -> "Small"
+                        else -> "Medium"
+                    }) { posters = true }
                     Preference("Show audience scores", library.showScores, library::toggleScores)
                     Preference("Hide watched on Home and TV Shows", library.hideWatched, library::toggleHideWatched)
                     Preference("Autoplay muted trailers", library.autoTrailers, library::toggleTrailers)
                     Preference("Reduce poster motion", library.reduceMotion, library::toggleMotion)
                     ProfileItem(Icons.Rounded.Info, "Credits", "Data & artwork") { credits = true }
                 }
-                Text("Interval 0.6.1  ·  Saved on this device", Modifier.padding(top = 22.dp),
+                Text("Interval 0.7.0  ·  Saved on this device", Modifier.padding(top = 22.dp),
                     color = muted, fontSize = 13.sp)
             }
         }
     }
+    if (posters) PosterSettings(library) { posters = false }
     if (credits) {
         GlassDialog(onDismissRequest = { credits = false }, title = { Text("Credits") },
             text = {
@@ -133,5 +140,37 @@ private fun Preference(label: String, enabled: Boolean, toggle: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Text(label, Modifier.weight(1f), fontSize = 15.sp)
         GlassSwitch(enabled)
+    }
+}
+
+@Composable
+private fun PosterSettings(library: Library, close: () -> Unit) {
+    var columns by rememberSaveable { mutableIntStateOf(library.posterColumns) }
+    var radius by rememberSaveable { mutableIntStateOf(library.posterRadius) }
+    var gap by rememberSaveable { mutableIntStateOf(library.posterSpacing) }
+    GlassDialog(close, title = { Text("Posters") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap.dp, Alignment.CenterHorizontally)) {
+                repeat(columns) {
+                    Box(Modifier.width(when (columns) { 1 -> 102.dp; 2 -> 78.dp; else -> 54.dp })
+                        .aspectRatio(2f / 3f).glass(RoundedCornerShape(radius.dp), lavender.copy(.16f)),
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Movie, null, tint = lavender)
+                    }
+                }
+            }
+            PosterChoice("Size", listOf("Small" to 3, "Medium" to 2, "Large" to 1), columns) { columns = it }
+            PosterChoice("Corners", listOf("Sharp" to 0, "Soft" to 9, "Round" to 19), radius) { radius = it }
+            PosterChoice("Spacing", listOf("Tight" to 6, "Regular" to 14, "Wide" to 22), gap) { gap = it }
+        }
+    }, confirmButton = { GlassButton({ library.setPosters(columns, radius, gap); close() }) { Text("Save") } },
+        dismissButton = { GlassButton({ columns = 2; radius = 19; gap = 14 }) { Text("Reset") } })
+}
+
+@Composable
+private fun PosterChoice(label: String, choices: List<Pair<String, Int>>, value: Int, choose: (Int) -> Unit) {
+    Text(label, color = muted, fontSize = 14.sp)
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        choices.forEach { (name, option) -> FilterPill(name, value == option) { choose(option) } }
     }
 }

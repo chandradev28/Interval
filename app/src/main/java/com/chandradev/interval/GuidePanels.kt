@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 
 @Composable
-private fun Heading(text: String) {
+internal fun Heading(text: String) {
     Text(text, Modifier.padding(top = 21.dp, bottom = 9.dp), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
 }
 
@@ -34,7 +34,7 @@ internal fun Availability(guide: Guide, market: String) {
     val country = if (market == "US") "the US" else "India"
     var sources by remember { mutableStateOf(false) }
     if (sources) GlassDialog({ sources = false }, title = { Text("Streaming sources") },
-        text = { Text("Streaming availability powered by JustWatch via TMDB. Offers vary by service and country.") },
+        text = { Text("Streaming availability powered by JustWatch. Offers vary by service and country.") },
         confirmButton = { GlassButton({ sources = false }) { Text("Done") } })
     val uri = LocalUriHandler.current
     val groups = guide.offers.groupBy { it.kind }
@@ -59,19 +59,16 @@ internal fun Availability(guide: Guide, market: String) {
                 }
             }
         }
-        guide.watchUrl?.let { url ->
-            GlassButton({ uri.openUri(url) }, Modifier.align(Alignment.End)) { Text("Options ↗", fontSize = 13.sp) }
-        }
     }
 }
 
 @Composable
-internal fun Cast(people: List<Actor>) {
+internal fun Cast(label: String, people: List<Actor>, onPerson: (Actor) -> Unit) {
     if (people.isEmpty()) return
-    Heading("Cast")
+    Heading(label)
     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         items(people) { actor ->
-            Column(Modifier.width(110.dp).glass().padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.width(110.dp).glass().clickable(enabled = actor.id != null) { onPerson(actor) }.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(86.dp).clip(CircleShape).background(Color.Black.copy(.23f), CircleShape),
                     contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Person, null, tint = muted)
@@ -89,21 +86,25 @@ internal fun Cast(people: List<Actor>) {
 }
 
 @Composable
-internal fun MoreLikeThis(guide: Guide, onRelated: (Title) -> Unit) {
-    if (guide.related.isNotEmpty()) {
-        Heading("More like this")
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(guide.related, key = { it.id }) { title ->
-                Column(Modifier.width(122.dp).glass().clickable { onRelated(title) }) {
-                    Poster(title, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
-                    Text(title.name, fontSize = 14.sp, lineHeight = 17.sp, modifier = Modifier.padding(9.dp),
-                        minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
+internal fun TitleRail(label: String, titles: List<Title>, library: Library, onRelated: (Title) -> Unit) {
+    if (titles.isEmpty()) return
+    Heading(label)
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(library.posterGap)) {
+        items(titles, key = { it.id }) { title ->
+            Column(Modifier.width(library.posterWidth).glass(library.posterShape).clickable { onRelated(title) }) {
+                Poster(title, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
+                Text(title.name, fontSize = 14.sp, lineHeight = 17.sp, modifier = Modifier.padding(9.dp),
+                    minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
+}
+
+@Composable
+internal fun MoreLikeThis(guide: Guide, library: Library, onRelated: (Title) -> Unit) {
+    TitleRail("More like this", guide.related, library, onRelated)
     if (guide.reviews.isNotEmpty()) {
-        Heading("TMDB reviews")
+        Heading("Reviews")
         var selected by remember { mutableStateOf<Pair<String, String>?>(null) }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(guide.reviews) { review ->
@@ -154,7 +155,6 @@ internal fun Awards(summary: String, imdb: String?) {
             Text(summary, fontSize = 15.sp, lineHeight = 21.sp)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Via MDBList", Modifier.weight(1f), color = muted, fontSize = 12.sp)
             if (imdb != null && imdb.matches(Regex("tt[0-9]+"))) {
                 GlassButton({ uri.openUri("https://www.imdb.com/title/$imdb/awards/") }) {
                     Text("All awards ↗", fontSize = 13.sp)

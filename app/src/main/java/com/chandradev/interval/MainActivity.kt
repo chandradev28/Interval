@@ -142,9 +142,10 @@ private fun Browse(
     }
     Column(Modifier.fillMaxSize().topGlow()) {
         MovieHeader(section, onProfile, back)
-        if (section in listOf(Section.Home, Section.Shows, Section.Upcoming)) {
+        if (section in listOf(Section.Home, Section.Shows, Section.Upcoming, Section.Calendar)) {
             if (LocalConnections.current.enabled(Provider.TMDB)) {
-                GuideBrowser(section, library, lift, open)
+                if (section == Section.Calendar) ReleaseCalendar(library, open)
+                else GuideBrowser(section, library, lift, open)
             } else {
                 GlassButton(onProfile, Modifier.padding(16.dp)) { Text("Connect TMDB in Profile to browse") }
             }

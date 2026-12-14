@@ -11,8 +11,8 @@ android {
         applicationId = "com.chandradev.interval"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.6.1"
+        versionCode = 10
+        versionName = "0.7.0"
         manifestPlaceholders["appLabel"] = "Interval"
     }
     val previewKeystore = System.getenv("INTERVAL_PREVIEW_KEYSTORE")
@@ -43,6 +43,7 @@ android {
 kotlin { jvmToolchain(17) }
 
 dependencies {
+    implementation("androidx.media3:media3-exoplayer:1.6.1")
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.compose.material3:material3")

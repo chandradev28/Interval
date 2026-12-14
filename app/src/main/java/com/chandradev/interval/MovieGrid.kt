@@ -25,13 +25,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 
-private val cardShape = RoundedCornerShape(19.dp)
 internal val lavender = Color(0xffcdbbff)
 
 @Composable
 internal fun MovieGrid(titles: List<Title>, library: Library, lift: PosterLift, onOpen: OpenTitle,
     header: (@Composable ColumnScope.() -> Unit)? = null, footer: (@Composable () -> Unit)? = null) {
-    val pairs = remember(titles) { titles.chunked(2) }
+    val columns = library.posterColumns
+    val pairs = remember(titles, columns) { titles.chunked(columns) }
     val list = rememberLazyListState()
     val dock = LocalDockScroll.current
     DisposableEffect(list, dock) {
@@ -41,16 +41,16 @@ internal fun MovieGrid(titles: List<Title>, library: Library, lift: PosterLift, 
     LazyColumn(
         Modifier.fillMaxSize(), state = list,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 7.dp, bottom = 146.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp)
+        verticalArrangement = Arrangement.spacedBy(library.posterGap + 6.dp)
     ) {
         if (header != null) item { Column(content = header) }
         items(pairs, key = { it.first().id }) { pair ->
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                horizontalArrangement = Arrangement.spacedBy(library.posterGap)) {
                 pair.forEach { title ->
                     MovieCard(title, library, lift, onOpen, Modifier.weight(1f).fillMaxHeight())
                 }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                repeat(columns - pair.size) { Spacer(Modifier.weight(1f)) }
             }
         }
         if (footer != null) item { footer() }
@@ -67,13 +67,17 @@ private fun MovieCard(
     val progress = library.progress(tracked)
     Column(
         modifier.then(if (library.reduceMotion) Modifier else Modifier.liftable(title.id, lift))
-            .glass(cardShape)
+            .glass(library.posterShape)
             .clickable(onClickLabel = "View details") {
                 if (lift.card == null) onOpen(title, source.value)
             }
     ) {
         Box {
             Poster(title, Modifier.fillMaxWidth().aspectRatio(3f / 4f).posterBounds(source))
+            if (library.posterColumns == 3) {
+                Bookmark(title, saved, library, lift, Modifier.align(Alignment.TopEnd).padding(5.dp)
+                    .size(32.dp).glass(pill, Color.Black.copy(.45f)))
+            }
             if (progress.watched) {
                 Icon(Icons.Rounded.CheckCircle, "Watched", Modifier.align(Alignment.TopStart)
                     .padding(8.dp).background(Color.Black.copy(.65f), pill).padding(4.dp).size(18.dp),
@@ -84,15 +88,13 @@ private fun MovieCard(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(title.name, fontWeight = FontWeight.SemiBold, maxLines = 2, lineHeight = 19.sp,
                     fontSize = 16.sp, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Icon(if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                    "Watchlist for ${title.name}", tint = if (saved) lavender else Color.White,
-                    modifier = Modifier.size(30.dp).glass(pill).toggleable(saved, role = Role.Checkbox) {
-                            if (lift.card == null) { library.rememberTitle(title); library.save(title.id) }
-                        }.padding(5.dp))
+                if (library.posterColumns != 3) {
+                    Bookmark(title, saved, library, lift, Modifier.size(30.dp).glass(pill))
+                }
             }
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(tracked.caption(progress), color = if (title.listing?.upcoming == true) lavender else muted,
+                if (library.posterColumns != 3 || !library.showScores || title.facts.score == null) Text(tracked.caption(progress), color = if (title.listing?.upcoming == true) lavender else muted,
                     fontSize = 12.5.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f))
                 if (library.showScores) title.facts.score?.let {
@@ -110,6 +112,18 @@ private fun MovieCard(
             }
         }
     }
+}
+
+@Composable
+private fun Bookmark(title: Title, saved: Boolean, library: Library, lift: PosterLift, modifier: Modifier) {
+    Icon(if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+        "Watchlist for ${title.name}", tint = if (saved) lavender else Color.White,
+        modifier = modifier.toggleable(saved, role = Role.Checkbox) {
+            if (lift.card == null) {
+                library.rememberTitle(title)
+                library.save(title.id)
+            }
+        }.padding(5.dp))
 }
 
 internal fun Title.caption(progress: Progress): String = when {

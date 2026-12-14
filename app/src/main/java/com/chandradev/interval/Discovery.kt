@@ -25,7 +25,9 @@ internal fun JSONObject.asTitle(tv: Boolean): Title? {
         ?: catalog.firstOrNull { it.id.startsWith("mv-") && !tv && it.name.equals(name,true) && it.year == year }
     val id = existing?.id ?: "$type-$number"
     val vote = optDouble("vote_average", 0.0).takeIf { it > 0 }?.let { String.format(Locale.US,"%.1f", it / 2) }
-    val genre = genres[optJSONArray("genre_ids")?.optInt(0) ?: 0] ?: if (tv) "TV show" else "Movie"
+    val genre = optJSONArray("genre_ids")?.let { ids ->
+        (0 until ids.length()).mapNotNull { genres[ids.optInt(it)] }.joinToString(", ").ifBlank { null }
+    } ?: if (tv) "TV show" else "Movie"
     val facts = TitleFacts(null, displayDate(date) ?: "Date to be announced", null, vote, "",
         backdropOverride = image("backdrop_path","w1280"))
     return Title(id, name, year, tv, genre, image("poster_path","w500").orEmpty(),
@@ -60,7 +62,7 @@ internal val Feed.allowsYear get() = this == Feed.Popular || this == Feed.Rated
 internal data class Discover(
     val tv: Boolean? = false, val feed: Feed = Feed.Popular, val query: String = "",
     val services: String = "", val genre: Int = 0, val access: String = "", val language: String = "",
-    val year: Int = 0, val rating: Int = 0, val market: String = "IN"
+    val year: Int = 0, val rating: Int = 0, val market: String = "IN", val mood: String = "", val award: String = ""
 ) {
     fun path(today: LocalDate = LocalDate.now()): String {
         val type = when (tv) { true -> "tv"; false -> "movie"; null -> "multi" }
@@ -90,7 +92,9 @@ internal data class Discover(
             if (year > 0 && feed.allowsYear) append(if (tv) "&first_air_date_year=$year" else "&primary_release_year=$year")
             if (feed == Feed.Rated) append("&vote_count.gte=100")
             if (rating > 0) append("&vote_average.gte=$rating")
+            val moods = moodGenres(tv)[mood].orEmpty()
             if (genre != 0) append("&with_genres=$genre")
+            else if (moods.isNotEmpty()) append("&with_genres=${encoded(moods.joinToString("|"))}")
             if (access.isNotBlank()) append("&with_watch_monetization_types=${encoded(access)}")
             if (services.isNotBlank()) append("&with_watch_providers=${encoded(services)}")
             if (language.isNotBlank()) append("&with_original_language=${encoded(language)}")
@@ -127,7 +131,14 @@ internal fun rememberResults(request: Discover?): Results? {
                 }
                 json.asTitle(tv)
             }
-            results.titles = (results.titles + entries).distinctBy { it.id }
+            val moods = moodGenres(request.tv == true)[request.mood].orEmpty().mapNotNull { genres[it] }
+            val suitable = if (request.genre == 0 || moods.isEmpty()) entries else
+                entries.filter { title -> title.genre.split(", ").any { it in moods } }
+            val matches = if (request.award.isBlank()) suitable else {
+                val info = connections.awards(request.tv == true, suitable)
+                suitable.filter { title -> matchesAward(title.tmdbId?.let { info[it] }, request.award) }
+            }
+            results.titles = (results.titles + matches).distinctBy { it.id }
             results.more = results.page < minOf(500, page.optInt("total_pages"))
         } catch (e: CancellationException) {
             throw e

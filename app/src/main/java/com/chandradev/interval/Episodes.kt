@@ -1,6 +1,10 @@
 package com.chandradev.interval
 
 import coil3.compose.AsyncImage
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.animateColorAsState
@@ -25,9 +29,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-internal fun EpisodeTabs(episodes: Boolean, select: (Boolean) -> Unit) {
+internal fun EpisodeTabs(episodes: Boolean, multiple: Boolean, select: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().selectableGroup().glass(pill).padding(2.dp)) {
-        listOf("Details", "Episodes").forEachIndexed { index, name ->
+        listOf("Details", if (multiple) "Seasons" else "Episodes").forEachIndexed { index, name ->
             val active = episodes == (index == 1)
             val color by animateColorAsState(if (active) Color.White.copy(.28f) else Color.Transparent,
                 label = "Selected segment")
@@ -42,18 +46,52 @@ internal fun EpisodeTabs(episodes: Boolean, select: (Boolean) -> Unit) {
 
 @Composable
 internal fun EpisodeList(
-    title: Title, progress: Progress, tvdb: Enrichment?, toggle: (String) -> Unit
+    title: Title, progress: Progress, tvdb: Enrichment?, artwork: List<SeasonArt>,
+    library: Library, toggle: (String) -> Unit
 ) {
     val facts = title.facts
     if (facts.seasons.isEmpty()) { Text("Episode information is not available yet.", color = muted); return }
-    var season by rememberSaveable(facts.seasons.size) { mutableIntStateOf(1) }
-    if (facts.seasons.size > 1) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (number in 1..facts.seasons.size) {
-                FilterPill("Season $number", number == season) { season = number }
+    val seasons = artwork.ifEmpty {
+        facts.seasons.mapIndexedNotNull { index, count ->
+            if (count > 0) SeasonArt(index + 1, "Season ${index + 1}", null, null) else null
+        }
+    }
+    if (seasons.isEmpty()) { Text("Episodes have not been announced yet.", color = muted); return }
+    var selected by rememberSaveable(title.id) { mutableIntStateOf(0) }
+    val multiple = seasons.size > 1
+    val season = if (multiple) selected else seasons.first().number
+    if (multiple) {
+        BackHandler(selected > 0) { selected = 0 }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(library.posterGap)) {
+            items(seasons, key = { it.number }) { item ->
+                val active = item.number == selected
+                val count = facts.seasons[item.number - 1]
+                val watched = (1..count).count { "S${item.number}E$it" in progress.episodes }
+                Column(Modifier.width(library.posterWidth)
+                    .glass(library.posterShape, if (active) pink.copy(.28f) else Color.Transparent)
+                    .clickable { selected = if (active) 0 else item.number }) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
+                        var failed by remember(item.poster) { mutableStateOf(false) }
+                        AsyncImage(if (failed) title.posterUrl else item.poster ?: title.posterUrl,
+                            item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+                            onError = { failed = true })
+                        Text("S${item.number}", Modifier.padding(6.dp).glass(pill, Color.Black.copy(.65f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp), fontSize = 12.sp)
+                    }
+                    Column(Modifier.padding(9.dp)) {
+                        Text(item.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        item.year?.let { Text(it, color = muted, fontSize = 12.sp) }
+                        Text(if (count > 0) "$watched/$count watched" else "Upcoming", color = muted, fontSize = 12.sp)
+                    }
+                }
             }
         }
+        if (seasons.none { it.number == selected }) return
+    }
+    if (facts.seasons[season - 1] == 0) {
+        Text("Episodes have not been announced yet.", Modifier.padding(top = 14.dp), color = muted)
+        return
     }
     val tmdbRows = seasonRows(Provider.TMDB, title.tmdbId, season)
     val tvdbRows = seasonRows(Provider.TVDB, facts.tvdbId ?: tvdb?.seriesId, season)
@@ -121,7 +159,7 @@ private fun seasonRows(provider: Provider, series: Int?, season: Int): org.json.
         }
         failure?.let { reason ->
             GlassButton({ attempt++ }, Modifier.padding(top = 8.dp)) {
-                Text("${provider.label} · $reason  Retry", fontSize = 13.sp)
+                Text("$reason  Retry", fontSize = 13.sp)
             }
         }
         rows
