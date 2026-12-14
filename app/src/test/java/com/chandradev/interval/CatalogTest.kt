@@ -15,15 +15,6 @@ class CatalogTest {
         assertEquals(listOf("mv-207332"), results(SearchTab.Upcoming, "dune").map { it.id })
     }
 
-    @Test fun cityPicksOrderMatchingTitlesWithoutAddingOthers() {
-        val movies = movieListings(false, emptySet(), false)
-        assertEquals("mv-176735", cityPicks(movies, "New Delhi").first().id)
-        assertEquals("mv-224797", cityPicks(movies, "Mumbai").first().id)
-        assertEquals("movie-969681", cityPicks(movies, "Bengaluru").first().id)
-        assertEquals(movies.toSet(), cityPicks(movies, "Bengaluru").toSet())
-        assertFalse(movies.any { it.series })
-    }
-
     @Test fun listingsRespectLanguagesAndReleaseWindow() {
         val all = movieListings(false, emptySet(), false)
         val upcoming = movieListings(true, setOf("Hindi"), false)

@@ -21,7 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -52,17 +52,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = pink, background = ink, surface = ink, onSurface = Color.White)) {
                 val library = remember { Library(prefs) }
-                var place by remember { mutableStateOf(prefs.getString("place", null) ?: places.first()) }
                 val connections = remember { Connections(applicationContext) }
                 CompositionLocalProvider(LocalConnections provides connections,
                     LocalTextStyle provides TextStyle(fontFamily = outfit, fontSize = 16.sp)) {
-                    Interval(library, place,
-                        onPlace = {
-                            place = it
-                            prefs.edit().putString("place", it).apply()
-                        },
-                        exit = { finish() }
-                    )
+                    Interval(library, exit = { finish() })
                 }
             }
         }
@@ -71,7 +64,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun Interval(
-    library: Library, place: String, onPlace: (String) -> Unit, exit: () -> Unit
+    library: Library, exit: () -> Unit
 ) {
     var section by rememberSaveable { mutableStateOf(Section.Home) }
     var profile by rememberSaveable { mutableStateOf(false) }
@@ -101,33 +94,33 @@ private fun Interval(
     }
     val lift = rememberPosterLift()
     val haze = remember { HazeState() }
-    val hidden = profile || selected != null
-    Surface(modifier = if (hidden) Modifier.clearAndSetSemantics {} else Modifier,
+    val dockScroll = remember(section, profile) { DockScroll() }
+    Surface(modifier = if (selected != null) Modifier.clearAndSetSemantics {} else Modifier,
         color = ink, contentColor = Color.White) {
         Box(Modifier.fillMaxSize().liftOverlay(lift)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
-            Box(Modifier.fillMaxSize().hazeSource(haze)) {
-                holder.SaveableStateProvider(section.name) {
-                    if (section == Section.Search) {
-                        SearchPage(place, library, back, open)
-                    } else {
-                        Browse(section, library, place, onPlace, { profile = true }, back, navigate, lift, open)
+            Box(Modifier.fillMaxSize().nestedScroll(dockScroll).hazeSource(haze)) {
+                CompositionLocalProvider(LocalDockScroll provides dockScroll) {
+                    Box(if (profile) Modifier.clearAndSetSemantics {} else Modifier) {
+                        holder.SaveableStateProvider(section.name) {
+                            if (section == Section.Search) {
+                                SearchPage(library, back, open)
+                            } else {
+                                Browse(section, library, { profile = true }, back, lift, open)
+                            }
+                        }
+                    }
+                    AnimatedVisibility(visible = profile,
+                        enter = fadeIn(tween(165)) + slideInHorizontally(tween(230)) { it / 6 },
+                        exit = fadeOut(tween(140)) + slideOutHorizontally(tween(180)) { it / 6 }) {
+                        ProfilePage(library, back, navigate)
                     }
                 }
             }
-            if (WindowInsets.ime.asPaddingValues().calculateBottomPadding() == 0.dp) {
-                Box(Modifier.align(Alignment.BottomCenter)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, ink.copy(.9f))))
-                    .navigationBarsPadding().padding(bottom = 16.dp)) {
-                    MovieNavigation(section, navigate, haze)
-                }
+            if (selected == null) {
+                IntervalDock(haze, dockScroll, library, navigate, section = section.takeUnless { profile })
             }
         }
-    }
-    AnimatedVisibility(visible = profile,
-        enter = fadeIn(tween(165)) + slideInHorizontally(tween(230)) { it / 6 },
-        exit = fadeOut(tween(140)) + slideOutHorizontally(tween(180)) { it / 6 }) {
-        ProfilePage(library, place, onPlace, back, navigate)
     }
     PosterTransition(selected, origin, library, dismiss = { selected = null }, navigate = {
         selected = null
@@ -137,49 +130,31 @@ private fun Interval(
 
 @Composable
 private fun Browse(
-    section: Section, library: Library, place: String, onPlace: (String) -> Unit,
-    onProfile: () -> Unit, back: () -> Unit, navigate: (Section) -> Unit,
+    section: Section, library: Library,
+    onProfile: () -> Unit, back: () -> Unit,
     lift: PosterLift, open: OpenTitle
 ) {
-    var languages by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    var newOnly by rememberSaveable { mutableStateOf(false) }
-    val hideWatched = library.hideWatched && section in listOf(Section.Home, Section.Shows)
     val titles = when (section) {
-        Section.Home, Section.Upcoming -> movieListings(section == Section.Upcoming, languages.toSet(), newOnly)
-        Section.Shows -> selectTitles(Shelf.Shows, "", null)
         Section.Watchlist -> library.titles.filter { it.id in library.saved }
         Section.Watched -> library.titles.filter { it.id in library.watched }
         Section.Favorites -> library.titles.filter { it.id in library.favorites }
-        Section.Search -> emptyList()
-    }.filterNot { hideWatched && it.id in library.watched }
-    val live = LocalConnections.current.enabled(Provider.TMDB) &&
-        section in listOf(Section.Home, Section.Shows, Section.Upcoming)
+        else -> emptyList()
+    }
     Column(Modifier.fillMaxSize().topGlow()) {
-        MovieHeader(section, place, onPlace, onProfile, back) {
-            if (!live && (section == Section.Home || section == Section.Upcoming)) {
-                MovieFilters(languages.toSet(), { languages = it.toList() }, newOnly, { newOnly = it },
-                    upcoming = section == Section.Upcoming, openUpcoming = { navigate(Section.Upcoming) })
+        MovieHeader(section, onProfile, back)
+        if (section in listOf(Section.Home, Section.Shows, Section.Upcoming)) {
+            if (LocalConnections.current.enabled(Provider.TMDB)) {
+                GuideBrowser(section, library, lift, open)
             } else {
-                Spacer(Modifier.height(10.dp))
+                GlassButton(onProfile, Modifier.padding(16.dp)) { Text("Connect TMDB in Profile to browse") }
             }
-        }
-        if (live) {
-            GuideBrowser(section, library, lift, open)
-            return@Column
-        }
-        if (section == Section.Home || section == Section.Shows) {
-            GlassButton(onProfile, Modifier.padding(start = 16.dp, bottom = 8.dp)) {
-                Text("Offline picks  ·  Connect TMDB in Profile", fontSize = 13.sp)
-            }
-        }
-        key(languages, newOnly) {
+        } else {
             if (titles.isEmpty()) {
                 Text(when (section) {
                     Section.Watchlist -> "Tap a bookmark to add a movie or show here."
                     Section.Watched -> "Open a title and mark it watched to add it here."
                     Section.Favorites -> "Tap the heart on a movie or show to add it here."
-                    else -> if (hideWatched) "No unwatched titles here. Check your filters or profile settings."
-                        else "No matches. Try another filter."
+                    else -> "No titles yet."
                 }, Modifier.padding(20.dp), color = muted)
             } else {
                 MovieGrid(titles, library, lift, open)

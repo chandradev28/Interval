@@ -29,8 +29,11 @@ private val reflection = Brush.linearGradient(listOf(Color.White.copy(.43f), Col
 private val light = Brush.linearGradient(listOf(Color.White.copy(.18f), Color.White.copy(.078f),
     Color.White.copy(.115f)))
 
-internal fun Modifier.glass(shape: Shape = RoundedCornerShape(18.dp)) =
-    clip(shape).background(light).border(1.dp, reflection, shape)
+internal fun Modifier.glass(shape: Shape = RoundedCornerShape(18.dp), tint: Color = Color.Transparent) =
+    clip(shape)
+        .background(light, shape)
+        .then(if (tint == Color.Transparent) Modifier else Modifier.background(tint, shape))
+        .border(1.dp, reflection, shape)
 
 @Composable
 internal fun GlassDialog(
@@ -43,7 +46,7 @@ internal fun GlassDialog(
             if (Build.VERSION.SDK_INT >= 31) window?.setBackgroundBlurRadius(48)
             onDispose { if (Build.VERSION.SDK_INT >= 31) window?.setBackgroundBlurRadius(0) }
         }
-        Box(Modifier.fillMaxWidth().imePadding().clip(panel).background(ink.copy(.94f)).topGlow().glass(panel)) {
+        Box(Modifier.fillMaxWidth().imePadding().clip(panel).background(ink.copy(.94f), panel).topGlow().glass(panel)) {
             Column(Modifier.padding(18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
@@ -102,7 +105,7 @@ internal fun GlassSwitch(active: Boolean, change: ((Boolean) -> Unit)? = null, e
     val tint by animateColorAsState(if (active) pink.copy(.74f) else Color.White.copy(.06f), label = "Toggle color")
     Box(Modifier.then(if (change != null) Modifier.clip(pill).clickable(enabled = enabled,
         role = Role.Switch) { change(!active) } else Modifier)
-        .size(49.dp, 30.dp).glass(pill).background(tint).padding(4.dp)) {
+        .size(49.dp, 30.dp).glass(pill, tint).padding(4.dp)) {
         Box(Modifier.offset(x = offset).size(22.dp).background(Color.White, CircleShape))
     }
 }

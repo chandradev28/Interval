@@ -1,5 +1,8 @@
 package com.chandradev.interval
 
+import coil3.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -28,7 +31,7 @@ internal fun EpisodeTabs(episodes: Boolean, select: (Boolean) -> Unit) {
             val active = episodes == (index == 1)
             val color by animateColorAsState(if (active) Color.White.copy(.28f) else Color.Transparent,
                 label = "Selected segment")
-            Box(Modifier.weight(1f).heightIn(min = 27.dp).clip(pill).background(color)
+            Box(Modifier.weight(1f).heightIn(min = 27.dp).clip(pill).background(color, pill)
                 .selectable(active, role = Role.Tab) { select(index == 1) },
                 contentAlignment = Alignment.Center) {
                 Text(name, fontSize = 13.sp, fontWeight = if (active) FontWeight.Medium else FontWeight.Normal)
@@ -39,7 +42,7 @@ internal fun EpisodeTabs(episodes: Boolean, select: (Boolean) -> Unit) {
 
 @Composable
 internal fun EpisodeList(
-    title: Title, progress: Progress, names: Map<String, String>, toggle: (String) -> Unit
+    title: Title, progress: Progress, tvdb: Enrichment?, toggle: (String) -> Unit
 ) {
     val facts = title.facts
     if (facts.seasons.isEmpty()) { Text("Episode information is not available yet.", color = muted); return }
@@ -54,16 +57,14 @@ internal fun EpisodeList(
     }
     val remote = title.tmdbId
     val connections = LocalConnections.current
-    var seasonNames by remember(remote, season) { mutableStateOf(emptyMap<String, String>()) }
+    var episodes by remember(remote, season, connections.revision) {
+        mutableStateOf(emptyMap<Int, org.json.JSONObject>())
+    }
     if (remote != null && connections.enabled(Provider.TMDB)) {
         LaunchedEffect(remote, season, connections.revision) {
             try {
                 val entries = connections.query("tv/$remote/season/$season").rows("episodes")
-                seasonNames = entries.mapNotNull { episode ->
-                    val name = episode.text("name") ?: return@mapNotNull null
-                    val air = displayDate(episode.text("air_date"))
-                    "S${season}E${episode.optInt("episode_number")}" to if (air == null) name else "$name · $air"
-                }.toMap()
+                episodes = entries.associateBy { it.optInt("episode_number") }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -82,11 +83,22 @@ internal fun EpisodeList(
             val id = "S${season}E$number"
             val watched = id in progress.episodes
             Row(Modifier.fillMaxWidth().toggleable(watched, role = Role.Checkbox) { toggle(id) }
-                .heightIn(min = 56.dp).padding(horizontal = 16.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                val name = seasonNames[id] ?: names[id] ?: facts.episodeNames.getOrNull(number - 1)
-                Text(if (name != null) "$number.  $name" else "Episode $number",
-                    modifier = Modifier.weight(1f), fontSize = 15.sp)
+                val episode = episodes[number]
+                val image = episode?.image("still_path", "w300") ?: tvdb?.episodeImages?.get(id)
+                    ?: facts.backdrop ?: title.posterUrl
+                AsyncImage(image, null, Modifier.width(100.dp).aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(10.dp)).background(ink), contentScale = ContentScale.Crop)
+                Column(Modifier.weight(1f)) {
+                    val name = episode?.text("name") ?: tvdb?.episodeNames?.get(id)
+                    Text(if (name != null) "$number. $name" else "Episode $number",
+                        fontSize = 15.sp, lineHeight = 19.sp)
+                    displayDate(episode?.text("air_date"))?.let {
+                        Text(it, fontSize = 12.sp, color = muted)
+                    }
+                }
                 Icon(if (watched) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                     null, tint = if (watched) pink else Color.White.copy(.72f))
             }

@@ -25,12 +25,11 @@ internal fun JSONObject.asTitle(tv: Boolean): Title? {
         ?: catalog.firstOrNull { it.id.startsWith("mv-") && !tv && it.name.equals(name,true) && it.year == year }
     val id = existing?.id ?: "$type-$number"
     val vote = optDouble("vote_average", 0.0).takeIf { it > 0 }?.let { String.format(Locale.US,"%.1f", it / 2) }
-    val genre = genres[optJSONArray("genre_ids")?.optInt(0) ?: 0] ?: existing?.genre ?: if (tv) "TV show" else "Movie"
-    val facts = existing?.facts ?: TitleFacts(null, "Date to be announced", null, null, "")
-    return Title(id, name, year, tv, genre, image("poster_path","w500") ?: existing?.poster.orEmpty(),
-        text("overview") ?: existing?.overview.orEmpty(), existing?.listing, number,
-        facts.copy(date = displayDate(date) ?: facts.date, score = vote ?: facts.score,
-            backdropOverride = facts.backdropOverride ?: image("backdrop_path","w1280")))
+    val genre = genres[optJSONArray("genre_ids")?.optInt(0) ?: 0] ?: if (tv) "TV show" else "Movie"
+    val facts = TitleFacts(null, displayDate(date) ?: "Date to be announced", null, vote, "",
+        backdropOverride = image("backdrop_path","w1280"))
+    return Title(id, name, year, tv, genre, image("poster_path","w500").orEmpty(),
+        text("overview").orEmpty(), null, number, facts)
 }
 
 // Keep enough data for library cards, details and episode progress without a network connection.
@@ -49,17 +48,19 @@ internal fun restoreTitle(raw: String): Title = with(JSONObject(raw)) {
         backdropOverride = text("art"))
     val id = getString("id")
     Title(id,getString("name"),getInt("year"),getBoolean("tv"),getString("genre"),getString("poster"),
-        optString("overview"),catalog.find { it.id == id }?.listing,getInt("number"),facts)
+        optString("overview"),null,getInt("number"),facts)
 }
 
 internal enum class Feed(val label: String) {
     Popular("Popular"), Week("This week"), Recent("New releases"), Upcoming("Upcoming"), Rated("Top rated")
 }
 
+internal val Feed.allowsYear get() = this == Feed.Popular || this == Feed.Rated
+
 internal data class Discover(
     val tv: Boolean? = false, val feed: Feed = Feed.Popular, val query: String = "",
     val services: String = "", val genre: Int = 0, val access: String = "", val language: String = "",
-    val year: Int = 0, val rating: Int = 0
+    val year: Int = 0, val rating: Int = 0, val market: String = "IN"
 ) {
     fun path(today: LocalDate = LocalDate.now()): String {
         val type = when (tv) { true -> "tv"; false -> "movie"; null -> "multi" }
@@ -83,11 +84,11 @@ internal data class Discover(
             else -> today
         }
         return buildString {
-            append("discover/$type?sort_by=$sort&watch_region=IN&region=IN&include_adult=false")
+            append("discover/$type?sort_by=$sort&watch_region=$market&include_adult=false")
             append("&$date.lte=$to")
             if (from != null) append("&$date.gte=$from")
-            if (year > 0) append(if (tv) "&first_air_date_year=$year" else "&primary_release_year=$year")
-            if (feed == Feed.Rated || rating > 0) append("&vote_count.gte=100")
+            if (year > 0 && feed.allowsYear) append(if (tv) "&first_air_date_year=$year" else "&primary_release_year=$year")
+            if (feed == Feed.Rated) append("&vote_count.gte=100")
             if (rating > 0) append("&vote_average.gte=$rating")
             if (genre != 0) append("&with_genres=$genre")
             if (access.isNotBlank()) append("&with_watch_monetization_types=${encoded(access)}")

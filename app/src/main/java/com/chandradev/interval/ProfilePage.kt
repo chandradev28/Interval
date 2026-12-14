@@ -24,11 +24,11 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 internal fun ProfilePage(
-    library: Library, place: String, onPlace: (String) -> Unit,
+    library: Library,
     back: () -> Unit, navigate: (Section) -> Unit
 ) {
+    var credits by rememberSaveable { mutableStateOf(false) }
     var edit by rememberSaveable { mutableStateOf(false) }
-    var locations by remember { mutableStateOf(false) }
     var showProviders by rememberSaveable { mutableStateOf(false) }
     val connections = LocalConnections.current
     BackHandler(enabled = showProviders) { showProviders = false }
@@ -37,7 +37,7 @@ internal fun ProfilePage(
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             PageHeader("Profile", back)
             Column(Modifier.verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, bottom = 28.dp)) {
+                .padding(start = 16.dp, end = 16.dp, bottom = 106.dp)) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -70,32 +70,28 @@ internal fun ProfilePage(
                     ProfileItem(Icons.Rounded.Key, "API keys", "${connections.count} connected") {
                         showProviders = true
                     }
-                    Box {
-                        ProfileItem(Icons.Rounded.LocationOn, "Location", place.substringAfterLast(", ")) {
-                            locations = true
-                        }
-                        GlassMenu(locations, { locations = false }) {
-                            places.forEach { city ->
-                                GlassItem(text = { Text(city) }, onClick = {
-                                    onPlace(city)
-                                    locations = false
-                                })
-                            }
-                        }
-                    }
                     Preference("Show audience scores", library.showScores, library::toggleScores)
                     Preference("Hide watched on Home and TV Shows", library.hideWatched, library::toggleHideWatched)
                     Preference("Autoplay muted trailers", library.autoTrailers, library::toggleTrailers)
                     Preference("Reduce poster motion", library.reduceMotion, library::toggleMotion)
+                    ProfileItem(Icons.Rounded.Info, "Credits", "Data & artwork") { credits = true }
                 }
-                Text("Interval 0.6.0  ·  Saved on this device", Modifier.padding(top = 22.dp),
+                Text("Interval 0.6.1  ·  Saved on this device", Modifier.padding(top = 22.dp),
                     color = muted, fontSize = 13.sp)
-                Text("Streaming availability for India via JustWatch and TMDB. Offline selections use artwork from MetaHub, Box Office Türkiye, TMDB and District.",
-                    Modifier.padding(top = 7.dp), color = muted, fontSize = 12.sp, lineHeight = 17.sp)
-                Text("This product uses the TMDB API but is not endorsed or certified by TMDB.",
-                    Modifier.padding(top = 5.dp), color = muted, fontSize = 12.sp, lineHeight = 17.sp)
             }
         }
+    }
+    if (credits) {
+        GlassDialog(onDismissRequest = { credits = false }, title = { Text("Credits") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Data & artwork", color = pink, fontWeight = FontWeight.SemiBold)
+                    Text("TMDB, TheTVDB, MDBList, MetaHub, Box Office Türkiye and District.")
+                    Text("Trailers via YouTube.")
+                    Text("This product uses the TMDB API but is not endorsed or certified by TMDB.",
+                        color = muted, fontSize = 13.sp, lineHeight = 18.sp)
+                }
+            }, confirmButton = { GlassButton({ credits = false }) { Text("Done") } })
     }
     if (showProviders) ProviderPage(connections) { showProviders = false }
     if (edit) {

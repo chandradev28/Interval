@@ -6,18 +6,22 @@ import java.util.Locale
 import org.json.JSONObject
 
 internal data class Actor(val name: String, val role: String?, val photo: String?)
-internal data class Service(val id: Int, val name: String, val logo: String?)
+internal data class Studio(val name: String, val logo: String?)
+internal data class Service(val id: Int, val name: String, val logo: String?, val market: String = "IN")
 internal data class Offer(val kind: String, val service: Service)
 internal data class Guide(
     val cast: List<Actor>,
     val offers: List<Offer>,
     val watchUrl: String?,
-    val trailer: String?,
+    val trailers: List<String>,
+    val studios: List<Studio>,
     val logo: String?,
     val info: List<Pair<String, String>>,
     val related: List<Title>,
     val reviews: List<Pair<String, String>>
-)
+) {
+    val trailer get() = trailers.firstOrNull()
+}
 
 internal fun JSONObject.rows(field: String): List<JSONObject> {
     val items = optJSONArray(field) ?: return emptyList()
@@ -46,7 +50,7 @@ private val offerKinds = linkedMapOf(
 
 internal val videoId = Regex("[A-Za-z0-9_-]{11}")
 
-internal fun parseGuide(json: JSONObject, original: Title): Enrichment {
+internal fun parseGuide(json: JSONObject, original: Title, market: String = "IN"): Enrichment {
     val tv = original.series
     val old = original.facts
     val people = json.optJSONObject("credits")
@@ -55,15 +59,18 @@ internal fun parseGuide(json: JSONObject, original: Title): Enrichment {
     val cast = people?.rows("cast").orEmpty().take(24).mapNotNull {
         Actor(it.text("name") ?: return@mapNotNull null, it.text("character"), it.image("profile_path"))
     }
-    val region = json.optJSONObject("watch/providers")?.optJSONObject("results")?.optJSONObject("IN")
+    val region = json.optJSONObject("watch/providers")?.optJSONObject("results")?.optJSONObject(market)
     val offers = offerKinds.flatMap { (field, kind) ->
         region?.rows(field).orEmpty().mapNotNull { it.service()?.let { service -> Offer(kind, service) } }
     }.distinctBy { it.kind to it.service.id }
     val videos = json.optJSONObject("videos")?.rows("results").orEmpty()
-    val trailer = videos.filter {
+    val trailers = videos.filter {
         it.text("site") == "YouTube" && it.text("type") == "Trailer" && videoId.matches(it.optString("key"))
-    }.maxByOrNull { (if (it.optBoolean("official")) 2 else 0) + (if (it.text("iso_639_1") == "en") 1 else 0) }
-        ?.text("key")
+    }.sortedByDescending { (if (it.optBoolean("official")) 2 else 0) + (if (it.text("iso_639_1") == "en") 1 else 0) }
+        .mapNotNull { it.text("key") }.distinct().take(3)
+    val studios = json.rows("production_companies").mapNotNull {
+        Studio(it.text("name") ?: return@mapNotNull null, it.image("logo_path", "w300"))
+    }.distinctBy { it.name }
     val logo = json.optJSONObject("images")?.rows("logos")?.filter { it.text("file_path")?.endsWith(".png") == true }
         ?.maxByOrNull { if (it.text("iso_639_1") == "en") 1 else 0 }?.image("file_path", "w500")
     val episodeMinutes = json.optJSONArray("episode_run_time")?.optInt(0) ?: 0
@@ -118,10 +125,10 @@ internal fun parseGuide(json: JSONObject, original: Title): Enrichment {
     }.take(10)
     val link = region?.text("link")?.takeIf { it.startsWith("https://www.themoviedb.org/") }
     return Enrichment(title.overview, originalTitle, facts.backdropOverride, rating, title = title,
-        guide = Guide(cast, offers, link, trailer, logo, info, related, reviews))
+        guide = Guide(cast, offers, link, trailers, studios, logo, info, related, reviews))
 }
 
-internal fun fetchGuide(key: Credential, title: Title): Enrichment {
+internal fun fetchGuide(key: Credential, title: Title, market: String): Enrichment {
     val type = if (title.series) "tv" else "movie"
     val imdb = title.facts.imdb
     val match = title.tmdbId ?: if (imdb != null && imdb.matches(Regex("tt[0-9]+"))) {
@@ -134,5 +141,5 @@ internal fun fetchGuide(key: Credential, title: Title): Enrichment {
     if (id == null || id <= 0) throw ProviderFailure("No matching title on TMDB.")
     val certificate = if (title.series) "content_ratings" else "release_dates"
     val extras = "external_ids,credits,watch/providers,videos,images,recommendations,reviews,$certificate"
-    return parseGuide(ProviderApi.tmdb(key, "$type/$id?append_to_response=$extras&include_image_language=en,null&include_video_language=en,hi,null"), title)
+    return parseGuide(ProviderApi.tmdb(key, "$type/$id?append_to_response=$extras&include_image_language=en,null&include_video_language=en,hi,null"), title, market)
 }

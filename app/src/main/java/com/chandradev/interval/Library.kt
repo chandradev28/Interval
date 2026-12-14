@@ -27,7 +27,10 @@ internal data class Progress(
 
 internal class Library(private val prefs: SharedPreferences) {
     private val known = mutableStateMapOf<String, Title>().apply {
-        putAll(catalog.associateBy { it.id })
+        // Restore pre-TMDB bookmarks only for titles the user actually tracked.
+        val legacy = ids("saved") + ids("watched") + ids("favorites")
+        putAll(catalog.filter { it.id in legacy || rating(it.id) > 0 || ids("episodes-${it.id}").isNotEmpty() }
+            .associateBy { it.id })
         prefs.getStringSet("remote-ids", emptySet()).orEmpty().forEach { id ->
             runCatching { restoreTitle(prefs.getString("title-$id", null).orEmpty()) }
                 .getOrNull()?.let { put(id, it) }
@@ -38,7 +41,7 @@ internal class Library(private val prefs: SharedPreferences) {
     fun rememberTitle(title: Title) {
         if (title.tmdbId == null) return
         val previous = known[title.id]
-        if (previous == title || (previous?.tmdbId != null && previous.facts.imdb != null &&
+        if (previous == title || (previous?.metadata?.imdb != null &&
                 title.facts.imdb == null)) return
         known[title.id] = title
         val recent = prefs.getStringSet("remote-ids", emptySet()).orEmpty().toMutableSet()
@@ -55,11 +58,14 @@ internal class Library(private val prefs: SharedPreferences) {
         edit.putStringSet("remote-ids",recent).putString("title-${title.id}",title.snapshot()).apply()
     }
 
-    var providers by mutableStateOf(ids("services-IN").mapNotNull { it.toIntOrNull() })
+    var providers by mutableStateOf(ids("curated-services").mapNotNull { it.toIntOrNull() })
         private set
-    fun chooseServices(chosen: List<Int>) {
+    var market by mutableStateOf(if (providers.isNotEmpty() && prefs.getString("market", null) == "US") "US" else "IN")
+        private set
+    fun chooseServices(chosen: List<Int>, region: String = "IN") {
+        market = if (chosen.isEmpty()) "IN" else region
         providers = chosen.distinct()
-        prefs.edit().putStringSet("services-IN", providers.map { it.toString() }.toSet()).apply()
+        prefs.edit().putString("market", market).putStringSet("curated-services", providers.map { it.toString() }.toSet()).apply()
     }
 
     var autoTrailers by mutableStateOf(prefs.getBoolean("autoTrailers", true))

@@ -3,6 +3,7 @@ package com.chandradev.interval
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,8 +32,14 @@ internal val lavender = Color(0xffcdbbff)
 internal fun MovieGrid(titles: List<Title>, library: Library, lift: PosterLift, onOpen: OpenTitle,
     header: (@Composable ColumnScope.() -> Unit)? = null, footer: (@Composable () -> Unit)? = null) {
     val pairs = remember(titles) { titles.chunked(2) }
+    val list = rememberLazyListState()
+    val dock = LocalDockScroll.current
+    DisposableEffect(list, dock) {
+        dock.homeList = list
+        onDispose { if (dock.homeList === list) dock.homeList = null }
+    }
     LazyColumn(
-        Modifier.fillMaxSize(),
+        Modifier.fillMaxSize(), state = list,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 7.dp, bottom = 146.dp),
         verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {

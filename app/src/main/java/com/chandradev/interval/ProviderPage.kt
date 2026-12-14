@@ -13,7 +13,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -33,7 +32,7 @@ internal fun ProviderPage(connections: Connections, back: () -> Unit) {
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             PageHeader("API keys", back)
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, bottom = 36.dp),
+                .padding(start = 16.dp, end = 16.dp, bottom = 106.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("Connect TMDB for discovery, cast and trailers. Add other sources for ratings and episode names.",
                     color = muted, fontSize = 14.sp, lineHeight = 20.sp)
@@ -97,13 +96,12 @@ private fun ProviderCard(
             }
         }
     }
-    Column(Modifier.fillMaxWidth().glass(shape)
-        .background(accent.copy(if (expanded) .065f else .012f))
+    Column(Modifier.fillMaxWidth().glass(shape, accent.copy(if (expanded) .065f else .012f))
         .animateContentSize()) {
         Row(Modifier.fillMaxWidth().clickable(enabled = !busy, onClick = expand)
             .padding(horizontal = 15.dp, vertical = 17.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-            Box(Modifier.size(45.dp).clip(RoundedCornerShape(15.dp)).background(accent.copy(.14f)),
+            Box(Modifier.size(45.dp).background(accent.copy(.14f), RoundedCornerShape(15.dp)),
                 contentAlignment = Alignment.Center) {
                 Icon(icon, null, tint = accent, modifier = Modifier.size(25.dp))
             }
@@ -154,7 +152,7 @@ private fun ProviderCard(
                             draft = ""
                             pin = ""
                         }
-                    }, enabled = !busy && draft.isNotBlank(), modifier = Modifier.fillMaxWidth().clip(pill).background(accent.copy(.19f))) {
+                    }, enabled = !busy && draft.isNotBlank(), modifier = Modifier.fillMaxWidth().background(accent.copy(.19f), pill)) {
                         Text(if (saved) "Verify and replace" else "Verify and save", fontWeight = FontWeight.SemiBold)
                     }
                 }

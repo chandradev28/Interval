@@ -26,6 +26,8 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -56,10 +58,9 @@ internal fun PageHeader(label: String, back: () -> Unit) {
 }
 
 @Composable
-internal fun SearchPage(place: String, library: Library, back: () -> Unit, onOpen: OpenTitle) {
+internal fun SearchPage(library: Library, back: () -> Unit, onOpen: OpenTitle) {
     var query by rememberSaveable { mutableStateOf("") }
     var tab by rememberSaveable { mutableStateOf(SearchTab.All) }
-    val city = place.substringAfterLast(", ")
     val request = when (tab) {
         SearchTab.All -> Discover(tv = null, query = query)
         SearchTab.Movies -> Discover(query = query)
@@ -76,18 +77,20 @@ internal fun SearchPage(place: String, library: Library, back: () -> Unit, onOpe
     }
     val matches = when {
         scope != null -> library.titles.filter { it.id in scope && it.name.contains(query.trim(), true) }
-        live != null -> live.titles.filter { tab != SearchTab.Upcoming || it.name.contains(query.trim(),true) }
-        else -> searchTitles(tab, query, library.saved, library.favorites, library.watched)
+        live != null -> live.titles
+        else -> library.titles.filter {
+            (it.id in library.saved || it.id in library.favorites || it.id in library.watched) &&
+                it.name.contains(query.trim(), true) && (tab == SearchTab.All || it.series == (tab == SearchTab.Shows))
+        }
     }
     Column(Modifier.fillMaxSize().topGlow().imePadding()) {
         PageHeader("Search", back)
         SearchField(query, tab) { query = it }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup()
             .padding(horizontal = 13.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            SearchTab.entries.forEach { item ->
+            SearchTab.entries.filterNot { it == SearchTab.Upcoming }.forEach { item ->
                 val active = tab == item
-                Box(Modifier.height(37.dp).glass(pill)
-                    .background(if (active) pink.copy(.28f) else Color.Transparent)
+                Box(Modifier.height(37.dp).glass(pill, if (active) pink.copy(.28f) else Color.Transparent)
                     .selectable(active, role = Role.Tab) { tab = item }
                     .padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
                     Text(item.label, color = if (active) Color.White else muted,
@@ -101,7 +104,8 @@ internal fun SearchPage(place: String, library: Library, back: () -> Unit, onOpe
                 when {
                     matches.isEmpty() && live != null && (live.loading || live.message != null) -> Unit
                     matches.isEmpty() -> item {
-                        Text(if (query.isNotBlank()) "No matches in ${tab.label.lowercase()}."
+                        Text(if (live == null && scope == null) "Connect TMDB in Profile to search beyond your library."
+                            else if (query.isNotBlank()) "No matches in ${tab.label.lowercase()}."
                             else "Your ${tab.label.lowercase()} list is empty.",
                             modifier = Modifier.padding(20.dp), color = muted)
                         if (tab != SearchTab.All) GlassButton({ tab = SearchTab.All },
@@ -115,11 +119,11 @@ internal fun SearchPage(place: String, library: Library, back: () -> Unit, onOpe
                         }
                     }
                     else -> {
-                        val picks = if (live == null) cityPicks(matches, city) else matches
+                        val picks = matches
                         val ranked = matches.filter { it.facts.score != null }
                             .sortedByDescending { it.facts.score?.toFloatOrNull() ?: 0f }
                         item {
-                            SearchHeading(if (live == null) "Picks for $city" else if (tab == SearchTab.All) "Trending this week" else "Popular", trending = true)
+                            SearchHeading(if (live == null) "Your library" else if (tab == SearchTab.All) "Trending this week" else "Popular", trending = true)
                             SearchRail(picks.take(6), 2, library, onOpen)
                         }
                         if (ranked.isNotEmpty() && library.showScores) item {
@@ -147,12 +151,18 @@ internal fun SearchPage(place: String, library: Library, back: () -> Unit, onOpe
 @Composable
 private fun SearchField(query: String, tab: SearchTab, change: (String) -> Unit) {
     val focus = LocalFocusManager.current
+    val requester = remember { FocusRequester() }
+    val dock = LocalDockScroll.current
+    DisposableEffect(dock, requester) {
+        dock.searchField = requester
+        onDispose { if (dock.searchField === requester) dock.searchField = null }
+    }
     BasicTextField(query, change, singleLine = true,
         textStyle = TextStyle(fontSize = 15.sp, fontFamily = outfit, color = Color.White),
         cursorBrush = SolidColor(lavender),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 5.dp, bottom = 9.dp)
+        modifier = Modifier.focusRequester(requester).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 5.dp, bottom = 9.dp)
             .glass(pill)
             .heightIn(min = 44.dp),
         decorationBox = { input ->

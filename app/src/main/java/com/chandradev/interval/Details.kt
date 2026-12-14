@@ -2,12 +2,16 @@ package com.chandradev.interval
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.animation.core.animateFloatAsState
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -15,7 +19,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
@@ -51,7 +54,7 @@ internal fun Details(title: Title, library: Library, dismiss: () -> Unit, naviga
 private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
     navigate: (Section) -> Unit, open: (Title) -> Unit) {
     val haze = remember { HazeState() }
-    val live = rememberEnrichment(base, library.showScores)
+    val live = rememberEnrichment(base, library.market)
     val tmdb = live.data[Provider.TMDB]
     val tvdb = live.data[Provider.TVDB]
     val title = tmdb?.title ?: base
@@ -59,13 +62,16 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
     val facts = title.facts
     LaunchedEffect(title) { library.rememberTitle(title) }
     val ratings = live.data[Provider.MDBLIST]?.ratings.orEmpty()
-    val trailer = guide?.trailer
-    var playing by remember(trailer) { mutableStateOf(false) }
-    LaunchedEffect(trailer) {
-        if (trailer != null && library.autoTrailers && !library.reduceMotion) {
-            delay(900)
-            playing = true
-        }
+    val trailers = guide?.trailers.orEmpty()
+    var attempt by remember(trailers) { mutableIntStateOf(0) }
+    val trailer = trailers.getOrNull(attempt)
+    var requested by remember(trailers) { mutableStateOf(false) }
+    var playing by remember(trailers) { mutableStateOf(false) }
+    var manual by remember(trailers) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val stopTrailer = {
+        requested = false
+        playing = false
     }
     val localArt = facts.backdrop ?: title.posterUrl
     val backdrop = facts.backdropOverride ?: tmdb?.backdrop ?: localArt
@@ -74,6 +80,7 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
     var rating by remember(title) { mutableIntStateOf(library.rating(title.id)) }
     var episodes by rememberSaveable(title.id) { mutableStateOf(false) }
     val scroll = rememberScrollState()
+    val dockScroll = remember { DockScroll() }
     val record: (Progress) -> Unit = {
         progress = it
         library.record(title.id, it)
@@ -83,37 +90,87 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
         library.rate(title.id, it)
     }
     Surface(Modifier.fillMaxSize(), color = ink, contentColor = Color.White) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize().nestedScroll(dockScroll)) {
             val width = minOf(maxWidth, 540.dp, maxHeight * .77f)
-            val videoTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 62.dp
-            val videoHeight = maxOf(width * .5625f, 200.dp)
-            val canPlay = width >= 210.dp && maxHeight >= videoTop + videoHeight + 70.dp
-            val player = canPlay && playing && trailer != null
-            val limit = with(LocalDensity.current) { videoHeight.toPx() * .42f }
-            val visible by remember(limit) { derivedStateOf { scroll.value < limit } }
+            val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            val videoTop = topInset + 62.dp
+            val videoHeight = maxOf(maxWidth * .5625f, 200.dp)
+            val canPlay = maxWidth >= 200.dp && maxHeight >= videoTop + videoHeight + 86.dp
+            val heroHeight = if (canPlay && trailers.isNotEmpty()) maxOf(width * .78f, videoTop + videoHeight)
+                else width * .78f
+            val density = LocalDensity.current
+            val heroPx = with(density) { heroHeight.toPx() }
+            val headerPx = with(density) { videoTop.toPx() }
+            val limit = with(density) { videoHeight.toPx() * .42f }
+            val visible by remember(limit, scroll) { derivedStateOf { scroll.value < limit } }
+            var logoHeight by remember { mutableIntStateOf(0) }
+            LaunchedEffect(trailers, canPlay) {
+                if (canPlay && trailers.isNotEmpty() && library.autoTrailers && !library.reduceMotion) {
+                    delay(900)
+                    if (!manual && visible) requested = true
+                }
+            }
+            LaunchedEffect(visible) { if (!visible) stopTrailer() }
+            val posterAlpha by animateFloatAsState(if (playing && visible) 0f else 1f, label = "Hero artwork")
             val uri = LocalUriHandler.current
-            Box(Modifier.fillMaxSize().hazeSource(haze)) {
-                AmbientArt(art)
-                Box(Modifier.fillMaxSize().verticalScroll(scroll), contentAlignment = Alignment.TopCenter) {
-                    HeroArt(title, art, width) { art = if (art != localArt) localArt else title.posterUrl }
+            // Keep the live WebView out of the blur capture layer.
+            Box(Modifier.fillMaxSize().then(if (requested) Modifier else Modifier.hazeSource(haze))) {
+                Box(Modifier.fillMaxSize().then(if (requested) Modifier.hazeSource(haze) else Modifier)) {
+                    AmbientArt(art)
+                }
+                val fadeHeader by remember(heroPx, headerPx, scroll) {
+                    derivedStateOf { scroll.value > heroPx - headerPx }
+                }
+                Box(Modifier.fillMaxSize().graphicsLayer {
+                    compositingStrategy = if (fadeHeader) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+                }.drawWithContent {
+                    drawContent()
+                    if (fadeHeader) {
+                        drawRect(Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, Color.Black),
+                            startY = headerPx - 15.dp.toPx(), endY = headerPx + 18.dp.toPx()
+                        ), blendMode = BlendMode.DstIn)
+                    }
+                }.verticalScroll(scroll), contentAlignment = Alignment.TopCenter) {
+                    Box(Modifier.fillMaxWidth().height(heroHeight).graphicsLayer { alpha = posterAlpha }) {
+                        HeroArt(title, art, width) { art = if (art != localArt) localArt else title.posterUrl }
+                    }
+                    if (requested && visible && canPlay && trailer != null) {
+                        key(trailer) {
+                            Box(Modifier.fillMaxWidth().padding(top = videoTop).height(videoHeight)) {
+                                Trailer(trailer, onStarted = { playing = true }, onFailure = {
+                                    playing = false
+                                    if (attempt < trailers.lastIndex) attempt++ else stopTrailer()
+                                }, close = stopTrailer)
+                            }
+                        }
+                    }
                     Column(Modifier.width(width).navigationBarsPadding().padding(bottom = 106.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (player && trailer != null) {
-                            Spacer(Modifier.height(videoTop))
-                            Box(Modifier.fillMaxWidth().height(videoHeight).clip(RoundedCornerShape(16.dp))) {
-                                Trailer(trailer, visible) { playing = false }
-                            }
-                            Spacer(Modifier.height(12.dp))
-                        } else {
-                            Spacer(Modifier.height(width * .78f))
+                        Spacer(Modifier.height(heroHeight))
+                        Box(Modifier.onSizeChanged { logoHeight = it.height }.graphicsLayer {
+                            val distance = heroPx + logoHeight / 2f - scroll.value - headerPx
+                            alpha = (distance / 32.dp.toPx()).coerceIn(0f, 1f)
+                        }) {
+                            TitleLogo(title, width, guide?.logo)
                         }
-                        TitleLogo(title, width, guide?.logo)
                         Metadata(title, progress, rating, library.showScores, tmdb?.tmdbScore, rate)
                         if (trailer != null) {
                             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (canPlay) GlassButton({
-                                    playing = !playing
-                                }) { Text(if (playing) "Show poster" else "▶  Play trailer") }
+                                    manual = true
+                                    if (requested) stopTrailer() else scope.launch {
+                                        scroll.animateScrollTo(0)
+                                        attempt = 0
+                                        requested = true
+                                    }
+                                }) {
+                                    Text(when {
+                                        playing -> "Show poster"
+                                        requested -> "Cancel loading"
+                                        else -> "▶  Play trailer"
+                                    })
+                                }
                                 GlassButton({ uri.openUri("https://www.youtube.com/watch?v=$trailer") }) { Text("YouTube ↗") }
                             }
                         }
@@ -133,13 +190,13 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                                 Spacer(Modifier.height(19.dp))
                             }
                             if (episodes) {
-                                EpisodeList(title, progress, tvdb?.episodeNames.orEmpty()) { key ->
+                                EpisodeList(title, progress, tvdb) { key ->
                                     record(progress.toggleEpisode(facts, key, today()))
                                 }
                             } else {
-                                val synopsis = tmdb?.overview ?: tvdb?.overview ?: title.overview
+                                val synopsis = tmdb?.overview?.takeIf { it.isNotBlank() } ?: tvdb?.overview ?: title.overview
                                 if (synopsis.isNotBlank()) Synopsis(synopsis)
-                                if (guide != null) Availability(guide)
+                                if (guide != null) Availability(guide, library.market)
                                 if (library.showScores) {
                                     val scores = buildMap<String, String> {
                                         tmdb?.tmdbScore?.let { put("TMDB", "$it/5") }
@@ -147,6 +204,8 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                                     }
                                     if (scores.isNotEmpty()) ExternalRatings(scores, ratings.isNotEmpty())
                                 }
+                                Production(guide?.studios.orEmpty(), if (title.series) null else facts.studio)
+                                live.data[Provider.MDBLIST]?.awards?.let { Awards(it, facts.imdb) }
                                 Spacer(Modifier.height(18.dp))
                                 Text("Details", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                                 Spacer(Modifier.height(5.dp))
@@ -168,22 +227,28 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
             }
             val favorite = title.id in library.favorites
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 9.dp),
-                horizontalArrangement = Arrangement.SpaceBetween) {
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
                 RoundAction(Icons.Rounded.KeyboardArrowDown, "Close details", Color.White, dismiss)
+                Text(title.name, Modifier.weight(1f).padding(horizontal = 8.dp).graphicsLayer {
+                    val distance = scroll.value + headerPx - heroPx - logoHeight / 2f
+                    alpha = (distance / 28.dp.toPx()).coerceIn(0f, 1f)
+                }, style = LocalTextStyle.current.copy(
+                    shadow = Shadow(Color.Black, Offset(0f, 2f), 9f)),
+                    fontWeight = FontWeight.SemiBold, fontSize = 17.sp, lineHeight = 20.sp,
+                    textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 RoundAction(if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     if (favorite) "Remove from favorites" else "Add to favorites",
                     if (favorite) pink else Color.White) { library.favorite(title.id) }
             }
-            Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 9.dp)) {
-                DetailDock(haze, title, library, navigate)
-            }
+            IntervalDock(haze, dockScroll, library, navigate, title = title)
         }
     }
 }
 
 @Composable
 private fun RoundAction(icon: ImageVector, label: String, tint: Color, action: () -> Unit) {
-    IconButton(action, Modifier.size(44.dp).glass(CircleShape).background(Color.Black.copy(.24f))) {
+    IconButton(action, Modifier.size(44.dp).glass(CircleShape, Color.Black.copy(.24f))) {
         Icon(icon, label, tint = tint, modifier = Modifier.size(24.dp))
     }
 }
@@ -306,10 +371,7 @@ private fun ExternalRatings(ratings: Map<String, String>, hasMdb: Boolean) {
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((source, score) in ratings) {
-            Column(Modifier.glass().padding(horizontal = 15.dp, vertical = 10.dp)) {
-                Text(source, color = secondary, fontSize = 12.sp)
-                Text(score, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            }
+            RatingMark(source, score)
         }
     }
     if (hasMdb) Text("Data via MDBList", Modifier.clickable { uri.openUri("https://mdblist.com/") }
@@ -330,8 +392,8 @@ private fun FactPanel(title: Title, originalTitle: String?, guide: Guide?) {
             FactRow(Icons.Rounded.Tv, "Show Status",
                 "$count ${if (count == 1) "Season" else "Seasons"} · ${facts.episodes.size} Episodes$status")
         }
-        facts.studio?.let {
-            FactRow(Icons.Rounded.Business, if (title.series) "Original TV Network" else "Production", it)
+        if (title.series) facts.studio?.let {
+            FactRow(Icons.Rounded.Business, "Original TV Network", it)
         }
         facts.runtime?.let {
             FactRow(Icons.Rounded.Schedule, if (title.series) "Episode Runtime" else "Runtime", it)

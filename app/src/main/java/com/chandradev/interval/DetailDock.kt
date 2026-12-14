@@ -2,10 +2,13 @@ package com.chandradev.interval
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -14,21 +17,30 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 private val frosted = HazeStyle(
     backgroundColor = ink, blurRadius = 24.dp, noiseFactor = .02f,
@@ -38,38 +50,91 @@ private val frosted = HazeStyle(
 internal fun Modifier.frost(haze: HazeState): Modifier = clip(pill)
     .hazeEffect(haze, style = frosted).border(1.dp, Color.White.copy(.21f), pill)
 
+// Observe consumed motion, including flings and horizontal rails, without taking any scroll distance.
+internal class DockScroll : NestedScrollConnection {
+    val movement = Channel<Unit>(Channel.CONFLATED)
+    var homeList: LazyListState? = null
+    var searchField: FocusRequester? = null
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (consumed != Offset.Zero) movement.trySend(Unit)
+        return Offset.Zero
+    }
+}
+
+internal val LocalDockScroll = staticCompositionLocalOf { DockScroll() }
+
 @Composable
-internal fun DetailDock(haze: HazeState, title: Title, library: Library, navigate: (Section) -> Unit) {
+internal fun BoxScope.IntervalDock(
+    haze: HazeState, scroll: DockScroll, library: Library, navigate: (Section) -> Unit,
+    section: Section? = null, title: Title? = null
+) {
+    val keyboardOpen = WindowInsets.ime.asPaddingValues().calculateBottomPadding() > 0.dp
+    val dismissKeyboard by rememberUpdatedState(keyboardOpen && section == Section.Search)
+    val focus = LocalFocusManager.current
+    var compact by remember(scroll) { mutableStateOf(false) }
+    LaunchedEffect(scroll) {
+        for (event in scroll.movement) {
+            if (dismissKeyboard) focus.clearFocus()
+            compact = true
+            while (withTimeoutOrNull(180L) { scroll.movement.receive() } != null) {
+                // Keep the dock compact through the last frame of a fling.
+            }
+            compact = false
+        }
+    }
+    if (keyboardOpen) return
+    val scope = rememberCoroutineScope()
+    val home: () -> Unit = {
+        val list = scroll.homeList
+        if (section == Section.Home && list != null) {
+            scope.launch { list.animateScrollToItem(0) }
+        } else navigate(Section.Home)
+    }
+    val search: () -> Unit = {
+        val field = scroll.searchField
+        if (section == Section.Search && field != null) field.requestFocus()
+        else navigate(Section.Search)
+    }
     var menu by remember { mutableStateOf(false) }
     var stats by remember { mutableStateOf(false) }
     var community by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    Row(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 18.dp),
+    val collapse by animateFloatAsState(
+        if (compact) 1f else 0f,
+        animationSpec = tween(if (compact) 200 else 270),
+        label = "Compact navigation"
+    )
+    Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 9.dp)
+        .widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (title.series) {
-            Box {
-                IconButton({ menu = true }, Modifier.size(59.dp).frost(haze)) {
-                    Icon(Icons.Rounded.Weekend, "Library", Modifier.size(30.dp), tint = pink)
-                }
-                LibraryMenu(menu, { menu = false }, navigate)
-            }
-            Spacer(Modifier.weight(1f))
-        } else {
-            Row(Modifier.weight(1f).frost(haze).padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                DockItem(Icons.Rounded.Movie, "Home") { navigate(Section.Home) }
-                Box(Modifier.weight(1f)) {
-                    Row {
-                        DockItem(Icons.Rounded.Weekend, "Library") { menu = true }
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val fullWidth = maxWidth
+            Box(Modifier.width(lerp(fullWidth, 59.dp, collapse)).height(59.dp).frost(haze),
+                contentAlignment = Alignment.CenterStart) {
+                if (collapse < .5f) {
+                    // Keep all four labels at their normal width while the glass clips inward.
+                    Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true).width(fullWidth)
+                        .graphicsLayer { alpha = (1f - collapse * 2f).coerceAtLeast(0f) }
+                        .padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        DockItem(Icons.Rounded.Movie, "Home", home)
+                        Box(Modifier.weight(1f)) {
+                            Row { DockItem(Icons.Rounded.Weekend, "Library") { menu = true } }
+                            LibraryMenu(menu, { menu = false }, navigate)
+                        }
+                        DockItem(Icons.Rounded.PieChart, "Statistics") { stats = true }
+                        DockItem(Icons.Rounded.Groups, "Community") { community = true }
                     }
-                    LibraryMenu(menu, { menu = false }, navigate)
                 }
-                DockItem(Icons.Rounded.PieChart, "Statistics") { stats = true }
-                DockItem(Icons.Rounded.Groups, "Community") { community = true }
+                if (collapse >= .5f) {
+                    IconButton(home, Modifier.size(59.dp).graphicsLayer { alpha = collapse * 2f - 1f }) {
+                        Icon(Icons.Rounded.Home, "Home", Modifier.size(29.dp), tint = pink)
+                    }
+                }
             }
         }
         Box(Modifier.size(59.dp).frost(haze).clip(CircleShape)
-            .clickable(role = Role.Button) { navigate(Section.Search) }.semantics { contentDescription = "Search" },
+            .clickable(role = Role.Button, onClick = search).semantics { contentDescription = "Search" },
             contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(28.dp)) {
                 scale(size.width / 28f, pivot = Offset.Zero) {
@@ -103,15 +168,28 @@ internal fun DetailDock(haze: HazeState, title: Title, library: Library, navigat
             }, confirmButton = { GlassButton({ stats = false }) { Text("Done") } })
     }
     if (community) {
-        val id = title.facts.imdb
+        val id = title?.facts?.imdb
         GlassDialog(onDismissRequest = { community = false }, title = { Text("Community") },
             text = {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (title == null) {
+                        GlassButton({
+                            community = false
+                            search()
+                        }) { Text("Find a title to read reviews") }
+                        val watchlist = library.titles.filter { it.id in library.saved }
+                        if (watchlist.isNotEmpty()) GlassButton({
+                            community = false
+                            val text = watchlist.joinToString("\n") { it.name }
+                            val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                            context.startActivity(Intent.createChooser(share, "Share watchlist"))
+                        }) { Text("Share watchlist") }
+                    }
                     if (id != null) GlassButton({
                         community = false
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.imdb.com/title/$id/reviews/")))
                     }) { Text("Read audience reviews on IMDb") }
-                    GlassButton({
+                    if (title != null) GlassButton({
                         community = false
                         val text = title.name + if (id != null) " https://www.imdb.com/title/$id/" else ""
                         val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)

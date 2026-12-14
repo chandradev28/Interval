@@ -25,6 +25,25 @@ class GuideTest {
         assertTrue(Discover(null, query = "A & B").path().startsWith("search/multi?query=A+%26+B"))
     }
 
+    @Test fun dateFeedsDoNotApplyConflictingYears() {
+        val path = Discover(feed = Feed.Upcoming, year = 1990, market = "US", services = "15",
+            language = "en", genre = 27).path(LocalDate.of(2026, 12, 14))
+        assertFalse(path.contains("1990"))
+        assertTrue(path.contains("watch_region=US"))
+        assertTrue(path.contains("with_watch_providers=15"))
+        assertTrue(path.contains("with_original_language=en"))
+        assertTrue(path.contains("with_genres=27"))
+        assertTrue(Discover(tv = true, year = 1990).path().contains("first_air_date_year=1990"))
+    }
+
+    @Test fun servicesUseLiveIdsAndSkipUnavailableBrands() {
+        val providers = listOf("Netflix", "Netflix", "Apple TV+", "Apple TV Store", "Hulu",
+            "HBO Max", "Unknown").mapIndexed { i, name -> Service(i+1, name, null) }
+        assertEquals(listOf(2, 3), shortlist(providers, "IN").map { it.id })
+        assertEquals(listOf(5, 6), shortlist(providers, "US").map { it.id })
+        assertTrue(shortlist(emptyList(), "IN").isEmpty())
+    }
+
     @Test fun showDetailsRoundTripAndIgnoreSpecials() {
         val json = JSONObject("""{
             "id":878787, "name":"Nightfall", "first_air_date":"2026-01-01", "vote_average":8.0,
@@ -43,6 +62,7 @@ class GuideTest {
         }""")
         val result = parseGuide(json, json.asTitle(true)!!)
         val guide = result.guide!!
+        assertEquals("One", parseGuide(json, json.asTitle(true)!!, "US").guide!!.offers.single().service.name)
         assertEquals("Jo",guide.cast.single().role)
         assertEquals(listOf("Subscription","Rent"),guide.offers.map { it.kind })
         assertEquals("abcde123456",guide.trailer)

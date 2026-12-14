@@ -16,6 +16,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -28,12 +30,20 @@ private fun Heading(text: String) {
 }
 
 @Composable
-internal fun Availability(guide: Guide) {
+internal fun Availability(guide: Guide, market: String) {
+    val country = if (market == "US") "the US" else "India"
+    var sources by remember { mutableStateOf(false) }
+    if (sources) GlassDialog({ sources = false }, title = { Text("Streaming sources") },
+        text = { Text("Streaming availability powered by JustWatch via TMDB. Offers vary by service and country.") },
+        confirmButton = { GlassButton({ sources = false }) { Text("Done") } })
     val uri = LocalUriHandler.current
     val groups = guide.offers.groupBy { it.kind }
-    Heading("Where to watch in India")
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { Heading("Where to watch in $country") }
+        IconButton({ sources = true }) { Icon(Icons.Rounded.Info, "Streaming sources", tint = muted) }
+    }
     Column(Modifier.fillMaxWidth().glass().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (groups.isEmpty()) Text("No streaming options listed for India yet.", color = muted, fontSize = 14.sp)
+        if (groups.isEmpty()) Text("No streaming options listed for $country yet.", color = muted, fontSize = 14.sp)
         groups.forEach { (kind, offers) ->
             Text(kind, fontSize = 13.sp, color = Color.White.copy(.8f), fontWeight = FontWeight.Medium)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -49,11 +59,8 @@ internal fun Availability(guide: Guide) {
                 }
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Powered by JustWatch", Modifier.weight(1f), color = Color.White.copy(.78f), fontSize = 12.sp)
-            guide.watchUrl?.let { url ->
-                GlassButton({ uri.openUri(url) }) { Text("Options ↗", fontSize = 13.sp) }
-            }
+        guide.watchUrl?.let { url ->
+            GlassButton({ uri.openUri(url) }, Modifier.align(Alignment.End)) { Text("Options ↗", fontSize = 13.sp) }
         }
     }
 }
@@ -65,7 +72,7 @@ internal fun Cast(people: List<Actor>) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         items(people) { actor ->
             Column(Modifier.width(110.dp).glass().padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(86.dp).clip(CircleShape).background(Color.Black.copy(.23f)),
+                Box(Modifier.size(86.dp).clip(CircleShape).background(Color.Black.copy(.23f), CircleShape),
                     contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Person, null, tint = muted)
                     AsyncImage(actor.photo, actor.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
@@ -111,6 +118,72 @@ internal fun MoreLikeThis(guide: Guide, onRelated: (Title) -> Unit) {
             GlassDialog({ selected = null }, title = { Text(review.first) },
                 text = { Text(review.second, lineHeight = 22.sp) },
                 confirmButton = { GlassButton({ selected = null }) { Text("Done") } })
+        }
+    }
+}
+
+@Composable
+internal fun Production(studios: List<Studio>, fallback: String?) {
+    val companies = studios.ifEmpty {
+        fallback?.split(" · ")?.map { Studio(it, null) }.orEmpty()
+    }
+    if (companies.isEmpty()) return
+    Heading("Production")
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(companies) { studio ->
+            var loaded by remember(studio.logo) { mutableStateOf(false) }
+            Box(Modifier.size(112.dp, 62.dp).glass(RoundedCornerShape(15.dp), Color.White.copy(.86f))
+                .padding(horizontal = 10.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                if (!loaded) Text(studio.name, color = ink, textAlign = TextAlign.Center,
+                    fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 3, overflow = TextOverflow.Ellipsis)
+                if (studio.logo != null) AsyncImage(studio.logo, studio.name, Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit, onSuccess = { loaded = true }, onError = { loaded = false })
+            }
+        }
+    }
+}
+
+@Composable
+internal fun Awards(summary: String, imdb: String?) {
+    val uri = LocalUriHandler.current
+    Heading("Awards & nominations")
+    Column(Modifier.fillMaxWidth().glass().padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(Icons.Rounded.EmojiEvents, null, Modifier.size(24.dp), tint = Color(0xffffd184))
+            Text(summary, fontSize = 15.sp, lineHeight = 21.sp)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Via MDBList", Modifier.weight(1f), color = muted, fontSize = 12.sp)
+            if (imdb != null && imdb.matches(Regex("tt[0-9]+"))) {
+                GlassButton({ uri.openUri("https://www.imdb.com/title/$imdb/awards/") }) {
+                    Text("All awards ↗", fontSize = 13.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun RatingMark(source: String, score: String) {
+    val (logo, tint) = when (source) {
+        "IMDb" -> R.drawable.rating_imdb to Color(0xffffd34f)
+        "TMDB" -> R.drawable.rating_themoviedb to Color(0xff69d9e8)
+        "Rotten Tomatoes", "Audience" -> R.drawable.rating_rottentomatoes to Color(0xffff897d)
+        "Letterboxd" -> R.drawable.rating_letterboxd to Color(0xff70e9a4)
+        "Metacritic", "Metacritic users" -> R.drawable.rating_metacritic to Color(0xffffda78)
+        "Trakt" -> R.drawable.rating_trakt to Color(0xffff8294)
+        "MyAnimeList" -> R.drawable.rating_myanimelist to Color(0xffa1c2ff)
+        "Roger Ebert" -> R.drawable.rating_rogerebert to Color.White
+        else -> null to Color.White
+    }
+    Row(Modifier.glass(pill).padding(horizontal = 11.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        if (logo != null) Image(painterResource(logo), null,
+            Modifier.size(27.dp).clip(RoundedCornerShape(6.dp)))
+        Column {
+            Text(source, color = Color.White.copy(.8f), fontSize = 11.sp, lineHeight = 14.sp)
+            Text(score, color = tint, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }

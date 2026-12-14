@@ -4,14 +4,10 @@ import android.annotation.SuppressLint
 import android.webkit.*
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -23,15 +19,26 @@ internal fun trailerPage(id: String, origin: String): String {
     return """
         <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
         <meta name="referrer" content="strict-origin-when-cross-origin">
-        <style>html,body,#player{margin:0;width:100%;height:100%;background:#08080a;border:0}</style>
-        </head><body><div id="player"></div><script>
+        <style>html,body,#player{margin:0;width:100%;height:100%;background:transparent;border:0;overflow:hidden;display:block}</style>
+        </head><body>
+        <iframe id="player" title="Trailer" allow="autoplay; encrypted-media; picture-in-picture"
+          src="https://www.youtube.com/embed/$id?enablejsapi=1&amp;origin=$origin&amp;playsinline=1&amp;controls=1&amp;fs=0&amp;rel=0"></iframe>
+        <script>
         function onYouTubeIframeAPIReady(){
-          new YT.Player('player',{videoId:'$id',width:'100%',height:'100%',
-            playerVars:{origin:'$origin',playsinline:1,controls:1,fs:0,rel:0},
+          let timeout;
+          new YT.Player('player',{
             events:{
-              onReady:function(e){document.title='ready'; e.target.mute(); e.target.playVideo();},
+              onReady:function(e){e.target.mute(); e.target.playVideo();},
+              onAutoplayBlocked:function(){document.title='blocked';},
               onError:function(){document.title='unavailable';},
-              onStateChange:function(e){if(e.data===0)document.title='ended';}
+              onStateChange:function(e){
+                clearTimeout(timeout);
+                if(e.data===YT.PlayerState.BUFFERING) {
+                  timeout=setTimeout(function(){document.title='unavailable';},12000);
+                }
+                if(e.data===YT.PlayerState.PLAYING)document.title='playing';
+                if(e.data===YT.PlayerState.ENDED)document.title='ended';
+              }
             }
           });
         }
@@ -41,7 +48,9 @@ internal fun trailerPage(id: String, origin: String): String {
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-internal fun Trailer(id: String, visible: Boolean, close: () -> Unit) {
+internal fun Trailer(
+    id: String, onStarted: () -> Unit, onFailure: () -> Unit, close: () -> Unit
+) {
     val lifecycle = (LocalActivity.current as? ComponentActivity)?.lifecycle
     var resumed by remember { mutableStateOf(lifecycle?.currentState == Lifecycle.State.RESUMED) }
     DisposableEffect(lifecycle) {
@@ -52,52 +61,71 @@ internal fun Trailer(id: String, visible: Boolean, close: () -> Unit) {
         lifecycle?.addObserver(observer)
         onDispose { lifecycle?.removeObserver(observer) }
     }
-    if (!visible || !resumed) return
-    val uri = LocalUriHandler.current
-    var failed by remember(id) { mutableStateOf(false) }
-    var ready by remember(id) { mutableStateOf(false) }
-    LaunchedEffect(id) {
-        delay(15000)
-        if (!ready) failed = true
-    }
-    if (failed) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(.6f)), contentAlignment = Alignment.Center) {
-            GlassButton({ uri.openUri("https://www.youtube.com/watch?v=$id") }) { Text("Watch trailer on YouTube") }
+    val started by rememberUpdatedState(onStarted)
+    val failed by rememberUpdatedState(onFailure)
+    val finished by rememberUpdatedState(close)
+    var playing by remember(id) { mutableStateOf(false) }
+    var stopped by remember(id) { mutableStateOf(false) }
+    fun stop(action: () -> Unit) {
+        if (!stopped) {
+            stopped = true
+            action()
         }
+    }
+    if (!resumed) {
+        LaunchedEffect(Unit) { stop(finished) }
         return
     }
-    AndroidView(modifier = Modifier.fillMaxSize(), factory = { context ->
-        WebView(context).apply {
-            val origin = "https://${context.packageName}"
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.allowFileAccess = false
-            settings.allowContentAccess = false
-            settings.mediaPlaybackRequiresUserGesture = false
-            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            webChromeClient = object : WebChromeClient() {
-                override fun onReceivedTitle(view: WebView, title: String?) {
-                    when (title) {
-                        "ready" -> ready = true
-                        "unavailable" -> failed = true
-                        "ended" -> close()
-                    }
-                }
-            }
-            webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                    if (!request.isForMainFrame) return false
-                    val url = request.url
-                    if (request.hasGesture() && url.scheme == "https" &&
-                        (url.host == "youtube.com" || url.host?.endsWith(".youtube.com") == true)) {
-                        runCatching { uri.openUri(url.toString()) }
-                    }
-                    return true
-                }
-            }
-            loadDataWithBaseURL("$origin/", trailerPage(id, origin), "text/html", "UTF-8", null)
+    LaunchedEffect(id, playing) {
+        if (!playing) {
+            delay(12000)
+            stop(failed)
         }
+    }
+    AndroidView(
+        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (playing) 1f else 0f },
+        factory = { context ->
+            WebView(context).apply {
+                val origin = "https://${context.packageName}"
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                settings.mediaPlaybackRequiresUserGesture = false
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                webChromeClient = object : WebChromeClient() {
+                    override fun onReceivedTitle(view: WebView, title: String?) {
+                        when (title) {
+                            "playing" -> if (!playing && !stopped) {
+                                playing = true
+                                started()
+                            }
+                            "unavailable" -> stop(failed)
+                            "blocked", "ended" -> stop(finished)
+                        }
+                    }
+                }
+                webViewClient = object : WebViewClient() {
+                    override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                        if (request.isForMainFrame) stop(failed)
+                    }
+
+                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                        if (!request.isForMainFrame) return false
+                        val url = request.url
+                        if (request.hasGesture() && url.scheme == "https" &&
+                            (url.host == "youtube.com" || url.host?.endsWith(".youtube.com") == true)) {
+                            runCatching { uri.openUri(url.toString()) }
+                        }
+                        return true
+                    }
+                }
+                loadDataWithBaseURL("$origin/", trailerPage(id, origin), "text/html", "UTF-8", null)
+            }
     }, onReset = null, onRelease = { view ->
+        view.webViewClient = WebViewClient()
+        view.onPause()
         view.stopLoading()
         view.webChromeClient = null
         view.destroy()

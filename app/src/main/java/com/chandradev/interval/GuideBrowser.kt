@@ -19,6 +19,16 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 import java.time.LocalDate
 
+internal fun shortlist(available: List<Service>, market: String): List<Service> {
+    val names = if (market == "US") listOf(listOf("hulu"), listOf("hbomax", "max"))
+        else listOf(listOf("netflix"), listOf("amazonprimevideo", "primevideo"),
+            listOf("appletv", "appletvplus"), listOf("jiohotstar", "hotstar", "disneyhotstar"),
+            listOf("sonyliv"), listOf("zee5"), listOf("mubi"))
+    val byName = available.associateBy { it.name.lowercase().filter(Char::isLetterOrDigit) }
+    return names.mapNotNull { aliases -> aliases.firstNotNullOfOrNull { byName[it] } }
+        .map { it.copy(market = market) }
+}
+
 @Composable
 internal fun GuideBrowser(section: Section, library: Library, lift: PosterLift, open: OpenTitle) {
     val tv = section == Section.Shows
@@ -37,23 +47,35 @@ internal fun GuideBrowser(section: Section, library: Library, lift: PosterLift, 
     var retry by remember { mutableIntStateOf(0) }
     LaunchedEffect(tv, connections.revision, retry) {
         serviceError = null
-        try {
-            val type = if (tv) "tv" else "movie"
-            providers = connections.query("watch/providers/$type?watch_region=IN&language=en-US")
-                .rows("results").sortedBy { it.optJSONObject("display_priorities")?.optInt("IN", 999) ?: 999 }
-                .mapNotNull { it.service() }.distinctBy { it.id }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            serviceError = providerHint(e)
+        val type = if (tv) "tv" else "movie"
+        providers = emptyList()
+        for (market in listOf("IN", "US")) {
+            try {
+                val available = connections.query("watch/providers/$type?watch_region=$market&language=en-US")
+                    .rows("results").mapNotNull { it.service() }
+                val choices = shortlist(available, market)
+                if (choices.isEmpty()) {
+                    serviceError = "Services unavailable"
+                } else {
+                    providers = providers + choices
+                    if (library.market == market) {
+                        library.chooseServices(library.providers.filter { id -> choices.any { it.id == id } }, market)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                serviceError = providerHint(e)
+            }
         }
     }
     val request = Discover(tv, feed, services = services.joinToString("|"), genre = genre, year = year,
-        rating = score, language = language, access = access)
+        rating = score, language = language, access = access, market = library.market)
     val results = rememberResults(request) ?: return
     val active = genre > 0 || year > 0 || score > 0 || language.isNotBlank() || access.isNotBlank()
     val reset = {
         library.chooseServices(emptyList())
+        feed = Feed.Popular
         genre = 0
         score = 0
         year = 0
@@ -63,7 +85,10 @@ internal fun GuideBrowser(section: Section, library: Library, lift: PosterLift, 
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         FilterPill("Filters", active, true) { filter = true }
-        Feed.entries.forEach { choice -> FilterPill(choice.label, choice == feed) { feed = choice } }
+        Feed.entries.forEach { choice -> FilterPill(choice.label, choice == feed) {
+            feed = choice
+            if (!choice.allowsYear) year = 0
+        } }
     }
     val titles = results.titles.filterNot { library.hideWatched && it.id in library.watched }
     key(request) {
@@ -74,11 +99,16 @@ internal fun GuideBrowser(section: Section, library: Library, lift: PosterLift, 
                     item { FilterPill("All services", services.isEmpty()) { library.chooseServices(emptyList()) } }
                     items(providers, key = { it.id }) { provider ->
                         val selected = provider.id in services
-                        Row(Modifier.glass(pill).background(if (selected) pink.copy(.36f) else Color.Transparent)
-                            .clickable { library.chooseServices(if (selected) services - provider.id else services + provider.id) }
+                        Row(Modifier.glass(pill, if (selected) pink.copy(.36f) else Color.Transparent)
+                            .clickable { library.chooseServices(when {
+                                selected -> services - provider.id
+                                library.market != provider.market -> listOf(provider.id)
+                                else -> services + provider.id
+                            }, provider.market) }
                             .padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                             AsyncImage(provider.logo, provider.name, Modifier.size(35.dp).clip(pill))
-                            if (selected || provider.logo == null) Text(provider.name, Modifier.padding(horizontal = 8.dp), fontSize = 12.sp)
+                            if (selected || provider.logo == null || provider.market == "US")
+                                Text(if (provider.market == "US") "${provider.name} · US" else provider.name, Modifier.padding(horizontal = 8.dp), fontSize = 12.sp)
                         }
                     }
                 }
@@ -87,7 +117,6 @@ internal fun GuideBrowser(section: Section, library: Library, lift: PosterLift, 
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (tv) "TV shows" else "Movies", fontWeight = FontWeight.SemiBold, fontSize = 23.sp,
                     modifier = Modifier.weight(1f))
-                Text("India · JustWatch", color = muted, fontSize = 12.sp)
                 if (active || services.isNotEmpty()) GlassButton(reset, Modifier.padding(start = 9.dp)) { Text("Reset") }
             }
             if (titles.isEmpty() && !results.loading && results.message == null)
@@ -95,19 +124,27 @@ internal fun GuideBrowser(section: Section, library: Library, lift: PosterLift, 
         }, footer = { ResultFooter(results) })
     }
     if (filter) {
+        var draft by remember { mutableStateOf(request) }
         GlassDialog({ filter = false }, title = { Text("Filters") }, text = {
             ChoiceRow("How to watch", listOf("" to "Any", "flatrate" to "Subscription", "free|ads" to "Free",
-                "rent" to "Rent", "buy" to "Buy"), access) { access = it }
+                "rent" to "Rent", "buy" to "Buy"), draft.access) { draft = draft.copy(access = it) }
             val allowed = genres.filterKeys { if (tv) it !in listOf(28,12,878,27,10749,53,14) else it !in listOf(10759,10765,10764) }
-            ChoiceRow("Genre", listOf(0 to "Any") + allowed.toList(), genre) { genre = it }
+            ChoiceRow("Genre", listOf(0 to "Any") + allowed.toList(), draft.genre) { draft = draft.copy(genre = it) }
             ChoiceRow("Original language", listOf("" to "All", "hi" to "Hindi", "en" to "English", "ta" to "Tamil",
                 "te" to "Telugu", "ml" to "Malayalam", "kn" to "Kannada", "bn" to "Bengali", "ko" to "Korean",
-                "ja" to "Japanese"), language) { language = it }
-            ChoiceRow("Minimum TMDB score", listOf(0 to "Any", 6 to "6+", 7 to "7+", 8 to "8+", 9 to "9+"), score) { score = it }
+                "ja" to "Japanese"), draft.language) { draft = draft.copy(language = it) }
+            ChoiceRow("Minimum TMDB score / 10", listOf(0 to "Any", 6 to "6+", 7 to "7+", 8 to "8+", 9 to "9+"), draft.rating) { draft = draft.copy(rating = it) }
             val now = LocalDate.now().year
-            ChoiceRow("Release year", listOf(0 to "All") + (now+1 downTo 1900).map { it to it.toString() }, year) { year = it }
-        }, confirmButton = { GlassButton({ filter = false }) { Text("Done") } },
-            dismissButton = { GlassButton(reset) { Text("Reset") } })
+            if (feed.allowsYear) ChoiceRow(if (tv) "Premiere year" else "Release year", listOf(0 to "All") + (now downTo 1900).map { it to it.toString() }, draft.year) { draft = draft.copy(year = it) }
+        }, confirmButton = { GlassButton({
+            genre = draft.genre
+            access = draft.access
+            year = draft.year
+            language = draft.language
+            score = draft.rating
+            filter = false
+        }) { Text("Apply") } },
+            dismissButton = { GlassButton({ reset(); filter = false }) { Text("Reset") } })
     }
 }
 

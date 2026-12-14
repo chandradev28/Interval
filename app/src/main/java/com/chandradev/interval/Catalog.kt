@@ -138,13 +138,3 @@ internal fun searchTitles(
         tab != SearchTab.Upcoming || it.listing?.upcoming == true
     }
 }
-
-// Sample city selections until regional discovery feeds are connected.
-internal fun cityPicks(titles: List<Title>, city: String): List<Title> {
-    val ids = when (city) {
-        "Mumbai" -> listOf("mv-224797", "mv-201788", "mv-178178", "tv-1396")
-        "Bengaluru" -> listOf("movie-969681", "mv-207332", "tv-224372", "movie-157336")
-        else -> listOf("mv-176735", "mv-224797", "mv-176276", "mv-201390")
-    }
-    return titles.sortedBy { ids.indexOf(it.id).takeIf { index -> index >= 0 } ?: ids.size }
-}

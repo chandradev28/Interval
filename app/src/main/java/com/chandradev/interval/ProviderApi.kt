@@ -12,8 +12,8 @@ import javax.net.ssl.HttpsURLConnection
 
 internal enum class Provider(val label: String, val summary: String, val website: String) {
     TMDB("TMDB", "Synopses, scores and backdrops", "https://www.themoviedb.org/settings/api"),
-    MDBLIST("MDBList", "IMDb, Rotten Tomatoes and more", "https://mdblist.com/preferences/"),
-    TVDB("TheTVDB", "Series information and episode names", "https://thetvdb.com/api-information")
+    MDBLIST("MDBList", "Ratings, awards and nominations", "https://mdblist.com/preferences/"),
+    TVDB("TheTVDB", "Series information, episode names and artwork", "https://thetvdb.com/api-information")
 }
 
 // Intentionally not a data class. Never include credentials in diagnostics or saved UI state.
@@ -27,6 +27,8 @@ internal data class Enrichment(
     val backdrop: String? = null,
     val tmdbScore: String? = null,
     val ratings: Map<String, String> = emptyMap(),
+    val awards: String? = null,
+    val episodeImages: Map<String, String> = emptyMap(),
     val episodeNames: Map<String, String> = emptyMap(),
     val title: Title? = null,
     val guide: Guide? = null
@@ -50,10 +52,12 @@ internal fun readRatings(array: JSONArray): Map<String, String> = buildMap {
             "metacriticuser" -> "Metacritic users"
             "letterboxd" -> "Letterboxd"
             "trakt" -> "Trakt"
+            "rogerebert" -> "Roger Ebert"
             "myanimelist", "mal" -> "MyAnimeList"
             else -> continue
         }
         val display = when (source) {
+            "rogerebert" -> if (value <= 4) String.format(Locale.US, "%.1f/4", value) else continue
             "imdb", "metacriticuser", "myanimelist", "mal" ->
                 if (value <= 10) String.format(Locale.US, "%.1f/10", value) else continue
             "letterboxd" -> {
@@ -156,7 +160,7 @@ internal object ProviderApi {
     }
 
     private fun mdb(credential: Credential, type: String, id: String) =
-        request("https://api.mdblist.com/imdb/$type/$id/?apikey=${encoded(credential.key)}")
+        request("https://api.mdblist.com/imdb/$type/$id/?append_to_response=awards&apikey=${encoded(credential.key)}")
 
     private fun tvLogin(credential: Credential): String {
         val body = JSONObject().put("apikey", credential.key)
@@ -176,15 +180,18 @@ internal object ProviderApi {
         if (!ok) throw ProviderFailure("Could not verify this key. Check your account or quota.")
     }
 
-    fun load(provider: Provider, credential: Credential, title: Title): Enrichment {
+    fun load(provider: Provider, credential: Credential, title: Title, market: String): Enrichment {
         fun externalId() = title.facts.imdb?.takeIf { it.matches(Regex("tt[0-9]+")) }
         return when (provider) {
-            Provider.TMDB -> fetchGuide(credential, title)
+            Provider.TMDB -> fetchGuide(credential, title, market)
             Provider.MDBLIST -> {
                 val id = externalId() ?: return Enrichment()
                 val type = if (title.series) "show" else "movie"
-                val ratings = mdb(credential, type, id).optJSONArray("ratings") ?: return Enrichment()
-                Enrichment(ratings = readRatings(ratings))
+                val data = mdb(credential, type, id)
+                Enrichment(
+                    ratings = readRatings(data.optJSONArray("ratings") ?: JSONArray()),
+                    awards = data.text("awards")?.takeUnless { it.equals("N/A", true) }
+                )
             }
             Provider.TVDB -> {
                 if (!title.series) return Enrichment()
@@ -197,6 +204,10 @@ internal object ProviderApi {
                 val data = request("$base/series/$number/episodes/default?page=0", token).optJSONObject("data")
                 Enrichment(
                     overview = series.text("overview") ?: data?.optJSONObject("series")?.text("overview"),
+                    episodeImages = data?.rows("episodes").orEmpty().mapNotNull { row ->
+                        val image = row.text("image")?.takeIf { it.startsWith("https://") } ?: return@mapNotNull null
+                        "S${row.optInt("seasonNumber")}E${row.optInt("number")}" to image
+                    }.toMap(),
                     episodeNames = readEpisodeNames(data?.optJSONArray("episodes") ?: JSONArray(), title.facts.episodes)
                 )
             }

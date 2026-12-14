@@ -75,11 +75,11 @@ internal class Connections(context: Context) {
         }
     }
 
-    suspend fun details(provider: Provider, title: Title): Enrichment {
-        val key = provider to title.id
+    suspend fun details(provider: Provider, title: Title, market: String): Enrichment {
+        val key = provider to "${title.id}-$market"
         cache[key]?.let { (expires, value) -> if (SystemClock.elapsedRealtime() < expires) return value }
         val result = withContext(Dispatchers.IO) {
-            ProviderApi.load(provider, credential(provider), title)
+            ProviderApi.load(provider, credential(provider), title, market)
         }
         if (cache.size >= 48) cache.remove(cache.keys.first())
         cache[key] = (SystemClock.elapsedRealtime() + 60 * 60 * 1000L) to result
@@ -100,21 +100,20 @@ internal class LiveDetails {
 }
 
 @Composable
-internal fun rememberEnrichment(title: Title, showScores: Boolean): LiveDetails {
+internal fun rememberEnrichment(title: Title, market: String): LiveDetails {
     val connections = LocalConnections.current
-    val live = remember(title.id, connections.revision) { LiveDetails() }
+    val live = remember(title.id, market, connections.revision) { LiveDetails() }
     val resolved = live.data[Provider.TMDB]?.title ?: title
     Provider.entries.forEach { provider ->
         if (connections.enabled(provider) &&
             (provider == Provider.TMDB || resolved.facts.imdb != null) &&
-            (provider != Provider.MDBLIST || showScores) &&
             (provider != Provider.TVDB || resolved.series)) {
             key(provider) {
                 val target = if (provider == Provider.TMDB) title else resolved
                 LaunchedEffect(live, live.retry, target.facts.imdb) {
                     live.errors.remove(provider)
                     try {
-                        live.data[provider] = connections.details(provider, target)
+                        live.data[provider] = connections.details(provider, target, market)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
