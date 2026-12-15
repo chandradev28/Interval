@@ -2,6 +2,7 @@ package com.chandradev.interval
 
 import android.annotation.SuppressLint
 import android.webkit.*
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,55 +22,84 @@ internal fun trailerPage(id: String, origin: String): String {
     return """
         <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
         <meta name="referrer" content="strict-origin-when-cross-origin">
-        <style>html,body,#player{margin:0;width:100%;height:100%;background:transparent;border:0;overflow:hidden;display:block}</style>
-        </head><body><div id="player"></div>
+        <style>
+          html,body,#player{margin:0;width:100%;height:100%;background:transparent;border:0;overflow:hidden;display:block}
+          #player{opacity:0.01;pointer-events:none}
+          #tap{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);padding:14px 22px;
+            background:#191922de;border:1px solid #ffffff66;border-radius:40px;color:white;font:600 16px sans-serif}
+        </style></head><body>
+        <div id="player"></div><button hidden id="tap" type="button">▶ Play trailer</button>
         <script>
-        let timeout, player, manual = false;
-        // Still allow an in-player tap when only the JS control API fails to load.
-        function manualPlayer(){
-          if(player || manual) return;
-          manual = true;
-          const frame = document.createElement('iframe');
-          frame.id = 'player';
-          frame.title = 'Trailer';
-          frame.allow = 'autoplay; encrypted-media; picture-in-picture';
-          frame.onload = function(){ document.title='ready'; };
-          frame.onerror = fail;
-          frame.src = 'https://www.youtube.com/embed/$id?playsinline=1&controls=1&fs=0&rel=0';
-          document.getElementById('player').replaceWith(frame);
+        let player, watchdog, probe, promptTimer, started=false, done=false, tapped=false;
+        const tap=document.getElementById('tap');
+        function clearTimers(){
+          clearTimeout(watchdog); clearTimeout(promptTimer); clearInterval(probe);
         }
-        setTimeout(manualPlayer, 8500);
-        function fail(){ clearTimeout(timeout); document.title='unavailable'; }
+        function finish(reason){
+          if(done)return;
+          done=true; clearTimers(); tap.hidden=true; document.title=reason;
+        }
+        function fail(code){finish('error:'+code)}
+        function arm(){
+          clearTimeout(watchdog);
+          watchdog=setTimeout(function(){fail('timeout')},12000);
+        }
+        function promptPlay(){
+          if(started || done)return;
+          clearTimers();
+          if(tapped){fail('blocked');return}
+          tap.hidden=false; document.title='prompt';
+        }
+        tap.onclick=function(){
+          if(done)return;
+          tapped=true; tap.hidden=true; document.title='loading'; arm();
+          try{player.playVideo()}catch(e){fail('play')}
+        };
+        function confirmPlayback(){
+          if(done || started)return;
+          clearTimers(); arm();
+          const position=player.getCurrentTime();
+          probe=setInterval(function(){
+            if(player.getPlayerState()!==YT.PlayerState.PLAYING || !(player.getCurrentTime()>position))return;
+            clearTimers(); started=true; tap.hidden=true;
+            const frame=player.getIframe();
+            frame.style.opacity='1'; frame.style.pointerEvents='auto';
+            document.title='playing';
+          },150);
+        }
         function onYouTubeIframeAPIReady(){
-          if(manual) return;
-          player = new YT.Player('player',{
-            width:'100%', height:'100%', videoId:'$id',
+          player=new YT.Player('player',{
+            width:'100%',height:'100%',videoId:'$id',
             playerVars:{origin:'$origin',playsinline:1,controls:1,fs:0,rel:0},
             events:{
               onReady:function(e){
-                document.title='ready';
-                e.target.mute();
-                e.target.playVideo();
+                arm(); promptTimer=setTimeout(promptPlay,4000);
+                e.target.mute(); e.target.playVideo();
               },
-              onAutoplayBlocked:function(){clearTimeout(timeout); document.title='ready';},
-              onError:fail,
+              onAutoplayBlocked:promptPlay,
+              onError:function(e){fail(e.data)},
               onStateChange:function(e){
-                clearTimeout(timeout);
-                if(e.data===YT.PlayerState.BUFFERING) timeout=setTimeout(fail,20000);
-                if(e.data===YT.PlayerState.PLAYING) document.title='playing';
-                if(e.data===YT.PlayerState.ENDED) document.title='ended';
+                if(done)return;
+                if(e.data===YT.PlayerState.BUFFERING){clearTimers();arm()}
+                if(e.data===YT.PlayerState.PLAYING){
+                  clearTimers(); if(!started)confirmPlayback();
+                }
+                if(e.data===YT.PlayerState.PAUSED){
+                  clearTimers(); if(!started)promptPlay();
+                }
+                if(e.data===YT.PlayerState.ENDED)finish('ended');
               }
             }
           });
         }
-        </script><script src="https://www.youtube.com/iframe_api" onerror="manualPlayer()"></script></body></html>
+        </script><script src="https://www.youtube.com/iframe_api" onerror="fail('api')"></script></body></html>
     """.trimIndent()
 }
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 internal fun Trailer(
-    id: String, onAvailable: () -> Unit, onFailure: () -> Unit, close: () -> Unit
+    id: String, onPlaying: (Boolean) -> Unit, onPrompt: (Boolean) -> Unit, onFailure: () -> Unit, close: () -> Unit
 ) {
     val lifecycle = (LocalActivity.current as? ComponentActivity)?.lifecycle
     val uri by rememberUpdatedState(LocalUriHandler.current)
@@ -82,9 +112,11 @@ internal fun Trailer(
         lifecycle?.addObserver(observer)
         onDispose { lifecycle?.removeObserver(observer) }
     }
-    val started by rememberUpdatedState(onAvailable)
+    val started by rememberUpdatedState(onPlaying)
+    val prompt by rememberUpdatedState(onPrompt)
     val failed by rememberUpdatedState(onFailure)
     val finished by rememberUpdatedState(close)
+    var waitingForTap by remember(id) { mutableStateOf(false) }
     var available by remember(id) { mutableStateOf(false) }
     var stopped by remember(id) { mutableStateOf(false) }
     fun stop(action: () -> Unit) {
@@ -97,14 +129,18 @@ internal fun Trailer(
         LaunchedEffect(Unit) { stop(finished) }
         return
     }
-    LaunchedEffect(id, available) {
-        if (!available) {
-            delay(20000)
-            stop(failed)
+    fun failure(reason: String) {
+        Log.w("IntervalTrailer", "Embed $id: $reason")
+        stop(failed)
+    }
+    LaunchedEffect(id, available, waitingForTap) {
+        if (!available && !waitingForTap) {
+            delay(18000)
+            failure("startup timeout")
         }
     }
     AndroidView(
-        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (available) 1f else 0.01f },
+        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (available || waitingForTap) 1f else 0.01f },
         factory = { context ->
             WebView(context).apply {
                 val origin = "https://${context.packageName.lowercase()}"
@@ -117,19 +153,27 @@ internal fun Trailer(
                 settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 webChromeClient = object : WebChromeClient() {
                     override fun onReceivedTitle(view: WebView, title: String?) {
+                        if (stopped) return
                         when (title) {
-                            "ready", "playing" -> if (!available && !stopped) {
-                                available = true
-                                started()
+                            "prompt", "loading" -> if (!available) {
+                                waitingForTap = title == "prompt"
+                                prompt(waitingForTap)
+                                if (waitingForTap) Log.i("IntervalTrailer", "Embed $id: waiting for tap")
                             }
-                            "unavailable" -> stop(failed)
+                            "playing" -> if (!available) {
+                                available = true
+                                waitingForTap = false
+                                prompt(false)
+                                started(true)
+                            }
                             "ended" -> stop(finished)
+                            else -> if (title?.startsWith("error:") == true) failure(title.take(30))
                         }
                     }
                 }
                 webViewClient = object : WebViewClient() {
                     override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                        if (request.isForMainFrame) stop(failed)
+                        if (request.isForMainFrame) failure("WebView ${error.errorCode}")
                     }
 
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -145,6 +189,7 @@ internal fun Trailer(
                 loadDataWithBaseURL("$origin/", trailerPage(id, origin), "text/html", "UTF-8", null)
             }
     }, onReset = null, onRelease = { view ->
+        stopped = true
         view.webViewClient = WebViewClient()
         view.onPause()
         view.stopLoading()

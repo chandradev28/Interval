@@ -78,7 +78,7 @@ internal fun ProfilePage(
                     Preference("Reduce poster motion", library.reduceMotion, library::toggleMotion)
                     ProfileItem(Icons.Rounded.Info, "Credits", "Data & artwork") { credits = true }
                 }
-                Text("Interval 0.7.1  ·  Saved on this device", Modifier.padding(top = 22.dp),
+                Text("Interval 0.7.2  ·  Saved on this device", Modifier.padding(top = 22.dp),
                     color = muted, fontSize = 13.sp)
             }
         }

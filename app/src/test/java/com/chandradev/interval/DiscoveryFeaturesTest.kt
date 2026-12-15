@@ -113,10 +113,18 @@ class DiscoveryFeaturesTest {
         val url = "https://video.googlevideo.com/videoplayback?x=1"
         val data = JSONObject("""{"videoDetails":{"videoId":"$id"},"playabilityStatus":{"status":"OK"},
             "streamingData":{"formats":[{"mimeType":"video/mp4","height":720,"audioQuality":"AUDIO_QUALITY_MEDIUM","url":"$url"}]}}""")
-        assertEquals(url, directTrailer(data, id))
-        assertNull(directTrailer(data, "12345678901"))
-        assertNull(directTrailer(JSONObject(data.toString().replace("googlevideo.com","example.org")), id))
+        assertEquals(TrailerStreams(url), trailerStreams(data, id))
+        assertNull(trailerStreams(data, "12345678901"))
+        assertNull(trailerStreams(JSONObject(data.toString().replace("googlevideo.com","example.org")), id))
+        val tracks = org.json.JSONArray()
+            .put(JSONObject().put("mimeType", "video/mp4").put("height", 720).put("url",url))
+        val streams = data.getJSONObject("streamingData")
+        streams.remove("formats")
+        streams.put("adaptiveFormats", tracks)
+        assertNull(trailerStreams(data, id))
+        tracks.put(JSONObject().put("mimeType", "audio/mp4").put("url",url + "&audio=1"))
+        assertEquals(TrailerStreams(url, url + "&audio=1"), trailerStreams(data, id))
         data.getJSONObject("playabilityStatus").put("status","UNPLAYABLE")
-        assertNull(directTrailer(data, id))
+        assertNull(trailerStreams(data, id))
     }
 }

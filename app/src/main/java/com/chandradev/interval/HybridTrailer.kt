@@ -1,6 +1,10 @@
 package com.chandradev.interval
 
 import android.view.TextureView
+import android.util.Log
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.animateFloatAsState
@@ -31,24 +35,35 @@ import java.net.URI
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
-// Only use an immediately playable, combined audio + video stream for this exact ID.
-// Encrypted, restricted and unsupported formats stay with the official embedded player.
-internal fun directTrailer(data: JSONObject, id: String): String? {
-    if (!videoId.matches(id) || data.optJSONObject("videoDetails")?.text("videoId") != id ||
-        data.optJSONObject("playabilityStatus")?.text("status") != "OK") return null
-    return data.optJSONObject("streamingData")?.rows("formats").orEmpty()
-        .filter { it.optString("mimeType").startsWith("video/mp4") && !it.has("drmFamilies") &&
-            it.optInt("height") in 1..1080 && it.has("audioQuality") }
-        .sortedByDescending { it.optInt("height") }
-        .mapNotNull { it.text("url") }
-        .firstOrNull { raw ->
-            val uri = runCatching { URI(raw) }.getOrNull()
-            uri != null && uri.scheme == "https" && uri.host?.endsWith(".googlevideo.com") == true &&
-                uri.userInfo == null && uri.port in listOf(-1, 443) && uri.path == "/videoplayback"
-        }
+internal data class TrailerStreams(val video: String, val audio: String? = null)
+
+private fun JSONObject.streamUrl(): String? {
+    if (has("drmFamilies") || has("signatureCipher") || has("cipher")) return null
+    val url = text("url") ?: return null
+    val uri = runCatching { URI(url) }.getOrNull() ?: return null
+    return url.takeIf { uri.scheme == "https" && uri.host?.endsWith(".googlevideo.com") == true &&
+        uri.userInfo == null && uri.port in listOf(-1, 443) && uri.path == "/videoplayback" }
 }
 
-private fun resolveTrailer(id: String): String? {
+internal fun trailerStreams(data: JSONObject, id: String): TrailerStreams? {
+    if (!videoId.matches(id) || data.optJSONObject("videoDetails")?.text("videoId") != id ||
+        data.optJSONObject("playabilityStatus")?.text("status") != "OK") return null
+    val streams = data.optJSONObject("streamingData") ?: return null
+    fun video(rows: List<JSONObject>) = rows.filter {
+        it.optString("mimeType").startsWith("video/mp4") && it.optInt("height") in 1..1080
+    }.sortedByDescending { it.optInt("height") }.firstNotNullOfOrNull { it.streamUrl() }
+
+    video(streams.rows("formats").filter { it.has("audioQuality") })?.let { return TrailerStreams(it) }
+    val tracks = streams.rows("adaptiveFormats")
+    val picture = video(tracks) ?: return null
+    val sound = tracks.filter { it.optString("mimeType").startsWith("audio/mp4") }
+        .sortedWith(compareByDescending<JSONObject> { it.optJSONObject("audioTrack")?.optBoolean("audioIsDefault") == true }
+            .thenByDescending { it.optInt("bitrate") })
+        .firstNotNullOfOrNull { it.streamUrl() } ?: return null
+    return TrailerStreams(picture, sound)
+}
+
+private fun resolveTrailer(id: String): TrailerStreams? {
     require(videoId.matches(id))
     val request = URL("https://www.youtube.com/watch?v=$id").openConnection() as HttpsURLConnection
     return try {
@@ -71,18 +86,18 @@ private fun resolveTrailer(id: String): String? {
         }
         val raw = page.substringAfter("ytInitialPlayerResponse = ", "")
         if (raw.isBlank()) return null
-        directTrailer(JSONTokener(raw).nextValue() as? JSONObject ?: return null, id)
+        trailerStreams(JSONTokener(raw).nextValue() as? JSONObject ?: return null, id)
     } finally {
         request.disconnect()
     }
 }
 
 @Composable
-internal fun HybridTrailer(id: String, onAvailable: () -> Unit, onFailure: () -> Unit, close: () -> Unit) {
-    var source by remember(id) { mutableStateOf<String?>(null) }
+internal fun HybridTrailer(id: String, onPlaying: (Boolean) -> Unit, onPrompt: (Boolean) -> Unit, onFailure: () -> Unit, close: () -> Unit) {
+    var source by remember(id) { mutableStateOf<TrailerStreams?>(null) }
     var fallback by remember(id) { mutableStateOf(false) }
     val finish by rememberUpdatedState(close)
-    val show by rememberUpdatedState(onAvailable)
+    val show by rememberUpdatedState(onPlaying)
     val lifecycle = (LocalActivity.current as? ComponentActivity)?.lifecycle
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -96,34 +111,54 @@ internal fun HybridTrailer(id: String, onAvailable: () -> Unit, onFailure: () ->
             withTimeoutOrNull(3200) { withContext(Dispatchers.IO) { resolveTrailer(id) } }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) { null }
+        } catch (e: Exception) {
+            Log.w("IntervalTrailer", "Resolver $id: ${e.javaClass.simpleName}")
+            null
+        }
+        if (resolved == null) Log.i("IntervalTrailer", "$id: no direct stream, using embed")
         source = resolved
         fallback = resolved == null
     }
     if (fallback) {
-        Trailer(id, onAvailable, onFailure, close)
+        Trailer(id, onPlaying, onPrompt, onFailure, close)
         return
     }
-    val url = source ?: return
+    val streams = source ?: return
     val context = LocalContext.current
-    val player = remember(url) { runCatching { ExoPlayer.Builder(context).build() }.getOrNull() }
+    val player = remember(streams) { runCatching { ExoPlayer.Builder(context).build() }.getOrNull() }
     if (player == null) {
-        LaunchedEffect(url) { fallback = true }
+        LaunchedEffect(streams) { fallback = true }
         return
     }
-    var rendered by remember(url) { mutableStateOf(false) }
-    var muted by remember(url) { mutableStateOf(true) }
-    var paused by remember(url) { mutableStateOf(false) }
-    var ratio by remember(url) { mutableFloatStateOf(16f / 9f) }
+    var rendered by remember(streams) { mutableStateOf(false) }
+    var muted by remember(streams) { mutableStateOf(true) }
+    var paused by remember(streams) { mutableStateOf(false) }
+    var ratio by remember(streams) { mutableFloatStateOf(16f / 9f) }
+    var buffering by remember(player) { mutableStateOf(false) }
+    fun recover(reason: String) {
+        if (fallback) return
+        Log.w("IntervalTrailer", "Native $id: $reason, trying embed")
+        show(false)
+        fallback = true
+    }
     DisposableEffect(player) {
+        var firstFrame = false
+        fun confirm() {
+            if (firstFrame && player.isPlaying && !rendered && !fallback) {
+                rendered = true
+                show(true)
+            }
+        }
         val listener = object : Player.Listener {
             override fun onRenderedFirstFrame() {
-                rendered = true
-                show()
+                firstFrame = true
+                confirm()
             }
-            override fun onPlayerError(error: PlaybackException) { fallback = true }
+            override fun onIsPlayingChanged(isPlaying: Boolean) { confirm() }
+            override fun onPlayerError(error: PlaybackException) { recover(error.errorCodeName) }
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED) finish()
+                buffering = playbackState == Player.STATE_BUFFERING
+                if (playbackState == Player.STATE_ENDED && !fallback) finish()
             }
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.height > 0 && videoSize.width > 0)
@@ -133,19 +168,30 @@ internal fun HybridTrailer(id: String, onAvailable: () -> Unit, onFailure: () ->
         player.addListener(listener)
         runCatching {
             player.volume = 0f
-            player.setMediaItem(MediaItem.fromUri(url))
+            if (streams.audio == null) {
+                player.setMediaItem(MediaItem.fromUri(streams.video))
+            } else {
+                val factory = ProgressiveMediaSource.Factory(DefaultDataSource.Factory(context))
+                player.setMediaSource(MergingMediaSource(
+                    factory.createMediaSource(MediaItem.fromUri(streams.video)),
+                    factory.createMediaSource(MediaItem.fromUri(streams.audio))
+                ))
+            }
             player.prepare()
             player.play()
-        }.onFailure { fallback = true }
+        }.onFailure { recover(it.javaClass.simpleName) }
         onDispose {
             player.removeListener(listener)
             player.release()
         }
     }
     LaunchedEffect(player, rendered) {
-        if (!rendered) { delay(6000); fallback = true }
+        if (!rendered) { delay(6500); recover("first frame timeout") }
     }
-    val opacity by animateFloatAsState(if (rendered) 1f else 0f, label = "Trailer fade")
+    LaunchedEffect(player, rendered, buffering, paused) {
+        if (rendered && buffering && !paused) { delay(10000); recover("buffer timeout") }
+    }
+    val opacity by animateFloatAsState(if (rendered) 1f else .01f, label = "Trailer fade")
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = opacity }, contentAlignment = Alignment.Center) {
         AndroidView(factory = { ctx -> TextureView(ctx).also { player.setVideoTextureView(it) } },
             modifier = Modifier.aspectRatio(ratio))

@@ -83,12 +83,14 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
     var attempt by remember(trailers) { mutableIntStateOf(0) }
     val trailer = trailers.getOrNull(attempt)
     var requested by remember(trailers) { mutableStateOf(false) }
+    var tapNeeded by remember(trailers) { mutableStateOf(false) }
     var playerVisible by remember(trailers) { mutableStateOf(false) }
     var unavailable by remember(trailers) { mutableStateOf(false) }
     var manual by remember(trailers) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val stopTrailer = {
         requested = false
+        tapNeeded = false
         playerVisible = false
     }
     val localArt = facts.backdrop ?: title.posterUrl
@@ -128,8 +130,9 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                     if (!manual && visible) requested = true
                 }
             }
-            LaunchedEffect(visible) { if (!visible) stopTrailer() }
-            val posterAlpha by animateFloatAsState(if (playerVisible && visible) 0f else 1f, label = "Hero artwork")
+            LaunchedEffect(visible, canPlay) { if (!visible || !canPlay) stopTrailer() }
+            val playing = playerVisible && requested && visible && canPlay
+            val posterAlpha by animateFloatAsState(if (playing) 0f else 1f, label = "Hero artwork")
             // Keep the live WebView out of the blur capture layer.
             Box(Modifier.fillMaxSize().then(if (requested) Modifier else Modifier.hazeSource(haze))) {
                 Box(Modifier.fillMaxSize().then(if (requested) Modifier.hazeSource(haze) else Modifier)) {
@@ -149,19 +152,25 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                         ), blendMode = BlendMode.DstIn)
                     }
                 }.verticalScroll(scroll), contentAlignment = Alignment.TopCenter) {
-                    Box(Modifier.fillMaxWidth().height(heroHeight).graphicsLayer { alpha = posterAlpha }) {
+                    Box(Modifier.fillMaxWidth().height(heroHeight).graphicsLayer { alpha = if (playing) posterAlpha else 1f }) {
                         HeroArt(title, art, width) { art = if (art != localArt) localArt else title.posterUrl }
                     }
                     if (requested && visible && canPlay && trailer != null) {
                         key(trailer) {
                             Box(Modifier.fillMaxWidth().padding(top = videoTop).height(videoHeight)) {
-                                HybridTrailer(trailer, onAvailable = { playerVisible = true }, onFailure = {
+                                HybridTrailer(trailer, onPlaying = { playerVisible = it }, onPrompt = { tapNeeded = it }, onFailure = {
+                                    tapNeeded = false
                                     playerVisible = false
                                     if (attempt < trailers.lastIndex) attempt++ else {
                                         unavailable = true
                                         stopTrailer()
                                     }
                                 }, close = stopTrailer)
+                                if (!playerVisible && !tapNeeded) {
+                                    CircularProgressIndicator(Modifier.align(Alignment.Center).size(36.dp)
+                                        .glass(CircleShape, Color.Black.copy(.45f)).padding(7.dp),
+                                        color = Color.White, strokeWidth = 2.dp)
+                                }
                             }
                         }
                     }
@@ -187,7 +196,7 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                                     }
                                 }) {
                                     Text(when {
-                                        playerVisible -> "Show poster"
+                                        playerVisible || tapNeeded -> "Show poster"
                                         requested -> "Cancel loading"
                                         unavailable -> "Retry trailer"
                                         else -> "▶  Play trailer"
