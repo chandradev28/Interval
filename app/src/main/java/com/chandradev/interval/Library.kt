@@ -3,6 +3,8 @@ package com.chandradev.interval
 import android.content.SharedPreferences
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +26,25 @@ internal data class Progress(
         val next = episodes.toggle(key)
         val complete = next == facts.episodes
         return Progress(complete, if (complete) today else null, next)
+    }
+}
+
+// Keep the original preference codes so saved Large selections migrate without a reset.
+internal enum class PosterSize(val code: Int, val columns: Int) {
+    Small(3, 3), Medium(2, 2), Large(1, 2);
+
+    fun widthDp(screenWidth: Int, gap: Int): Float {
+        val available = (screenWidth - 32 - gap * (columns - 1)).coerceAtLeast(columns)
+        val slot = available.toFloat() / columns
+        return when (this) {
+            Small -> minOf(slot, 104f)
+            Medium -> minOf(slot, 160f) * .92f
+            Large -> minOf(slot, 160f)
+        }
+    }
+
+    companion object {
+        fun fromCode(code: Int) = entries.firstOrNull { it.code == code } ?: Medium
     }
 }
 
@@ -93,7 +114,7 @@ internal class Library(private val prefs: SharedPreferences) {
         prefs.edit().putString("market", market).putStringSet("curated-services", providers.map { it.toString() }.toSet()).apply()
     }
 
-    var posterColumns by mutableStateOf(prefs.getInt("posterColumns", 2).coerceIn(1, 3))
+    var posterSize by mutableStateOf(PosterSize.fromCode(prefs.getInt("posterColumns", 2)))
         private set
     var posterRadius by mutableStateOf(prefs.getInt("posterRadius", 19))
         private set
@@ -101,13 +122,14 @@ internal class Library(private val prefs: SharedPreferences) {
         private set
     val posterShape get() = RoundedCornerShape(posterRadius.dp)
     val posterGap get() = posterSpacing.dp
-    val posterWidth get() = when (posterColumns) { 1 -> 156.dp; 3 -> 98.dp; else -> 122.dp }
+    val posterWidth: androidx.compose.ui.unit.Dp
+        @Composable get() = posterSize.widthDp(LocalConfiguration.current.screenWidthDp, posterSpacing).dp
 
-    fun setPosters(columns: Int, radius: Int, spacing: Int) {
-        posterColumns = columns
+    fun setPosters(size: PosterSize, radius: Int, spacing: Int) {
+        posterSize = size
         posterRadius = radius
         posterSpacing = spacing
-        prefs.edit().putInt("posterColumns", columns).putInt("posterRadius", radius)
+        prefs.edit().putInt("posterColumns", size.code).putInt("posterRadius", radius)
             .putInt("posterGap", spacing).apply()
     }
 
@@ -156,7 +178,9 @@ internal class Library(private val prefs: SharedPreferences) {
     var favorites by mutableStateOf(ids("favorites"))
         private set
 
-    fun save(id: String) {
+    fun toggleBookmark(title: Title) {
+        val id = title.id
+        if (id !in saved) rememberTitle(title)
         saved = saved.toggle(id)
         prefs.edit().putStringSet("saved", saved).apply()
     }

@@ -96,7 +96,7 @@ private fun BrowseFeed(section: Section, tv: Boolean, library: Library, lift: Po
     var mood by rememberSaveable { mutableStateOf("") }
     var award by rememberSaveable { mutableStateOf("") }
     var personal by rememberSaveable { mutableStateOf(false) }
-    val taste = rememberTaste(library).filter { it.title.series == tv }
+    val taste = rememberTaste(library, tv)
     var providers by remember { mutableStateOf(emptyList<Service>()) }
     var serviceError by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
@@ -157,9 +157,23 @@ private fun BrowseFeed(section: Section, tv: Boolean, library: Library, lift: Po
             FilterPill(value.ifEmpty { label }, value.isNotEmpty()) { facet = label }
         }
     }
+    var picksRetry by remember { mutableIntStateOf(0) }
+    val recommendations = rememberHomeFeed(tv, taste, picksRetry)
     val pool = results.titles.filterNot { library.hideWatched && it.id in library.watched }
-    val titles = if (!personal) pool else rankedPicks(pool, taste,
-        library.watched + library.disliked + library.liked + library.favorites + taste.filter { it.weight < 0 }.map { it.title.id })
+    val unrestricted = request == Discover(tv = tv)
+    val picks = remember(pool, taste, recommendations, unrestricted, library.watched) {
+        val candidates = if (unrestricted) pool + recommendations.similar +
+            recommendations.shelves.flatMap { it.second } else pool
+        rankedPicks(candidates, taste, library.watched + taste.map { it.title.id }, recommendations.boosts)
+    }
+    // Do not expose tappable posters until the initial shelves above them have settled.
+    val settling = (home || (personal && unrestricted)) &&
+        (!recommendations.ready || (results.loading && results.page == 1))
+    val titles = when {
+        settling -> emptyList()
+        personal -> picks
+        else -> pool
+    }
     key(request, personal) {
         MovieGrid(titles, library, lift, open, header = {
             if (providers.isNotEmpty()) {
@@ -177,14 +191,18 @@ private fun BrowseFeed(section: Section, tv: Boolean, library: Library, lift: Po
                             .padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                             AsyncImage(provider.logo, provider.name, Modifier.size(35.dp).clip(pill))
                             if (selected || provider.logo == null || provider.market == "US")
-                                Text(if (provider.market == "US") "${provider.name} · US" else provider.name, Modifier.padding(horizontal = 8.dp), fontSize = 12.sp)
+                                Text(provider.name, Modifier.padding(horizontal = 8.dp), fontSize = 12.sp)
                         }
                     }
                 }
             }
             serviceError?.let { GlassButton({ retry++ }) { Text("Reload streaming services") } }
             if (section == Section.Home) HomeTypeMenu(tv, library::chooseHomeShows)
-            if (home) HomeShelves(tv, library, taste, pool, lift, open)
+            if (settling) {
+                if (!results.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 16.dp), color = pink)
+                return@MovieGrid
+            }
+            if (home) HomeShelves(recommendations, library, taste, picks, lift, open) { picksRetry++ }
             if (personal && taste.isEmpty()) Text("Like or rate titles to personalize these results.",
                 Modifier.padding(top = 12.dp), color = muted)
             when {

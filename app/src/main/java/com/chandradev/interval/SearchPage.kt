@@ -1,5 +1,7 @@
 package com.chandradev.interval
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -150,35 +152,46 @@ internal fun SearchPage(library: Library, back: () -> Unit, onOpen: OpenTitle) {
 
 @Composable
 private fun SearchField(query: String, tab: SearchTab, change: (String) -> Unit) {
-    val focus = LocalFocusManager.current
     val requester = remember { FocusRequester() }
     val dock = LocalDockScroll.current
     DisposableEffect(dock, requester) {
         dock.searchField = requester
         onDispose { if (dock.searchField === requester) dock.searchField = null }
     }
+    val hint = when (tab) {
+        SearchTab.Movies -> "Search for 'Gunmaaster G9'"
+        SearchTab.Shows -> "Search for 'Breaking Bad'"
+        else -> "Search movies and shows"
+    }
+    GlassSearchField(query, hint, Modifier.focusRequester(requester)
+        .padding(start = 16.dp, end = 16.dp, top = 5.dp, bottom = 9.dp), change)
+}
+
+@Composable
+internal fun GlassSearchField(query: String, hint: String, modifier: Modifier, change: (String) -> Unit) {
+    val focus = LocalFocusManager.current
+    var focused by remember { mutableStateOf(false) }
+    val accent by animateColorAsState(if (focused) pink else lavender, label = "Search accent")
+    val tint by animateColorAsState(if (focused) lavender.copy(.12f) else Color.Black.copy(.14f),
+        label = "Search glass")
     BasicTextField(query, change, singleLine = true,
         textStyle = TextStyle(fontSize = 15.sp, fontFamily = outfit, color = Color.White),
         cursorBrush = SolidColor(lavender),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-        modifier = Modifier.focusRequester(requester).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 5.dp, bottom = 9.dp)
-            .glass(pill)
-            .heightIn(min = 44.dp),
+        modifier = modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
+            .glass(pill, tint).heightIn(min = 46.dp),
         decorationBox = { input ->
             Row(Modifier.padding(start = 13.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Search, null, Modifier.size(21.dp))
+                Icon(Icons.Rounded.Search, null, Modifier.size(21.dp), tint = accent)
                 Spacer(Modifier.width(10.dp))
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text(when (tab) {
-                        SearchTab.Movies -> "Search for 'Gunmaaster G9'"
-                        SearchTab.Shows -> "Search for 'Breaking Bad'"
-                        else -> "Search movies and shows"
-                    }, color = Color(0xffc1bcca), fontSize = 15.sp, maxLines = 1)
+                    if (query.isEmpty()) Text(hint, color = muted, fontSize = 15.sp, maxLines = 1)
                     input()
                 }
                 if (query.isNotEmpty()) IconButton({ change("") }, Modifier.size(40.dp)) {
-                    Icon(Icons.Rounded.Close, "Clear search", Modifier.size(20.dp))
+                    Icon(Icons.Rounded.Close, "Clear search", Modifier.size(24.dp)
+                        .background(Color.White.copy(.14f), CircleShape).padding(4.dp))
                 }
             }
         })

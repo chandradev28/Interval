@@ -30,7 +30,8 @@ internal val lavender = Color(0xffcdbbff)
 @Composable
 internal fun MovieGrid(titles: List<Title>, library: Library, lift: PosterLift, onOpen: OpenTitle,
     header: (@Composable ColumnScope.() -> Unit)? = null, footer: (@Composable () -> Unit)? = null) {
-    val columns = library.posterColumns
+    val columns = library.posterSize.columns
+    val rowWidth = library.posterWidth * columns + library.posterGap * (columns - 1)
     val pairs = remember(titles, columns) { titles.chunked(columns) }
     val list = rememberLazyListState()
     val dock = LocalDockScroll.current
@@ -45,7 +46,8 @@ internal fun MovieGrid(titles: List<Title>, library: Library, lift: PosterLift, 
     ) {
         if (header != null) item { Column(content = header) }
         items(pairs, key = { it.first().id }) { pair ->
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+            Row(Modifier.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally)
+                .width(rowWidth).height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(library.posterGap)) {
                 pair.forEach { title ->
                     MovieCard(title, library, lift, onOpen, Modifier.weight(1f).fillMaxHeight())
@@ -62,7 +64,7 @@ private fun MovieCard(
     title: Title, library: Library, lift: PosterLift, onOpen: OpenTitle, modifier: Modifier
 ) {
     val source = remember(title.id) { mutableStateOf(Rect.Zero) }
-    val saved = title.id in library.saved
+    val saved by remember(library, title.id) { derivedStateOf { title.id in library.saved } }
     val tracked = library.find(title.id) ?: title
     val progress = library.progress(tracked)
     Column(
@@ -73,8 +75,8 @@ private fun MovieCard(
             }
     ) {
         Box {
-            Poster(title, Modifier.fillMaxWidth().aspectRatio(3f / 4f).posterBounds(source))
-            if (library.posterColumns == 3) {
+            Poster(title, Modifier.fillMaxWidth().aspectRatio(2f / 3f).posterBounds(source))
+            if (library.posterSize == PosterSize.Small) {
                 Bookmark(title, saved, library, lift, Modifier.align(Alignment.TopEnd).padding(5.dp)
                     .size(32.dp).glass(pill, Color.Black.copy(.45f)))
             }
@@ -88,13 +90,13 @@ private fun MovieCard(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(title.name, fontWeight = FontWeight.SemiBold, maxLines = 2, lineHeight = 19.sp,
                     fontSize = 16.sp, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (library.posterColumns != 3) {
+                if (library.posterSize != PosterSize.Small) {
                     Bookmark(title, saved, library, lift, Modifier.size(30.dp).glass(pill))
                 }
             }
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (library.posterColumns != 3 || !library.showScores || title.facts.score == null) Text(tracked.caption(progress), color = if (title.listing?.upcoming == true) lavender else muted,
+                if (library.posterSize != PosterSize.Small || !library.showScores || title.facts.score == null) Text(tracked.caption(progress), color = if (title.listing?.upcoming == true) lavender else muted,
                     fontSize = 12.5.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f))
                 if (library.showScores) title.facts.score?.let {
@@ -120,8 +122,7 @@ private fun Bookmark(title: Title, saved: Boolean, library: Library, lift: Poste
         "Watchlist for ${title.name}", tint = if (saved) lavender else Color.White,
         modifier = modifier.toggleable(saved, role = Role.Checkbox) {
             if (lift.card == null) {
-                library.rememberTitle(title)
-                library.save(title.id)
+                library.toggleBookmark(title)
             }
         }.padding(5.dp))
 }

@@ -144,8 +144,9 @@ internal fun PersonPage(person: Actor, library: Library, back: () -> Unit, navig
                                     FilterPill(label, filter == index) { filter = index }
                                 }
                             }
-                            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = 12.dp),
-                                placeholder = { Text("Find a title or role") }, singleLine = true, shape = pill)
+                            GlassSearchField(query, "Find a title or role", Modifier.padding(top = 12.dp)) {
+                                query = it
+                            }
                         }
                         if (works.isEmpty()) item { Text("No matching credits.", color = muted) }
                         items(works, key = { it.title.id }) { credit ->

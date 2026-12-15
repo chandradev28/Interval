@@ -60,29 +60,40 @@ internal fun TasteButtons(title: Title, library: Library) {
 
 internal data class Taste(val title: Title, val weight: Int)
 
+// A bookmark means "save for later", not a rating. Read the catalog only when
+// actual feedback changes, so opening or saving a title cannot reseed the feed.
 @Composable
-internal fun rememberTaste(library: Library): List<Taste> {
-    val titles = library.titles
-    return remember(titles, library.ratingRevision, library.liked, library.disliked,
-        library.favorites, library.watched, library.saved) {
-        titles.mapNotNull { title ->
+internal fun rememberTaste(library: Library, tv: Boolean): List<Taste> {
+    return remember(library, tv, library.ratingRevision, library.liked, library.disliked,
+        library.favorites, library.watched) {
+        library.titles.filter { it.series == tv }.mapNotNull { title ->
             val id = title.id
             val weight = when {
                 id in library.disliked -> -8
                 id in library.liked -> 7
                 id in library.favorites -> 6
                 library.rating(id) > 0 -> (library.rating(id) - 3) * 2
-                id in library.saved -> 2
                 id in library.watched -> 1
                 else -> 0
             }
             if (weight == 0) null else Taste(title, weight)
-        }.sortedByDescending { it.weight }
+        }.sortedWith(compareByDescending<Taste> { it.weight }.thenBy { it.title.id })
     }
 }
 
+internal fun recommendationBoosts(taste: List<Taste>, matches: Map<String, List<Title>>): Map<String, Double> {
+    val boosts = mutableMapOf<String, Double>()
+    for (signal in taste) {
+        matches[signal.title.id].orEmpty().distinctBy { it.id }.forEachIndexed { rank, candidate ->
+            val contribution = signal.weight * .7 / (1.0 + rank / 10.0)
+            boosts[candidate.id] = boosts.getOrDefault(candidate.id, 0.0) + contribution
+        }
+    }
+    return boosts
+}
+
 internal fun rankedPicks(candidates: List<Title>, taste: List<Taste>, excluded: Set<String>,
-    related: Set<String> = emptySet()): List<Title> {
+    boosts: Map<String, Double> = emptyMap()): List<Title> {
     val weights = mutableMapOf<String, Double>()
     taste.forEach { (title, weight) ->
         val tags = title.genre.split(", ")
@@ -91,7 +102,7 @@ internal fun rankedPicks(candidates: List<Title>, taste: List<Taste>, excluded: 
     val ranked = candidates.distinctBy { it.id }.filterNot { it.id in excluded }.mapIndexed { i, title ->
         val tags = title.genre.split(", ")
         val score = tags.sumOf { weights[it] ?: 0.0 } / kotlin.math.sqrt(tags.size.toDouble()) +
-            (if (title.id in related) 3.0 else 0.0) + (title.facts.score?.toDoubleOrNull() ?: 0.0) * .25 + 1.0 / (i + 1)
+            (boosts[title.id] ?: 0.0) + (title.facts.score?.toDoubleOrNull() ?: 0.0) * .25 + 1.0 / (i + 1)
         title to score
     }.sortedByDescending { it.second }
     // Give other genres a chance before repeating the same primary genre again.
@@ -121,49 +132,71 @@ internal fun homeCharts(tv: Boolean): List<ShelfQuery> {
     )
 }
 
+internal data class HomeFeed(
+    val shelves: List<Pair<String, List<Title>>> = emptyList(),
+    val similar: List<Title> = emptyList(),
+    val boosts: Map<String, Double> = emptyMap(),
+    val ready: Boolean = false,
+    val failed: Boolean = false
+)
+
+// Own network results above the lazy grid so scrolling the header out of view
+// never discards the charts. Publish each complete batch in a single state write.
 @Composable
-internal fun HomeShelves(tv: Boolean, library: Library, taste: List<Taste>, candidates: List<Title>,
-    lift: PosterLift, onOpen: OpenTitle) {
-    val charts = remember(tv) { homeCharts(tv) }
+internal fun rememberHomeFeed(tv: Boolean, taste: List<Taste>, retry: Int): HomeFeed {
     val api = LocalConnections.current
-    var retry by remember { mutableIntStateOf(0) }
-    val seeds = taste.filter { it.weight > 0 && it.title.tmdbId != null }.take(3).map { it.title }
-    val data = remember(api.revision, retry) { mutableStateMapOf<String, List<Title>>() }
-    var failed by remember(retry) { mutableStateOf(false) }
-    val related = remember(seeds) { mutableStateMapOf<String, List<Title>>() }
-    suspend fun fetch(query: ShelfQuery): List<Title> = try {
-        api.query(query.path).rows("results").mapNotNull { it.asTitle(tv) }
-    } catch (e: CancellationException) { throw e } catch (_: Exception) {
-        failed = true
-        emptyList()
-    }
-    LaunchedEffect(data) {
-        for (batch in charts.chunked(3)) {
-            batch.map { chart -> async { data[chart.label] = fetch(chart) } }.awaitAll()
+    val charts = remember(tv) { homeCharts(tv) }
+    var shelves by remember(tv, api.revision) { mutableStateOf(emptyList<Pair<String, List<Title>>>()) }
+    var chartError by remember(tv, api.revision) { mutableStateOf(false) }
+    val seeds = taste.filter { it.weight > 0 && it.title.tmdbId != null }.take(3) +
+        taste.filter { it.weight < 0 && it.title.tmdbId != null }.takeLast(2)
+    var matches by remember(tv, api.revision) { mutableStateOf(emptyMap<String, List<Title>>()) }
+    var matchesReady by remember(tv, api.revision) { mutableStateOf(seeds.isEmpty()) }
+    var matchError by remember(tv, api.revision) { mutableStateOf(false) }
+    suspend fun fetch(path: String): List<Title>? = try {
+        api.query(path).rows("results").mapNotNull { it.asTitle(tv) }.distinctBy { it.id }
+    } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+
+    LaunchedEffect(tv, api.revision, retry) {
+        val loaded = charts.chunked(3).flatMap { batch ->
+            batch.map { chart -> async { chart.label to fetch(chart.path) } }.awaitAll()
         }
+        chartError = loaded.any { it.second == null }
+        val previous = shelves.toMap()
+        shelves = loaded.map { (label, rows) -> label to (rows ?: previous[label].orEmpty()) }
     }
-    LaunchedEffect(seeds, data) {
-        for (title in seeds) {
-            val kind = if (tv) "tv" else "movie"
-            related[title.id] = fetch(ShelfQuery(title.name, "$kind/${title.tmdbId}/recommendations"))
-        }
+    LaunchedEffect(tv, api.revision, seeds, retry) {
+        val type = if (tv) "tv" else "movie"
+        val loaded = seeds.map { seed -> async {
+            seed.title.id to fetch("$type/${seed.title.tmdbId}/recommendations")
+        } }.awaitAll()
+        matchError = loaded.any { it.second == null }
+        matches = loaded.associate { (id, rows) -> id to (rows ?: matches[id].orEmpty()) }
+        matchesReady = true
     }
-    val similar = seeds.flatMap { related[it.id].orEmpty() }
-    val pool = candidates + similar + charts.flatMap { data[it.label].orEmpty() }
-    val picks = rankedPicks(pool, taste, library.watched + library.disliked + library.liked + library.favorites +
-        taste.filter { it.weight < 0 }.map { it.title.id }, similar.map { it.id }.toSet())
+    return remember(shelves, taste, matches, matchesReady, chartError, matchError) {
+        val similar = seeds.filter { it.weight > 0 }.flatMap { matches[it.title.id].orEmpty() }
+        HomeFeed(shelves, similar, recommendationBoosts(seeds, matches),
+            ready = shelves.isNotEmpty() && matchesReady, failed = chartError || matchError)
+    }
+}
+
+@Composable
+internal fun HomeShelves(feed: HomeFeed, library: Library, taste: List<Taste>, picks: List<Title>,
+    lift: PosterLift, onOpen: OpenTitle, retry: () -> Unit) {
     if (taste.isEmpty()) {
         Text("Like, dislike or rate titles to shape your picks.", Modifier.padding(top = 16.dp),
             color = muted, fontSize = 14.sp)
     } else if (picks.isNotEmpty()) {
         PosterShelf("For you", picks.take(14), library, lift, onOpen, false)
     }
-    if (data.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 18.dp), color = pink)
-    charts.forEachIndexed { index, chart ->
-        val titles = data[chart.label].orEmpty().filterNot { library.hideWatched && it.id in library.watched }
-        if (titles.isNotEmpty()) PosterShelf(chart.label, titles.take(10), library, lift, onOpen, index < 2)
+    feed.shelves.forEachIndexed { index, (label, rows) ->
+        key(label) {
+            val titles = rows.filterNot { library.hideWatched && it.id in library.watched }
+            if (titles.isNotEmpty()) PosterShelf(label, titles.take(10), library, lift, onOpen, index < 2)
+        }
     }
-    if (failed) GlassButton({ retry++ }, Modifier.padding(top = 12.dp)) { Text("Reload missing picks") }
+    if (feed.failed) GlassButton(retry, Modifier.padding(top = 12.dp)) { Text("Reload missing picks") }
 }
 
 @Composable
@@ -179,10 +212,9 @@ private fun PosterShelf(label: String, titles: List<Title>, library: Library, li
                     Poster(title, Modifier.fillMaxWidth().aspectRatio(2f / 3f).posterBounds(bounds))
                     if (numbered) Text("${index+1}", Modifier.padding(7.dp).glass(pill, Color.Black.copy(.68f))
                         .padding(horizontal = 10.dp, vertical = 4.dp), fontWeight = FontWeight.SemiBold)
-                    val saved = title.id in library.saved
+                    val saved by remember(library, title.id) { derivedStateOf { title.id in library.saved } }
                     IconButton({
-                        library.rememberTitle(title)
-                        library.save(title.id)
+                        if (lift.card == null) library.toggleBookmark(title)
                     }, Modifier.align(Alignment.TopEnd).padding(6.dp).size(32.dp).glass(pill, Color.Black.copy(.52f))) {
                         Icon(if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                             if (saved) "Remove from watchlist" else "Save to watchlist", Modifier.size(18.dp))

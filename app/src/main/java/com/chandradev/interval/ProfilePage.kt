@@ -71,11 +71,7 @@ internal fun ProfilePage(
                     ProfileItem(Icons.Rounded.Key, "API keys", "${connections.count} connected") {
                         showProviders = true
                     }
-                    ProfileItem(Icons.Rounded.Movie, "Posters", when (library.posterColumns) {
-                        1 -> "Large"
-                        3 -> "Small"
-                        else -> "Medium"
-                    }) { posters = true }
+                    ProfileItem(Icons.Rounded.Movie, "Posters", library.posterSize.name) { posters = true }
                     Preference("Show audience scores", library.showScores, library::toggleScores)
                     Preference("Hide watched on Home and TV Shows", library.hideWatched, library::toggleHideWatched)
                     Preference("Autoplay muted trailers", library.autoTrailers, library::toggleTrailers)
@@ -145,26 +141,28 @@ private fun Preference(label: String, enabled: Boolean, toggle: () -> Unit) {
 
 @Composable
 private fun PosterSettings(library: Library, close: () -> Unit) {
-    var columns by rememberSaveable { mutableIntStateOf(library.posterColumns) }
+    var size by rememberSaveable { mutableStateOf(library.posterSize) }
     var radius by rememberSaveable { mutableIntStateOf(library.posterRadius) }
     var gap by rememberSaveable { mutableIntStateOf(library.posterSpacing) }
     GlassDialog(close, title = { Text("Posters") }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap.dp, Alignment.CenterHorizontally)) {
-                repeat(columns) {
-                    Box(Modifier.width(when (columns) { 1 -> 102.dp; 2 -> 78.dp; else -> 54.dp })
+                repeat(size.columns) {
+                    Box(Modifier.width((size.widthDp(360, gap) * .53f).dp)
                         .aspectRatio(2f / 3f).glass(RoundedCornerShape(radius.dp), lavender.copy(.16f)),
                         contentAlignment = Alignment.Center) {
                         Icon(Icons.Rounded.Movie, null, tint = lavender)
                     }
                 }
             }
-            PosterChoice("Size", listOf("Small" to 3, "Medium" to 2, "Large" to 1), columns) { columns = it }
+            PosterChoice("Size", PosterSize.entries.map { it.name to it.code }, size.code) {
+                size = PosterSize.fromCode(it)
+            }
             PosterChoice("Corners", listOf("Sharp" to 0, "Soft" to 9, "Round" to 19), radius) { radius = it }
             PosterChoice("Spacing", listOf("Tight" to 6, "Regular" to 14, "Wide" to 22), gap) { gap = it }
         }
-    }, confirmButton = { GlassButton({ library.setPosters(columns, radius, gap); close() }) { Text("Save") } },
-        dismissButton = { GlassButton({ columns = 2; radius = 19; gap = 14 }) { Text("Reset") } })
+    }, confirmButton = { GlassButton({ library.setPosters(size, radius, gap); close() }) { Text("Save") } },
+        dismissButton = { GlassButton({ size = PosterSize.Medium; radius = 19; gap = 14 }) { Text("Reset") } })
 }
 
 @Composable

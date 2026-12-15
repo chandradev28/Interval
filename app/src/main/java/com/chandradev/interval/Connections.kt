@@ -27,6 +27,18 @@ internal class Connections(context: Context) {
         ProviderApi.tmdb(credential(Provider.TMDB), path)
     }
 
+    suspend fun airDates(show: Int, season: Int): org.json.JSONObject? {
+        if (!enabled(Provider.MDBLIST)) return null
+        return try {
+            withContext(Dispatchers.IO) { ProviderApi.airDates(credential(Provider.MDBLIST), show, season) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // A missing broadcast time should never hide the episode's published date.
+            null
+        }
+    }
+
     suspend fun awards(tv: Boolean, entries: List<Title>): Map<Int, String> {
         if (!enabled(Provider.MDBLIST)) throw ProviderFailure("Connect MDBList in Profile to filter by awards.")
         val ids = entries.mapNotNull { it.tmdbId }

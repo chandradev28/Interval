@@ -6,6 +6,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DiscoveryFeaturesTest {
+    @Test fun savedLargeSettingKeepsTwoPostersAndOnlySlightlyEnlargesMedium() {
+        val large = PosterSize.fromCode(1)
+        assertEquals(PosterSize.Large, large)
+        assertEquals(2, large.columns)
+        for (screen in listOf(320, 360, 412, 600, 840)) {
+            for (gap in listOf(6, 14, 22)) {
+                val small = PosterSize.Small.widthDp(screen, gap)
+                val medium = PosterSize.Medium.widthDp(screen, gap)
+                val big = large.widthDp(screen, gap)
+                assertTrue(small < medium && medium < big)
+                assertTrue(big <= medium * 1.10f && big <= 160f)
+                assertTrue(big * 2 + gap <= screen - 32)
+                assertTrue(small * 3 + gap * 2 <= screen - 32 + .01f)
+            }
+        }
+    }
+
     @Test fun homeChartsStayInTheSelectedMediaType() {
         for (tv in listOf(false, true)) {
             val type = if (tv) "tv" else "movie"
@@ -20,6 +37,20 @@ class DiscoveryFeaturesTest {
         "id":$id, "title":"Title $id", "genre_ids":[$genre]
     }""").asTitle(false)!!
 
+    @Test fun similarityRankingRewardsLikesAndPenalizesDislikesRegardlessOfRequestOrder() {
+        val liked = movie(101001, 35)
+        val disliked = movie(101002, 35)
+        val similar = movie(101003, 35)
+        val avoid = movie(101004, 35)
+        val signals = listOf(Taste(liked, 7), Taste(disliked, -8))
+        val responses = linkedMapOf(disliked.id to listOf(avoid), liked.id to listOf(similar))
+        val boosts = recommendationBoosts(signals, responses)
+        assertEquals(boosts, recommendationBoosts(signals, responses.toList().reversed().toMap()))
+        assertTrue(boosts.getValue(similar.id) > 0)
+        assertTrue(boosts.getValue(avoid.id) < 0)
+        assertEquals(listOf(similar, avoid), rankedPicks(listOf(avoid, similar), signals, emptySet(), boosts))
+    }
+
     @Test fun recommendationsReactToFeedbackAndExcludeAlreadySeenTitles() {
         val funny = movie(100001, 35)
         val scary = movie(100002, 27)
@@ -28,6 +59,27 @@ class DiscoveryFeaturesTest {
         val taste = listOf(Taste(movie(100004, 35), 7), Taste(movie(100005, 27), -8))
         assertEquals(listOf(funny, scary), rankedPicks(feed, taste, setOf(watched.id)))
         assertEquals(scary, rankedPicks(feed, taste.map { it.copy(weight = -it.weight) }, emptySet()).first())
+    }
+
+    @Test fun localAirtimesCanCrossMidnightAndDateOnlyEntriesDoNotInventTimes() {
+        val show = JSONObject("""{"id":123456,"name":"Example"}""").asTitle(true)!!
+        val season = JSONObject("""{"episodes":[
+            {"episode_number":1,"air_date":"2026-12-31"},
+            {"episode_number":2,"air_date":"2027-01-02"},
+            {"episode_number":3,"air_date":"2027-01-03"}
+        ]}""")
+        val schedule = JSONObject("""{"tmdb":123456,"season":7,"episodes":[
+            {"episode":1,"air_date":"2026-12-31T21:00:00.000Z"},
+            {"episode":2,"air_date":"2027-01-02"}
+        ]}""")
+        val rows = seasonReleases(show, 7, season, schedule, java.time.ZoneId.of("Asia/Kolkata"))
+        assertEquals(LocalDate.of(2027, 1, 1), rows.first().day)
+        assertEquals(java.time.LocalTime.of(2, 30), rows.first().airtime?.toLocalTime())
+        assertEquals(LocalDate.of(2027, 1, 2), rows[1].day)
+        assertNull(rows[1].airtime)
+        assertNull(rows[2].airtime)
+        schedule.put("season", 5)
+        assertEquals(LocalDate.of(2026, 12, 31), seasonReleases(show, 7, season, schedule).first().day)
     }
 
     @Test fun distinctPremieresAndEpisodesAtYearBoundary() {

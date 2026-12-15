@@ -151,6 +151,9 @@ internal object ProviderApi {
         }
     }
 
+    fun airDates(credential: Credential, show: Int, season: Int): JSONObject =
+        request("https://api.mdblist.com/shows/$show/seasons/$season/air-dates?apikey=${encoded(credential.key)}")
+
     fun awardSummaries(credential: Credential, tv: Boolean, ids: List<Int>, checkActive: () -> Unit): Map<Int, String> {
         val type = if (tv) "show" else "movie"
         val rows = request("https://api.mdblist.com/tmdb/$type/?apikey=${encoded(credential.key)}",

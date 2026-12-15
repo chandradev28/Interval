@@ -23,6 +23,9 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.time.LocalDate
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -30,41 +33,64 @@ internal enum class ReleaseKind(val label: String, val tint: Color) {
     Movie("Movies", pink), Premiere("Seasons", lavender), Episode("Episodes", Color(0xff73dbcd))
 }
 
-internal data class Release(val title: Title, val day: LocalDate, val kind: ReleaseKind, val info: String)
+internal data class Release(
+    val title: Title, val day: LocalDate, val kind: ReleaseKind, val info: String,
+    val airtime: ZonedDateTime? = null
+)
 
-internal fun seasonReleases(show: Title, season: Int, json: JSONObject): List<Release> =
-    json.rows("episodes").mapNotNull { ep ->
-        val date = runCatching { LocalDate.parse(ep.text("air_date") ?: "") }.getOrNull() ?: return@mapNotNull null
+private val dateLabel = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+private val timeLabel = DateTimeFormatter.ofPattern("h:mm a z", Locale.ENGLISH)
+
+internal fun seasonReleases(
+    show: Title, season: Int, json: JSONObject, schedule: JSONObject? = null,
+    zone: ZoneId = ZoneId.systemDefault()
+): List<Release> {
+    val times = schedule?.takeIf {
+        it.optInt("tmdb") == show.tmdbId && it.optInt("season") == season
+    }?.rows("episodes").orEmpty().associateBy { it.optInt("episode") }
+    return json.rows("episodes").mapNotNull { ep ->
         val number = ep.optInt("episode_number")
         if (number <= 0 || ep.optInt("season_number", season) != season) return@mapNotNull null
+        val raw = times[number]?.takeIf {
+            it.optInt("tmdb") <= 0 || ep.optInt("id") <= 0 || it.optInt("tmdb") == ep.optInt("id")
+        }?.text("air_date")
+        val airtime = raw?.takeIf { 'T' in it }?.let { runCatching { Instant.parse(it).atZone(zone) }.getOrNull() }
+        val date = airtime?.toLocalDate() ?: listOfNotNull(raw, ep.text("air_date")).firstNotNullOfOrNull {
+            runCatching { LocalDate.parse(it) }.getOrNull()
+        } ?: return@mapNotNull null
         val kind = if (number == 1) ReleaseKind.Premiere else ReleaseKind.Episode
-        val prefix = if (number == 1) "Season $season premiere · " else ""
-        Release(show, date, kind, "${prefix}S${season}E$number" + (ep.text("name")?.let { " · $it" } ?: ""))
+        val info = "S${season}E$number" + (ep.text("name")?.let { " · $it" } ?: "")
+        Release(show, date, kind, info, airtime)
     }
+}
 
 private suspend fun Connections.showDates(title: Title, from: LocalDate, to: LocalDate): List<Release> {
     val id = title.tmdbId ?: return emptyList()
+    val margin = if (enabled(Provider.MDBLIST)) 1L else 0L
     val show = query("tv/$id")
     val seasons = show.rows("seasons").filter { it.optInt("season_number") > 0 }.mapNotNull { season ->
         val date = runCatching { LocalDate.parse(season.text("air_date").orEmpty()) }.getOrNull()
-        if (date == null || date > to) null else date to season.optInt("season_number")
+        if (date == null || date > to.plusDays(margin)) null else date to season.optInt("season_number")
     }.sortedBy { it.first }
     // Include the season already in progress and every new season beginning in this window.
-    val relevant = listOfNotNull(seasons.lastOrNull { it.first <= from }) + seasons.filter { it.first > from }
+    val relevant = listOfNotNull(seasons.lastOrNull { it.first <= from.minusDays(margin) }) + seasons.filter { it.first > from.minusDays(margin) }
     val events = mutableListOf<Release>()
     for ((date, season) in relevant) {
-        val data = query("tv/$id/season/$season")
-        val rows = seasonReleases(title, season, data).filter { it.day in from..to }
+        val rows = coroutineScope {
+            val schedule = async { airDates(id, season) }
+            val data = query("tv/$id/season/$season")
+            seasonReleases(title, season, data, schedule.await())
+        }
         if (date in from..to && rows.none { it.kind == ReleaseKind.Premiere })
             events.add(Release(title, date, ReleaseKind.Premiere, "Season $season premiere"))
-        events.addAll(rows)
+        events.addAll(rows.filter { it.day in from..to })
     }
     return events
 }
 
 private fun movieDate(title: Title, row: JSONObject): Release? {
     val day = runCatching { LocalDate.parse(row.text("release_date").orEmpty()) }.getOrNull() ?: return null
-    return Release(title, day, ReleaseKind.Movie, "Movie release")
+    return Release(title, day, ReleaseKind.Movie, "")
 }
 
 @Composable
@@ -83,7 +109,8 @@ internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle) {
         library.progress(it).episodes.isNotEmpty()))) } else emptyList()
     val start = if (mine) month else day
     val end = if (mine) month.plusMonths(1).minusDays(1) else day
-    val source = listOf(start, mine, tracked.map { it.id }.sorted(), connections.revision)
+    val zone = ZoneId.systemDefault()
+    val source = listOf(zone, start, mine, tracked.map { it.id }.sorted(), connections.revision)
     var page by remember(source) { mutableIntStateOf(1) }
     var events by remember(source) { mutableStateOf(emptyList<Release>()) }
     var busy by remember(source) { mutableStateOf(true) }
@@ -113,7 +140,9 @@ internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle) {
                     val type = if (tv) "tv" else "movie"
                     val field = if (tv) "air_date" else "primary_release_date"
                     try {
-                        val data = connections.query("discover/$type?$field.gte=$day&$field.lte=$day&sort_by=popularity.desc&include_adult=false&page=$page")
+                        val margin = if (tv && connections.enabled(Provider.MDBLIST)) 1L else 0L
+                        val data = connections.query("discover/$type?$field.gte=${day.minusDays(margin)}" +
+                            "&$field.lte=${day.plusDays(margin)}&sort_by=popularity.desc&include_adult=false&page=$page")
                         more = more || page < minOf(500, data.optInt("total_pages"))
                         for (row in data.rows("results")) {
                             val title = row.asTitle(tv) ?: continue
@@ -136,7 +165,7 @@ internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle) {
         } finally { busy = false }
     }
     val selected = events.filter { it.day == day && (filter == null || it.kind == filter) }
-        .sortedBy { if (it.kind == ReleaseKind.Premiere) 0 else 1 }
+        .sortedBy { it.airtime?.toInstant() ?: Instant.MAX }
     val markers = remember(events) { events.groupBy { it.day }.mapValues { (_, rows) -> rows.map { it.kind }.distinct() } }
     val pretty = day.format(DateTimeFormatter.ofPattern("EEEE, d MMM", Locale.ENGLISH))
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -228,9 +257,24 @@ internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle) {
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Poster(event.title, Modifier.width(68.dp).aspectRatio(2f / 3f).clip(library.posterShape).posterBounds(bounds))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(event.kind.label, color = event.kind.tint, fontSize = 12.sp)
+                    Text(when (event.kind) {
+                        ReleaseKind.Movie -> "Movie release"
+                        ReleaseKind.Premiere -> "Season premiere"
+                        ReleaseKind.Episode -> "Episode"
+                    }, color = event.kind.tint, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     Text(event.title.name, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-                    Text(event.info, color = muted, fontSize = 14.sp, lineHeight = 18.sp)
+                    if (event.info.isNotBlank()) Text(event.info, color = muted, fontSize = 14.sp, lineHeight = 18.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Rounded.CalendarMonth, null, Modifier.size(15.dp), tint = muted)
+                        Text(event.day.format(dateLabel), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
+                    event.airtime?.let { local ->
+                        Row(Modifier.glass(pill, event.kind.tint.copy(.10f)).padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Icon(Icons.Rounded.Schedule, null, Modifier.size(15.dp), tint = event.kind.tint)
+                            Text(local.format(timeLabel), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
                 }
                 Icon(Icons.Rounded.ChevronRight, null, tint = muted)
             }

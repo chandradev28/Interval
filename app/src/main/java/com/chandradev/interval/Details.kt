@@ -338,7 +338,7 @@ private fun TrackingActions(
                 GlassItem(text = {
                     Text(if (title.id in library.saved) "Remove from watchlist" else "Add to watchlist")
                 }, onClick = {
-                    library.save(title.id)
+                    library.toggleBookmark(title)
                     menu = false
                 })
                 if (rating > 0) GlassItem(text = { Text("Clear rating") }, onClick = {
