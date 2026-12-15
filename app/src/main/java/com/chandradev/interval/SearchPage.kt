@@ -55,7 +55,7 @@ internal fun PageHeader(label: String, back: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(58.dp).padding(start = 9.dp),
         verticalAlignment = Alignment.CenterVertically) {
         IconButton(back, Modifier.padding(end = 12.dp).size(40.dp).glass(CircleShape)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", Modifier.size(23.dp)) }
-        Text(label, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -140,11 +140,13 @@ internal fun SearchPage(library: Library, back: () -> Unit, onOpen: OpenTitle) {
                         item {
                             Spacer(Modifier.height(31.dp))
                             SearchHeading("Browse all")
-                            SearchRail(matches, 2, library, onOpen)
+                            SearchRail(matches, 2, library, onOpen, live)
                         }
                     }
                 }
-                if (live != null) item { ResultFooter(live) }
+                if (live != null && (query.isNotBlank() || live.loading || live.message != null)) {
+                    item { AutoResultsFooter(live) }
+                }
             }
         }
     }
@@ -216,7 +218,7 @@ private fun SearchHeading(label: String, trending: Boolean = false) {
 }
 
 @Composable
-private fun SearchRail(titles: List<Title>, rows: Int, library: Library, onOpen: OpenTitle) {
+private fun SearchRail(titles: List<Title>, rows: Int, library: Library, onOpen: OpenTitle, more: Results? = null) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(horizontal = 16.dp)) {
         items(titles.chunked(rows), key = { it.first().id }) { group ->
@@ -227,6 +229,8 @@ private fun SearchRail(titles: List<Title>, rows: Int, library: Library, onOpen:
                 }
             }
         }
+        if (more != null && more.more && !more.loading && more.message == null)
+            item { AutoResultsFooter(more) }
     }
 }
 

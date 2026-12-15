@@ -8,7 +8,7 @@ import org.json.JSONObject
 internal data class Actor(val name: String, val role: String?, val photo: String?, val id: Int?)
 internal data class SeasonArt(val number: Int, val name: String, val poster: String?, val year: String?)
 internal data class MovieCollection(val id: Int, val name: String)
-internal data class Studio(val name: String, val logo: String?)
+internal data class Studio(val name: String, val logo: String?, val id: Int? = null)
 internal data class Service(val id: Int, val name: String, val logo: String?, val market: String = "IN")
 internal data class Offer(val kind: String, val service: Service)
 internal data class Guide(
@@ -94,7 +94,8 @@ internal fun parseGuide(json: JSONObject, original: Title, market: String = "IN"
     }.sortedByDescending { (if (it.text("type") == "Trailer") 4 else 0) + (if (it.optBoolean("official")) 2 else 0) + (if (it.text("iso_639_1") == "en") 1 else 0) }
         .mapNotNull { it.text("key") }.distinct().take(3)
     val studios = json.rows("production_companies").mapNotNull {
-        Studio(it.text("name") ?: return@mapNotNull null, it.image("logo_path", "w300"))
+        Studio(it.text("name") ?: return@mapNotNull null, it.image("logo_path", "w300"),
+            it.optInt("id").takeIf { id -> id > 0 })
     }.distinctBy { it.name }
     val logo = json.optJSONObject("images")?.rows("logos")?.filter { it.text("file_path")?.endsWith(".png") == true }
         ?.maxByOrNull { if (it.text("iso_639_1") == "en") 1 else 0 }?.image("file_path", "w500")

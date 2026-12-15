@@ -275,6 +275,19 @@ private fun BrowseFeed(section: Section, tv: Boolean, library: Library, lift: Po
 }
 
 @Composable
+internal fun AutoResultsFooter(results: Results) {
+    if (results.loading || results.message != null) ResultFooter(results)
+    else if (results.more) {
+        LaunchedEffect(results, results.page) {
+            if (!results.loading && results.more && results.message == null) {
+                results.loading = true
+                results.page++
+            }
+        }
+    }
+}
+
+@Composable
 internal fun ResultFooter(results: Results) {
     Box(Modifier.fillMaxWidth().padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
         when {

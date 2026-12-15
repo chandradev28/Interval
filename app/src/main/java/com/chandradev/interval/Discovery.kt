@@ -62,7 +62,8 @@ internal val Feed.allowsYear get() = this == Feed.Popular || this == Feed.Rated
 internal data class Discover(
     val tv: Boolean? = false, val feed: Feed = Feed.Popular, val query: String = "",
     val services: String = "", val genre: Int = 0, val access: String = "", val language: String = "",
-    val year: Int = 0, val rating: Int = 0, val market: String = "IN", val mood: String = "", val award: String = ""
+    val year: Int = 0, val rating: Int = 0, val market: String = "IN", val mood: String = "", val award: String = "",
+    val company: Int? = null
 ) {
     fun path(today: LocalDate = LocalDate.now()): String {
         val type = when (tv) { true -> "tv"; false -> "movie"; null -> "multi" }
@@ -87,7 +88,8 @@ internal data class Discover(
         }
         return buildString {
             append("discover/$type?sort_by=$sort&watch_region=$market&include_adult=false")
-            append("&$date.lte=$to")
+            if (company != null) append("&with_companies=$company")
+            else append("&$date.lte=$to")
             if (from != null) append("&$date.gte=$from")
             if (year > 0 && feed.allowsYear) append(if (tv) "&first_air_date_year=$year" else "&primary_release_year=$year")
             if (feed == Feed.Rated) append("&vote_count.gte=100")

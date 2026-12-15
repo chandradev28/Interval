@@ -79,6 +79,24 @@ class DetailsTest {
         assertEquals("Hero · Director", info.credits.last().roles)
     }
 
+    @Test fun productionLinksUseCompanyIdsAndUnambiguousFallbackNames() {
+        val movie = JSONObject("""{"id":51,"title":"Film","production_companies":[
+            {"id":12,"name":"Sun"},{"id":15,"name":"Moon","logo_path":"/moon.png"}]}""")
+        val studios = parseGuide(movie, movie.asTitle(false)!!).guide!!.studios
+        assertEquals(listOf(12,15), studios.map { it.id })
+        val data = JSONObject("""{"results":[{"name":"Sun","id":12},{"name":"Sun Films","id":15}]}""")
+        assertEquals(12, studioMatch(data, "sun"))
+        assertNull(studioMatch(data, "Films"))
+        data.getJSONArray("results").put(JSONObject("""{"name":"Sun","id":16}"""))
+        assertNull(studioMatch(data, "Sun"))
+        for (tv in listOf(false, true)) {
+            val path = Discover(tv = tv, company = 12).path()
+            assertTrue(path.startsWith(if (tv) "discover/tv?" else "discover/movie?"))
+            assertTrue(path.contains("&with_companies=12"))
+            assertFalse(path.contains("date.lte="))
+        }
+    }
+
     @Test fun collectionIsInReleaseOrderAndTrailerPrecedesTeaser() {
         val movie = JSONObject("""{
             "id":80001,"title":"Movie","belongs_to_collection":{"id":17,"name":"Collection"},
@@ -92,8 +110,11 @@ class DetailsTest {
         assertEquals(listOf("12345678901", "abcdefghijk"), guide.trailers)
         val works = collectionParts(JSONObject("""{"parts":[
             {"id":80002,"title":"Sequel"},
+            {"id":80002,"title":"Sequel duplicate"},
+            {"title":"Missing ID"},
             {"id":80001,"title":"Movie","release_date":"2001-01-01"}
         ]}"""))
         assertEquals(listOf("Movie","Sequel"), works.map { it.name })
+        assertEquals(listOf(80001,80002), works.map { it.tmdbId })
     }
 }

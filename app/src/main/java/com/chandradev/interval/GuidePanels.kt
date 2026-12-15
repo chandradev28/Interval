@@ -124,7 +124,7 @@ internal fun MoreLikeThis(guide: Guide, library: Library, onRelated: (Title) -> 
 }
 
 @Composable
-internal fun Production(studios: List<Studio>, fallback: String?) {
+internal fun Production(studios: List<Studio>, fallback: String?, onStudio: (Studio) -> Unit) {
     val companies = studios.ifEmpty {
         fallback?.split(" · ")?.map { Studio(it, null) }.orEmpty()
     }
@@ -134,7 +134,7 @@ internal fun Production(studios: List<Studio>, fallback: String?) {
         items(companies) { studio ->
             var loaded by remember(studio.logo) { mutableStateOf(false) }
             Box(Modifier.size(112.dp, 62.dp).glass(RoundedCornerShape(15.dp), Color.White.copy(.86f))
-                .padding(horizontal = 10.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                .clickable { onStudio(studio) }.padding(horizontal = 10.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
                 if (!loaded) Text(studio.name, color = ink, textAlign = TextAlign.Center,
                     fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 3, overflow = TextOverflow.Ellipsis)

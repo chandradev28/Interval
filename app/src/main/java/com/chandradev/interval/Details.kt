@@ -40,36 +40,49 @@ private val secondary = Color.White.copy(.73f)
 private sealed interface DetailPage {
     data class Work(val title: Title) : DetailPage
     data class Person(val actor: Actor) : DetailPage
+    data class Company(val studio: Studio, val shows: Boolean) : DetailPage
 }
 
 @Composable
 internal fun Details(title: Title, library: Library, dismiss: () -> Unit, navigate: (Section) -> Unit) {
     val history = remember(title.id) { mutableStateListOf<DetailPage>(DetailPage.Work(title)) }
     val state = rememberSaveableStateHolder()
+    val index = history.lastIndex
+    val current = history[index]
+    // Ignore late clicks from a page that has already been replaced.
+    fun push(page: DetailPage) {
+        if (history.lastOrNull() === current && page != current) history.add(page)
+    }
     val close: () -> Unit = {
-        if (history.size > 1) {
-            state.removeState(history.lastIndex)
-            history.removeAt(history.lastIndex)
-        } else dismiss()
+        if (history.lastOrNull() === current) {
+            if (index > 0) {
+                state.removeState(index)
+                history.removeAt(index)
+            } else dismiss()
+        }
     }
-    BackHandler(history.size > 1) { close() }
+    BackHandler(index > 0) { close() }
     val open: (Title) -> Unit = { next ->
-        library.rememberTitle(next)
-        history.add(DetailPage.Work(library.find(next.id) ?: next))
+        val cached = library.find(next.id)?.takeIf { it.tmdbId == next.tmdbId }
+        push(DetailPage.Work(cached ?: next))
     }
-    state.SaveableStateProvider(history.lastIndex) {
-        when (val current = history.last()) {
-            is DetailPage.Work -> TitleDetails(current.title, library, close, navigate, open) {
-                history.add(DetailPage.Person(it))
+    // Recreate the scroll, player and artwork layers even for Work -> Work.
+    key(index, current) {
+        state.SaveableStateProvider(index) {
+            when (current) {
+                is DetailPage.Work -> TitleDetails(current.title, library, close, navigate, open,
+                    person = { push(DetailPage.Person(it)) },
+                    studio = { push(DetailPage.Company(it, current.title.series)) })
+                is DetailPage.Person -> PersonPage(current.actor, library, close, navigate, open)
+                is DetailPage.Company -> StudioPage(current.studio, current.shows, library, close, navigate, open)
             }
-            is DetailPage.Person -> PersonPage(current.actor, library, close, navigate, open)
         }
     }
 }
 
 @Composable
 private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
-    navigate: (Section) -> Unit, open: (Title) -> Unit, person: (Actor) -> Unit) {
+    navigate: (Section) -> Unit, open: (Title) -> Unit, person: (Actor) -> Unit, studio: (Studio) -> Unit) {
     val haze = remember { HazeState() }
     val live = rememberEnrichment(base, library.market)
     val tmdb = live.data[Provider.TMDB]
@@ -77,7 +90,10 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
     val title = tmdb?.title ?: base
     val guide = tmdb?.guide
     val facts = title.facts
-    LaunchedEffect(title) { library.rememberTitle(title) }
+    LaunchedEffect(title) {
+        withFrameNanos { }
+        library.rememberTitle(title)
+    }
     val ratings = live.data[Provider.MDBLIST]?.ratings.orEmpty()
     val trailers = guide?.trailers.orEmpty()
     var attempt by remember(trailers) { mutableIntStateOf(0) }
@@ -237,7 +253,7 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                                     }
                                     if (scores.isNotEmpty()) ExternalRatings(scores)
                                 }
-                                Production(guide?.studios.orEmpty(), if (title.series) null else facts.studio)
+                                Production(guide?.studios.orEmpty(), if (title.series) null else facts.studio, studio)
                                 live.data[Provider.MDBLIST]?.awards?.let { Awards(it, facts.imdb) }
                                 Spacer(Modifier.height(18.dp))
                                 Text("Details", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)

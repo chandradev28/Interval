@@ -94,7 +94,7 @@ private fun <T : Any> loadExtra(path: String, parse: (JSONObject) -> T): T? {
 @Composable
 internal fun CollectionRail(collection: MovieCollection, current: Title, library: Library, open: (Title) -> Unit) {
     val parts = loadExtra("collection/${collection.id}", ::collectionParts) ?: return
-    TitleRail(collection.name, parts.filter { it.tmdbId != current.tmdbId }, library, open)
+    TitleRail(collection.name, parts.filter { it.id != current.id && it.tmdbId != current.tmdbId }, library, open)
 }
 
 @Composable
@@ -163,6 +163,67 @@ internal fun PersonPage(person: Actor, library: Library, back: () -> Unit, navig
                                     Text(credit.roles, color = muted, fontSize = 14.sp, lineHeight = 18.sp)
                                 }
                             }
+                        }
+                    }
+                }
+            }
+            IntervalDock(haze, dock, library, navigate)
+        }
+    }
+}
+
+internal fun studioMatch(data: JSONObject, name: String): Int? =
+    data.rows("results").filter { it.text("name")?.equals(name, true) == true }
+        .map { it.optInt("id") }.filter { it > 0 }.distinct().singleOrNull()
+
+@Composable
+internal fun StudioPage(studio: Studio, initialShows: Boolean, library: Library, back: () -> Unit,
+    navigate: (Section) -> Unit, onWork: (Title) -> Unit) {
+    val haze = remember { HazeState() }
+    val dock = remember { DockScroll() }
+    val lift = rememberPosterLift()
+    var shows by rememberSaveable { mutableStateOf(initialShows) }
+    Surface(Modifier.fillMaxSize(), color = ink, contentColor = Color.White) {
+        Box(Modifier.fillMaxSize().nestedScroll(dock).liftOverlay(lift)) {
+            Column(Modifier.fillMaxSize().hazeSource(haze).topGlow()) {
+                PageHeader(studio.name, back)
+                val id = studio.id ?: loadExtra("search/company?query=${encoded(studio.name)}") {
+                    studioMatch(it, studio.name) ?: 0
+                }
+                if (id == 0) Text("No matching studio found.", Modifier.padding(18.dp), color = muted)
+                if (id != null && id > 0) {
+                    val info = loadExtra("company/$id") { it }
+                    val results = rememberResults(Discover(tv = shows, company = id))
+                    CompositionLocalProvider(LocalDockScroll provides dock) {
+                        key(id, shows) {
+                            MovieGrid(results?.titles.orEmpty(), library, lift, { work, _ -> onWork(work) }, header = {
+                                Row(Modifier.fillMaxWidth().glass().padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    val logo = info?.image("logo_path", "w300") ?: studio.logo
+                                    if (logo != null) AsyncImage(logo, studio.name,
+                                        Modifier.size(112.dp, 76.dp).glass(tint = Color.White.copy(.9f)).padding(9.dp),
+                                        contentScale = ContentScale.Fit)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(info?.text("name") ?: studio.name, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                                        listOfNotNull(info?.text("headquarters") ?: info?.text("origin_country"),
+                                            info?.optJSONObject("parent_company")?.text("name")?.let { "Part of $it" })
+                                            .forEach { Text(it, color = muted, fontSize = 13.sp) }
+                                    }
+                                }
+                                info?.text("description")?.let { Synopsis(it) }
+                                Heading("Productions")
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilterPill("Movies", !shows) { shows = false }
+                                    FilterPill("TV shows", shows) { shows = true }
+                                }
+                            }, footer = {
+                                if (results != null) {
+                                    if (results.titles.isEmpty() && !results.loading && !results.more && results.message == null)
+                                        Text(if (shows) "No TV shows listed." else "No movies listed.", color = muted)
+                                    AutoResultsFooter(results)
+                                } else Text("Connect TMDB in Profile to browse.", color = muted)
+                            })
                         }
                     }
                 }
