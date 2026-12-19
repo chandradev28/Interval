@@ -35,7 +35,7 @@ internal enum class ReleaseKind(val label: String, val tint: Color) {
 
 internal data class Release(
     val title: Title, val day: LocalDate, val kind: ReleaseKind, val info: String,
-    val airtime: ZonedDateTime? = null
+    val airtime: ZonedDateTime? = null, val network: String? = null
 )
 
 private val dateLabel = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
@@ -85,7 +85,8 @@ private suspend fun Connections.showDates(title: Title, from: LocalDate, to: Loc
             events.add(Release(title, date, ReleaseKind.Premiere, "Season $season premiere"))
         events.addAll(rows.filter { it.day in from..to })
     }
-    return events
+    val network = show.rows("networks").mapNotNull { it.text("name") }.distinct().joinToString(" · ").ifBlank { null }
+    return events.map { it.copy(network = network) }
 }
 
 private fun movieDate(title: Title, row: JSONObject): Release? {
@@ -94,7 +95,7 @@ private fun movieDate(title: Title, row: JSONObject): Release? {
 }
 
 @Composable
-internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle) {
+internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle, tvOnly: Boolean = false) {
     var epoch by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
     val day = LocalDate.ofEpochDay(epoch)
     val month = day.withDayOfMonth(1)
@@ -104,7 +105,7 @@ internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle) {
     val connections = LocalConnections.current
     var revision by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(600000); revision++ } }
-    val tracked = if (mine) library.titles.filter { it.tmdbId != null && (it.id in library.saved ||
+    val tracked = if (mine) library.titles.filter { (!tvOnly || it.series) && it.tmdbId != null && (it.id in library.saved ||
         it.id in library.favorites || it.id in library.liked || (it.series && (it.id in library.watched ||
         library.progress(it).episodes.isNotEmpty()))) } else emptyList()
     val start = if (mine) month else day
@@ -136,7 +137,7 @@ internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle) {
                 }
             } else {
                 if (page > 1) found.addAll(events)
-                for (tv in listOf(false, true)) {
+                for (tv in if (tvOnly) listOf(true) else listOf(false, true)) {
                     val type = if (tv) "tv" else "movie"
                     val field = if (tv) "air_date" else "primary_release_date"
                     try {
@@ -235,7 +236,7 @@ internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 FilterPill("All", !mine && filter == null) { mine = false; filter = null }
                 FilterPill("My library", mine) { mine = !mine }
-                ReleaseKind.entries.forEach { kind ->
+                ReleaseKind.entries.filter { !tvOnly || it != ReleaseKind.Movie }.forEach { kind ->
                     FilterPill(kind.label, filter == kind) { filter = if (filter == kind) null else kind }
                 }
             }
@@ -248,7 +249,8 @@ internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle) {
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = pink)
             if (issue) Text("Some dates could not load. Tap refresh to retry.", color = muted)
             if (!busy && !issue && selected.isEmpty())
-                Text(if (mine && tracked.isEmpty()) "Save movies or follow shows to see their releases here."
+                Text(if (mine && tracked.isEmpty() && tvOnly) "Follow a show to see its air dates."
+                    else if (mine && tracked.isEmpty()) "Save movies or follow shows to see their releases here."
                     else "No releases listed for this day in this selection.", color = muted)
         }
         items(selected) { event ->
@@ -268,6 +270,7 @@ internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle) {
                         Icon(Icons.Rounded.CalendarMonth, null, Modifier.size(15.dp), tint = muted)
                         Text(event.day.format(dateLabel), fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     }
+                    event.network?.let { Text(it, fontSize = 13.sp, color = lavender) }
                     event.airtime?.let { local ->
                         Row(Modifier.glass(pill, event.kind.tint.copy(.10f)).padding(horizontal = 9.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {

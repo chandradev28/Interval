@@ -63,9 +63,10 @@ internal data class Discover(
     val tv: Boolean? = false, val feed: Feed = Feed.Popular, val query: String = "",
     val services: String = "", val genre: Int = 0, val access: String = "", val language: String = "",
     val year: Int = 0, val rating: Int = 0, val market: String = "IN", val mood: String = "", val award: String = "",
-    val company: Int? = null
+    val company: Int? = null, val network: Int? = null, val shelf: HomeShelf? = null
 ) {
     fun path(today: LocalDate = LocalDate.now()): String {
+        shelf?.let { return it.path(today, market) }
         val type = when (tv) { true -> "tv"; false -> "movie"; null -> "multi" }
         if (query.isNotBlank()) return "search/$type?query=${encoded(query.trim())}&include_adult=false&region=IN"
         if (tv == null) return "trending/all/week"
@@ -88,7 +89,8 @@ internal data class Discover(
         }
         return buildString {
             append("discover/$type?sort_by=$sort&watch_region=$market&include_adult=false")
-            if (company != null) append("&with_companies=$company")
+            if (network != null) append("&with_networks=$network")
+            else if (company != null) append("&with_companies=$company")
             else append("&$date.lte=$to")
             if (from != null) append("&$date.gte=$from")
             if (year > 0 && feed.allowsYear) append(if (tv) "&first_air_date_year=$year" else "&primary_release_year=$year")
@@ -104,6 +106,8 @@ internal data class Discover(
     }
 }
 
+internal data class CachedShelf(val titles: List<Title>, val more: Boolean, val stored: Long)
+
 internal class Results {
     var titles by mutableStateOf(emptyList<Title>())
     var loading by mutableStateOf(true)
@@ -118,13 +122,24 @@ internal class Results {
 internal fun rememberResults(request: Discover?): Results? {
     val connections = LocalConnections.current
     if (request == null || !connections.enabled(Provider.TMDB)) return null
-    val results = remember(request, connections.revision) { Results() }
+    val results = remember(request, connections.revision) {
+        Results().apply {
+            val cached = connections.firstPages[request]
+            if (cached != null && android.os.SystemClock.elapsedRealtime() - cached.stored < 300_000L) {
+                titles = cached.titles
+                more = cached.more
+                loading = false
+            }
+        }
+    }
     LaunchedEffect(results, results.page, results.attempt) {
+        if (results.page == 1 && results.attempt == 0 && !results.loading) return@LaunchedEffect
         results.loading = true
         results.message = null
         try {
             if (request.query.isNotBlank()) delay(320)
-            val page = connections.query(request.path() + (if (request.tv == null && request.query.isBlank()) "?" else "&") + "page=${results.page}")
+            val path = request.path()
+            val page = connections.query(path + (if ('?' in path) "&" else "?") + "page=${results.page}")
             val entries = page.rows("results").mapNotNull { json ->
                 val tv = request.tv ?: when (json.text("media_type")) {
                     "movie" -> false
@@ -142,6 +157,9 @@ internal fun rememberResults(request: Discover?): Results? {
             }
             results.titles = (results.titles + matches).distinctBy { it.id }
             results.more = results.page < minOf(500, page.optInt("total_pages"))
+            if (request.shelf != null && results.page == 1 && results.titles.isNotEmpty()) {
+                connections.firstPages[request] = CachedShelf(results.titles, results.more, android.os.SystemClock.elapsedRealtime())
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

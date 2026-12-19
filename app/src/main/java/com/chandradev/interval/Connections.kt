@@ -4,10 +4,16 @@ import android.content.Context
 import android.os.SystemClock
 import androidx.compose.runtime.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 internal val LocalConnections = staticCompositionLocalOf<Connections> { error("Missing connections") }
 
 internal class Connections(context: Context) {
+    internal val firstPages = mutableMapOf<Discover, CachedShelf>()
+    internal val directoryCache = mutableMapOf<String, BrowseOption>()
+    private val graphs = mutableMapOf<Int, Pair<Long, SeriesRatings>>()
+    private val seasonLocks = Array(16) { Mutex() }
     private val seasons = SeasonCache(java.io.File(context.cacheDir, "seasons-v1"))
     private val vault = ProviderVault(context)
     private val prefs = context.getSharedPreferences("provider_options", Context.MODE_PRIVATE)
@@ -46,6 +52,13 @@ internal class Connections(context: Context) {
         return withContext(Dispatchers.IO) { ProviderApi.awardSummaries(credential(Provider.MDBLIST), tv, ids) { ensureActive() } }
     }
 
+    private fun invalidateBrowseCache() {
+        graphs.clear()
+        firstPages.clear()
+        directoryCache.clear()
+        revision++
+    }
+
     val count get() = configured.values.count { it }
     fun saved(provider: Provider) = configured.containsKey(provider)
     fun enabled(provider: Provider) = configured[provider] == true
@@ -55,7 +68,7 @@ internal class Connections(context: Context) {
         configured[provider] = value
         prefs.edit().putBoolean(provider.name, value).apply()
         cache.keys.removeAll { it.first == provider }
-        revision++
+        invalidateBrowseCache()
     }
 
     private fun credential(provider: Provider) = try {
@@ -90,18 +103,38 @@ internal class Connections(context: Context) {
             withContext(Dispatchers.IO) { vault.delete(provider) }
             configured.remove(provider)
             cache.keys.removeAll { it.first == provider }
-            revision++
+            invalidateBrowseCache()
             prefs.edit().remove(provider.name).apply()
         }
     }
 
+    suspend fun ratingsForShow(show: Int): SeriesRatings {
+        val provider = Provider.SERIESGRAPH
+        check(enabled(provider))
+        val now = SystemClock.elapsedRealtime()
+        graphs.entries.removeAll { it.value.first <= now }
+        graphs[show]?.let { return it.second }
+        val generation = revision
+        val result = withContext(Dispatchers.IO) {
+            parseSeriesRatings(ProviderApi.seriesGraph(credential(provider), show), show)
+        }
+        if (generation == revision && enabled(provider)) {
+            if (graphs.size >= 24) graphs.remove(graphs.keys.first())
+            graphs[show] = (now + 3600000L) to result
+        }
+        return result
+    }
+
     suspend fun season(provider: Provider, series: Int, number: Int) = withContext(Dispatchers.IO) {
-        seasons.load(provider, series, number) {
-            val key = credential(provider)
-            when (provider) {
-                Provider.TMDB -> tmdbSeason(ProviderApi.tmdb(key, "tv/$series/season/$number"), number)
-                Provider.TVDB -> ProviderApi.tvSeason(key, series, number) { ensureActive() }
-                else -> error("Unsupported episode provider")
+        // An expanded season and its ratings grid can request the same metadata together.
+        seasonLocks[(series + number + provider.ordinal) and 15].withLock {
+            seasons.load(provider, series, number) {
+                val key = credential(provider)
+                when (provider) {
+                    Provider.TMDB -> tmdbSeason(ProviderApi.tmdb(key, "tv/$series/season/$number"), number)
+                    Provider.TVDB -> ProviderApi.tvSeason(key, series, number) { ensureActive() }
+                    else -> error("Unsupported episode provider")
+                }
             }
         }
     }
@@ -136,7 +169,7 @@ internal fun rememberEnrichment(title: Title, market: String): LiveDetails {
     val live = remember(title.id, market, connections.revision) { LiveDetails() }
     val resolved = live.data[Provider.TMDB]?.title ?: title
     Provider.entries.forEach { provider ->
-        if (connections.enabled(provider) &&
+        if (provider != Provider.SERIESGRAPH && connections.enabled(provider) &&
             (provider == Provider.TMDB || resolved.facts.imdb != null) &&
             (provider != Provider.TVDB || (resolved.series &&
                 (resolved.facts.tvdbId == null || resolved.overview.isBlank())))) {

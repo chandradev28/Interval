@@ -2,14 +2,12 @@ package com.chandradev.interval
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -17,11 +15,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.LocalFocusManager
@@ -31,21 +30,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-private val frosted = HazeStyle(
-    backgroundColor = ink, blurRadius = 24.dp, noiseFactor = .02f,
-    tint = HazeTint(Color(0x42575555)), fallbackTint = HazeTint(Color(0xee48484b))
-)
+internal val sun = Color(0xffffed00)
+private val graphite = Color(0xff202020)
 
-internal fun Modifier.frost(haze: HazeState): Modifier = clip(pill)
-    .hazeEffect(haze, style = frosted).border(1.dp, Color.White.copy(.21f), pill)
+private fun Modifier.dockSurface() = clip(pill).background(graphite)
+    .border(1.dp, Brush.verticalGradient(listOf(Color(0xff474747), Color(0xff292929), Color(0xff393939))), pill)
 
 // Observe consumed motion, including flings and horizontal rails, without taking any scroll distance.
 internal class DockScroll : NestedScrollConnection {
@@ -63,8 +56,8 @@ internal val LocalDockScroll = staticCompositionLocalOf { DockScroll() }
 
 @Composable
 internal fun BoxScope.IntervalDock(
-    haze: HazeState, scroll: DockScroll, library: Library, navigate: (Section) -> Unit,
-    section: Section? = null
+    scroll: DockScroll, library: Library, navigate: (Section) -> Unit,
+    section: Section? = null, showSearch: Boolean = true
 ) {
     val keyboardOpen = WindowInsets.ime.asPaddingValues().calculateBottomPadding() > 0.dp
     val dismissKeyboard by rememberUpdatedState(keyboardOpen && section == Section.Search)
@@ -96,50 +89,62 @@ internal fun BoxScope.IntervalDock(
     var menu by remember { mutableStateOf(false) }
     var stats by remember { mutableStateOf(false) }
     val collapse by animateFloatAsState(
-        if (compact) 1f else 0f,
+        if (compact && !menu) 1f else 0f,
         animationSpec = tween(if (compact) 440 else 560),
         label = "Compact navigation"
     )
-    Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 9.dp)
-        .widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 18.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        BoxWithConstraints(Modifier.weight(1f)) {
-            val fullWidth = maxWidth
-            Box(Modifier.width(lerp(fullWidth, 59.dp, collapse)).height(59.dp).frost(haze),
-                contentAlignment = Alignment.CenterStart) {
-                if (collapse < .5f) {
-                    // Keep all four labels at their normal width while the glass clips inward.
-                    Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true).width(fullWidth)
-                        .graphicsLayer { alpha = (1f - collapse * 2f).coerceAtLeast(0f) }
-                        .padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        DockItem(Icons.Rounded.Movie, "Home", home)
-                        Box(Modifier.weight(1f)) {
-                            Row { DockItem(Icons.Rounded.Weekend, "Library") { menu = true } }
-                            LibraryMenu(menu, { menu = false }, navigate)
-                        }
-                        DockItem(Icons.Rounded.PieChart, "Statistics") { stats = true }
-                        DockItem(Icons.Rounded.CalendarMonth, "Calendar") { navigate(Section.Calendar) }
-                    }
-                }
-                if (collapse >= .5f) {
-                    IconButton(home, Modifier.size(59.dp).graphicsLayer { alpha = collapse * 2f - 1f }) {
-                        Icon(Icons.Rounded.Home, "Home", Modifier.size(29.dp), tint = pink)
-                    }
-                }
+    BoxWithConstraints(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 9.dp)
+        .widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
+        val diameter = (maxWidth * .194f).coerceIn(54.dp, 72.dp)
+        val fullWidth = maxWidth - diameter - 8.dp
+        val button = diameter * .79f
+        if (showSearch) Box(Modifier.align(Alignment.TopEnd).padding(end = (diameter - button) / 2)
+            .size(button).dockSurface().clickable(role = Role.Button, onClick = search),
+            contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(button * .42f).semantics { contentDescription = "Search" }) {
+                val w = size.width
+                drawCircle(Color.White, w * .305f, Offset(w * .37f, w * .37f), style = Stroke(w * .12f))
+                drawLine(Color.White, Offset(w * .59f, w * .59f), Offset(w * .93f, w * .93f), w * .12f, StrokeCap.Round)
             }
         }
-        Box(Modifier.size(59.dp).frost(haze).clip(CircleShape)
-            .clickable(role = Role.Button, onClick = search).semantics { contentDescription = "Search" },
-            contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(28.dp)) {
-                scale(size.width / 28f, pivot = Offset.Zero) {
-                    for (x in listOf(7f, 21f)) {
-                        drawCircle(pink, 5.1f, Offset(x, 17.5f), style = Stroke(2.6f))
-                        val inner = if (x < 14f) x + 2f else x - 2f
-                        drawLine(pink, Offset(x, 12f), Offset(inner, 7.5f), 5f)
-                        drawCircle(pink, 1.8f, Offset(inner, 4.5f))
+        Row(Modifier.fillMaxWidth().padding(top = if (showSearch) button + 11.dp else 0.dp),
+            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(lerp(fullWidth, diameter, collapse)).height(diameter).dockSurface(),
+                contentAlignment = Alignment.CenterStart) {
+                if (collapse < .5f) {
+                    Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true).width(fullWidth)
+                        .graphicsLayer { alpha = 1f - collapse * 2f }
+                        .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        DockItem("Home", action = home)
+                        Box(Modifier.weight(1f)) {
+                            Row { DockItem("Library") { menu = true } }
+                            LibraryMenu(menu, { menu = false }, navigate)
+                        }
+                        DockItem("Statistics", 1.12f) { stats = true }
+                        DockItem("Profile", 1.04f) { navigate(Section.Profile) }
                     }
-                    drawLine(pink, Offset(10f, 12f), Offset(18f, 12f), 3f)
+                } else {
+                    Box(Modifier.fillMaxSize().clickable(role = Role.Button) { if (showSearch) home() else navigate(Section.Profile) }
+                        .semantics { contentDescription = if (showSearch) "Home" else "Profile" }.graphicsLayer { alpha = collapse * 2f - 1f },
+                        contentAlignment = Alignment.Center) { DockGlyph(if (showSearch) "Home" else "Profile") }
+                }
+            }
+            Box(Modifier.size(diameter).dockSurface().clickable(role = Role.Button) {
+                val list = scroll.homeList
+                if (section == Section.Spotlight && list != null) scope.launch { list.animateScrollToItem(0) }
+                else navigate(Section.Spotlight)
+            }.semantics { contentDescription = "Discover" }, contentAlignment = Alignment.Center) {
+                Canvas(Modifier.size(diameter * .48f)) {
+                    scale(size.width / 32f, pivot = Offset.Zero) {
+                        for (x in listOf(7.5f, 24.5f)) {
+                            val inner = if (x < 16f) x + 1f else x - 1f
+                            drawRoundRect(sun, Offset(inner - 3f, 4f), Size(6f, 4f), CornerRadius(1.8f))
+                            drawRoundRect(sun, Offset(inner - 4.5f, 9f), Size(9f, 10f), CornerRadius(2f))
+                            drawCircle(sun, 7.5f, Offset(x, 20.5f))
+                            drawCircle(graphite, 4.6f, Offset(x, 20.5f))
+                        }
+                        drawLine(sun, Offset(11f, 15f), Offset(21f, 15f), 4f)
+                    }
                 }
             }
         }
@@ -168,7 +173,7 @@ internal fun BoxScope.IntervalDock(
 @Composable
 private fun LibraryMenu(open: Boolean, close: () -> Unit, navigate: (Section) -> Unit) {
     GlassMenu(open, close) {
-        listOf(Section.Watchlist, Section.Watched, Section.Favorites).forEach { section ->
+        listOf(Section.Watchlist, Section.Watched, Section.Favorites, Section.Calendar, Section.Explore).forEach { section ->
             GlassItem(text = { Text(section.label) }, onClick = {
                 close()
                 navigate(section)
@@ -178,10 +183,52 @@ private fun LibraryMenu(open: Boolean, close: () -> Unit, navigate: (Section) ->
 }
 
 @Composable
-private fun RowScope.DockItem(icon: ImageVector, label: String, action: () -> Unit) {
-    Column(Modifier.weight(1f).heightIn(min = 59.dp).clip(pill).clickable(role = Role.Button, onClick = action),
+private fun RowScope.DockItem(label: String, weight: Float = 1f, action: () -> Unit) {
+    Column(Modifier.weight(weight).fillMaxHeight().clip(pill).clickable(role = Role.Button, onClick = action),
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, null, Modifier.size(26.dp))
-        Text(label, fontSize = 10.sp, lineHeight = 13.sp, maxLines = 1)
+        DockGlyph(label)
+        Text(label, color = Color.White, fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium,
+            maxLines = 1, softWrap = false)
+    }
+}
+
+@Composable
+private fun DockGlyph(label: String) {
+    Canvas(Modifier.size(29.dp)) {
+        val white = Color.White
+        scale(size.width / 32f, pivot = Offset.Zero) {
+            when (label) {
+                "Home" -> {
+                    for ((x, y) in listOf(9f to 8f, 13f to 5f, 19f to 5f, 23f to 8f, 16f to 8f))
+                        drawCircle(white, 4.1f, Offset(x,y))
+                    drawRoundRect(white, Offset(5.5f, 13f), Size(21f, 2f), CornerRadius(1f))
+                    drawPath(Path().apply {
+                        moveTo(6f,16f); lineTo(26f,16f); lineTo(23.5f,29f)
+                        quadraticTo(23f,31f,21f,31f); lineTo(11f,31f); quadraticTo(9f,31f,8.5f,29f); close()
+                    }, white)
+                    for (x in listOf(11f,21f)) drawLine(graphite, Offset(x,16f), Offset(16f+(x-16f)*.68f,31f),1.1f)
+                }
+                "Library" -> {
+                    for (x in listOf(5f,16f,27f)) {
+                        drawLine(white, Offset(x, if (x == 16f) 2f else 4f),
+                            Offset(16f + (x-16f)*.72f,14f),7.5f,StrokeCap.Round)
+                    }
+                    drawRoundRect(graphite, Offset(0f,12f), Size(32f,19f), CornerRadius(4f))
+                    drawRoundRect(white, Offset(1f,14f), Size(30f,16f), CornerRadius(4f))
+                    drawLine(graphite, Offset(6f,23f), Offset(26f,23f),1.2f)
+                    drawCircle(graphite,2.6f,Offset(18f,23f)); drawCircle(white,1.8f,Offset(18f,23f))
+                }
+                "Statistics" -> {
+                    drawCircle(white,13f)
+                    drawLine(graphite,Offset(16f,2f),Offset(16f,30f),2f)
+                    drawLine(graphite,Offset(16f,16f),Offset(30f,16f),2f)
+                }
+                "Profile" -> {
+                    drawCircle(white,11.8f,style = Stroke(2.2f))
+                    drawCircle(white,4.5f,Offset(16f,13f))
+                    drawOval(white,Offset(8f,20f),Size(16f,8f))
+                }
+            }
+        }
     }
 }

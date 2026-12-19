@@ -38,7 +38,9 @@ internal fun tmdbSeason(response: JSONObject, season: Int): JSONObject {
         if (number > 0 && row.optInt("season_number", season) == season) {
             result.put(number.toString(), JSONObject()
                 .put("name", row.text("name"))
-                .put("image", row.image("still_path", "w300"))
+                .put("image", row.image("still_path", "w500"))
+                .put("score", row.optDouble("vote_average", 0.0).takeIf { it.isFinite() && it > 0 && it <= 10 })
+                .put("votes", row.optInt("vote_count").coerceAtLeast(0))
                 .put("overview", row.text("overview"))
                 .put("date", row.text("air_date")))
         }
@@ -49,7 +51,8 @@ internal fun tmdbSeason(response: JSONObject, season: Int): JSONObject {
 // Only public episode metadata goes on disk. No authentication or watch history.
 internal class SeasonCache(private val directory: File) {
     fun load(provider: Provider, series: Int, season: Int, fetch: () -> JSONObject): JSONObject {
-        val file = File(directory, "${provider.name}-$series-$season.json")
+        val prefix = if (provider == Provider.TMDB) "TMDB-v2" else provider.name
+        val file = File(directory, "$prefix-$series-$season.json")
         val cached = if (file.isFile) runCatching { JSONObject(file.readText()) }.getOrNull() else null
         if (cached != null && System.currentTimeMillis() - file.lastModified() in 0L until 86_400_000L)
             return cached

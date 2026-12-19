@@ -43,7 +43,7 @@ internal fun shortlist(available: List<Service>, market: String): List<Service> 
 
 @Composable
 internal fun GuideBrowser(section: Section, library: Library, lift: PosterLift, open: OpenTitle) {
-    val tv = section == Section.Home && library.homeShows
+    val tv = section == Section.Explore && library.homeShows
     // Keep requests, scroll position and type-specific filters scoped to this feed.
     key(tv) { BrowseFeed(section, tv, library, lift, open) }
 }
@@ -141,7 +141,7 @@ private fun BrowseFeed(section: Section, tv: Boolean, library: Library, lift: Po
         language = ""
         access = ""
     }
-    val home = section == Section.Home && !active && services.isEmpty() && feed == Feed.Popular
+    val home = section == Section.Explore && !active && services.isEmpty() && feed == Feed.Popular
     val accessNames = linkedMapOf("flatrate" to "Subscription", "free|ads" to "Free", "rent" to "Rent", "buy" to "Buy")
     val facets = linkedMapOf(
         "Mood" to mood, "Genre" to genres[genre].orEmpty(), "Awards" to award,
@@ -197,7 +197,7 @@ private fun BrowseFeed(section: Section, tv: Boolean, library: Library, lift: Po
                 }
             }
             serviceError?.let { GlassButton({ retry++ }) { Text("Reload streaming services") } }
-            if (section == Section.Home) HomeTypeMenu(tv, library::chooseHomeShows)
+            if (section == Section.Explore) HomeTypeMenu(tv, library::chooseHomeShows)
             if (settling) {
                 if (!results.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 16.dp), color = pink)
                 return@MovieGrid
@@ -208,7 +208,7 @@ private fun BrowseFeed(section: Section, tv: Boolean, library: Library, lift: Po
             when {
                 personal -> Heading("For you")
                 home -> Heading(if (tv) "Popular TV shows" else "Popular movies")
-                section != Section.Home -> Heading(section.label)
+                section != Section.Explore -> Heading(section.label)
             }
             if (titles.isEmpty() && !results.loading && results.message == null)
                 Text(if (results.more) "No matches on this page. Try more results." else "No matches for these filters.", Modifier.padding(vertical = 12.dp), color = muted)

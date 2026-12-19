@@ -42,12 +42,12 @@ internal fun AmbientArt(url: String) {
 }
 
 @Composable
-internal fun HeroArt(title: Title, url: String, width: Dp, fallback: () -> Unit) {
+internal fun HeroArt(title: Title, url: String, portrait: Boolean, fallback: () -> Unit) {
     AsyncImage(
         model = url, contentDescription = null, contentScale = ContentScale.Crop,
-        alignment = if (url == title.posterUrl) Alignment.TopCenter else Alignment.Center,
+        alignment = if (portrait || url == title.posterUrl) Alignment.TopCenter else Alignment.Center,
         onError = { if (url != title.posterUrl) fallback() },
-        modifier = Modifier.fillMaxWidth().height(width * .85f)
+        modifier = Modifier.fillMaxSize()
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
                 drawContent()
@@ -55,7 +55,7 @@ internal fun HeroArt(title: Title, url: String, width: Dp, fallback: () -> Unit)
                     0f to Color.Black.copy(.19f), .21f to Color.Transparent,
                     .72f to Color.Transparent, 1f to Color.Black.copy(.35f)
                 ))
-                drawRect(Brush.verticalGradient(.83f to Color.Black, 1f to Color.Transparent),
+                drawRect(Brush.verticalGradient(.69f to Color.Black, 1f to Color.Transparent),
                     blendMode = BlendMode.DstIn)
             }
     )
@@ -82,7 +82,7 @@ internal fun TitleLogo(title: Title, width: Dp, liveLogo: String?) {
         if (url != null) {
             // The series logo includes a small subtitle below the two-line wordmark.
             AsyncImage(url, if (loaded) title.name else null,
-                modifier = Modifier.fillMaxWidth(if (knight) .835f else .81f).fillMaxHeight(),
+                modifier = Modifier.fillMaxWidth(if (knight) .835f else .89f).fillMaxHeight(),
                 alignment = if (knight) BiasAlignment(0f, -.32f) else Alignment.Center,
                 contentScale = if (liveLogo == null && (knight || spider)) ContentScale.Crop else ContentScale.Fit,
                 onSuccess = { loaded = true }, onError = { loaded = false })

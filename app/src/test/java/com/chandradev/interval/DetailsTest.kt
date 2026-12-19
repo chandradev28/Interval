@@ -46,6 +46,45 @@ class DetailsTest {
         assertEquals(Progress(true, date, emptySet()), empty.markAll(movie, true, date))
     }
 
+    @Test fun artworkAndVideoNamesFollowTheSelectedMovie() {
+        val movie = JSONObject("""{
+            "id":80002,"title":"Sequel","budget":1250000,"revenue":0,"original_language":"en",
+            "spoken_languages":[{"iso_639_1":"en","english_name":"English"}],
+            "belongs_to_collection":{"id":17,"name":"Saga","poster_path":"/saga.jpg"},
+            "images":{"posters":[{"iso_639_1":"en","file_path":"/text.jpg"},
+                {"iso_639_1":null,"file_path":"/cover.jpg"}]},
+            "videos":{"results":[{"key":"abcdefghijk","type":"Trailer","site":"YouTube","name":"Final Trailer"},
+                {"key":"bad","type":"Trailer","site":"YouTube","name":"Invalid"}]},
+            "reviews":{"results":[{"author":"Jay","content":"A thoughtful sequel.",
+                "author_details":{"avatar_path":"/jay.jpg"}},{"author":"Empty","content":" "}]}
+        }""")
+        val guide = parseGuide(movie, movie.asTitle(false)!!).guide!!
+        assertEquals("https://image.tmdb.org/t/p/w780/cover.jpg", guide.portrait)
+        assertTrue(guide.collection!!.poster!!.endsWith("/saga.jpg"))
+        assertEquals(mapOf("abcdefghijk" to "Final Trailer"), guide.videoNames)
+        assertEquals("Jay", guide.reviews.single().author)
+        assertTrue(guide.reviews.single().avatar!!.endsWith("/jay.jpg"))
+        assertEquals("\$1,250,000", guide.info.toMap()["Budget"])
+        assertNull(guide.info.toMap()["Revenue"])
+        assertEquals("English", guide.info.toMap()["Original Language"])
+    }
+
+    @Test fun showDetailsKeepNetworksSeparateFromStudios() {
+        val show = JSONObject("""{
+            "id":80003,"name":"Series",
+            "networks":[{"id":12,"name":"Network","logo_path":"/network.png"}],
+            "production_companies":[{"id":13,"name":"Studio"}],
+            "content_ratings":{"results":[{"iso_3166_1":"US","rating":"TV-14"}]}
+        }""")
+        val guide = parseGuide(show, show.asTitle(true)!!, "US").guide!!
+        assertEquals(12, guide.networks.single().id)
+        assertEquals(13, guide.studios.single().id)
+        assertEquals("TV-14 · US", guide.info.toMap()["Parental Guide"])
+        assertTrue(guide.reviews.isEmpty())
+        assertTrue(guide.videoNames.isEmpty())
+        assertNull(guide.collection)
+    }
+
     @Test fun seasonPostersAndPeopleKeepTheirOwnIds() {
         val show = JSONObject("""{
             "id":90001,"name":"Example",
@@ -77,6 +116,19 @@ class DetailsTest {
         }}"""), Actor("Sam", null, null, 19))
         assertEquals(listOf("Show","Movie"), info.credits.map { it.title.name })
         assertEquals("Hero · Director", info.credits.last().roles)
+        assertEquals("Hero", info.credits.last().acting)
+        assertEquals("Director", info.credits.last().crew)
+    }
+
+    @Test fun filmographySeparatesPremieresAndUndatedTitles() {
+        val day = java.time.LocalDate.of(2026, 12, 15)
+        fun credit(id: Int, date: String) = Credit(JSONObject("""{"id":$id,"title":"Movie $id","release_date":"$date"}""")
+            .asTitle(false)!!, "Detective")
+        val works = listOf(credit(60001,"2026-12-16"), credit(60002,"2026-12-15"), credit(60003,""))
+        val groups = creditSections(works, "detect", 0, 0, day)
+        assertEquals(listOf("Upcoming", "Released", "Date TBA"), groups.map { it.first })
+        assertEquals(60002, groups[1].second.single().title.tmdbId)
+        assertTrue(creditSections(works, "", 2, 0, day).isEmpty())
     }
 
     @Test fun productionLinksUseCompanyIdsAndUnambiguousFallbackNames() {

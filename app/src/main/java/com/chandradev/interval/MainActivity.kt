@@ -2,8 +2,6 @@ package com.chandradev.interval
 
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -67,6 +65,7 @@ private fun Interval(
     library: Library, exit: () -> Unit
 ) {
     var section by rememberSaveable { mutableStateOf(Section.Home) }
+    var destination by rememberSaveable { mutableStateOf("") }
     var profile by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var origin by remember { mutableStateOf(Rect.Zero) }
@@ -74,13 +73,14 @@ private fun Interval(
     val focus = LocalFocusManager.current
     val navigate: (Section) -> Unit = {
         focus.clearFocus()
-        profile = false
-        section = it
+        profile = it == Section.Profile
+        if (!profile) section = it
     }
     val back: () -> Unit = {
         when {
             selected != null -> selected = null
             profile -> profile = false
+            section == Section.Directory || section == Section.Guide -> navigate(Section.Spotlight)
             section != Section.Home -> navigate(Section.Home)
             else -> exit()
         }
@@ -93,17 +93,28 @@ private fun Interval(
         selected = title.id
     }
     val lift = rememberPosterLift()
-    val haze = remember { HazeState() }
     val dockScroll = remember(section, profile) { DockScroll() }
     Surface(modifier = if (selected != null) Modifier.clearAndSetSemantics {} else Modifier,
         color = ink, contentColor = Color.White) {
         Box(Modifier.fillMaxSize().liftOverlay(lift)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
-            Box(Modifier.fillMaxSize().nestedScroll(dockScroll).hazeSource(haze)) {
+            Box(Modifier.fillMaxSize().nestedScroll(dockScroll)) {
                 CompositionLocalProvider(LocalDockScroll provides dockScroll) {
                     Box(if (profile) Modifier.clearAndSetSemantics {} else Modifier) {
                         holder.SaveableStateProvider(section.name) {
-                            if (section == Section.Search) {
+                            if (section == Section.Home) {
+                                TrackerHome(library, navigate, open)
+                            } else if (section == Section.Spotlight) {
+                                SpotlightHome(library, lift, open, navigate) {
+                                    holder.removeState(Section.Directory.name)
+                                    destination = it
+                                    navigate(Section.Directory)
+                                }
+                            } else if (section == Section.Directory) {
+                                key(destination) {
+                                    HomeDirectory(destination, library, lift, open, back, !profile && selected == null)
+                                }
+                            } else if (section == Section.Search) {
                                 SearchPage(library, back, open)
                             } else {
                                 Browse(section, library, { profile = true }, back, lift, open)
@@ -118,7 +129,7 @@ private fun Interval(
                 }
             }
             if (selected == null) {
-                IntervalDock(haze, dockScroll, library, navigate, section = section.takeUnless { profile })
+                IntervalDock(dockScroll, library, navigate, section = section.takeUnless { profile })
             }
         }
     }
@@ -142,9 +153,9 @@ private fun Browse(
     }
     Column(Modifier.fillMaxSize().topGlow()) {
         MovieHeader(section, onProfile, back)
-        if (section in listOf(Section.Home, Section.Upcoming, Section.Calendar)) {
+        if (section in listOf(Section.Explore, Section.Upcoming, Section.Calendar, Section.Guide)) {
             if (LocalConnections.current.enabled(Provider.TMDB)) {
-                if (section == Section.Calendar) ReleaseCalendar(library, open)
+                if (section == Section.Calendar || section == Section.Guide) ReleaseCalendar(library, open, section == Section.Guide)
                 else GuideBrowser(section, library, lift, open)
             } else {
                 GlassButton(onProfile, Modifier.padding(16.dp)) { Text("Connect TMDB in Profile to browse") }

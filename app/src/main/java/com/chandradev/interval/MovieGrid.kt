@@ -104,11 +104,11 @@ private fun MovieCard(
                     Text(it, fontSize = 12.sp, color = Color.White)
                 }
             }
-            if (tracked.series && tracked.facts.episodes.isNotEmpty() && progress.episodes.isNotEmpty() && !progress.watched) {
+            if (tracked.series && tracked.facts.episodes.isNotEmpty() && progress.regularCount > 0 && !progress.watched) {
                 Box(Modifier.padding(top = 7.dp).fillMaxWidth().height(3.dp).clip(pill)
                     .background(Color.White.copy(.12f))) {
                     Box(Modifier.fillMaxHeight()
-                        .fillMaxWidth(progress.episodes.size.toFloat() / tracked.facts.episodes.size)
+                        .fillMaxWidth(progress.regularCount.toFloat() / tracked.facts.episodes.size)
                         .background(lavender))
                 }
             }
@@ -129,7 +129,7 @@ private fun Bookmark(title: Title, saved: Boolean, library: Library, lift: Poste
 
 internal fun Title.caption(progress: Progress): String = when {
     series && progress.watched -> if (facts.ongoing) "Up to date" else "Completed"
-    series && progress.episodes.isNotEmpty() -> "${progress.episodes.size}/${facts.episodes.size} episodes"
+    series && progress.regularCount > 0 -> "${progress.regularCount}/${facts.episodes.size} episodes"
     listing?.upcoming == true -> facts.date
     series && facts.seasons.isEmpty() -> listOfNotNull(year.takeIf { it > 0 }?.toString(), genre).joinToString(" · ")
     series -> "$year · ${facts.seasons.size} ${if (facts.seasons.size == 1) "season" else "seasons"}"

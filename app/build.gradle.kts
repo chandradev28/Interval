@@ -11,8 +11,8 @@ android {
         applicationId = "com.chandradev.interval"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.7.3"
+        versionCode = 14
+        versionName = "0.8.0"
         manifestPlaceholders["appLabel"] = "Interval"
     }
     val previewKeystore = System.getenv("INTERVAL_PREVIEW_KEYSTORE")
@@ -48,7 +48,6 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
-    implementation("dev.chrisbanes.haze:haze:1.5.2")
     implementation("io.coil-kt.coil3:coil-compose:3.2.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.2.0")
     testImplementation("junit:junit:4.13.2")

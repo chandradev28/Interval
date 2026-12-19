@@ -32,7 +32,7 @@ internal fun ProviderPage(connections: Connections, back: () -> Unit) {
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             PageHeader("API keys", back)
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, bottom = 106.dp),
+                .padding(start = 16.dp, end = 16.dp, bottom = 175.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("Connect TMDB for discovery, cast and trailers. Add other sources for ratings and episode names.",
                     color = muted, fontSize = 14.sp, lineHeight = 20.sp)
@@ -63,11 +63,13 @@ private fun ProviderCard(
     val accent = when (provider) {
         Provider.TMDB -> Color(0xff64d7e8)
         Provider.MDBLIST -> Color(0xffffc773)
+        Provider.SERIESGRAPH -> Color(0xff67e1ae)
         Provider.TVDB -> Color(0xff82dcac)
     }
     val icon = when (provider) {
         Provider.TMDB -> Icons.Rounded.Movie
         Provider.MDBLIST -> Icons.Rounded.Star
+        Provider.SERIESGRAPH -> Icons.Rounded.BarChart
         Provider.TVDB -> Icons.Rounded.Tv
     }
     val shape = RoundedCornerShape(21.dp)
@@ -125,7 +127,7 @@ private fun ProviderCard(
                 HorizontalDivider(color = Color.White.copy(.1f))
                 if (saved) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Use for title details", modifier = Modifier.weight(1f), fontSize = 15.sp)
+                        Text(if (provider == Provider.SERIESGRAPH) "Use for episode ratings" else "Use for title details", modifier = Modifier.weight(1f), fontSize = 15.sp)
                         GlassSwitch(active, { connections.enable(provider, it) }, enabled = !busy)
                     }
                 }
@@ -142,6 +144,9 @@ private fun ProviderCard(
                         pin = it
                         message = null
                     }
+                    if (provider == Provider.SERIESGRAPH) Text(
+                        "Series Graph scores appear first. TMDB fills in missing episode ratings.",
+                        fontSize = 13.sp, color = muted)
                     if (provider == Provider.TMDB) Text("Paste a v3 API key or API read access token. A Bearer prefix is optional.",
                         fontSize = 12.sp, color = muted)
                     GlassButton(onClick = {

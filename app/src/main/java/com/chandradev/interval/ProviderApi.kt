@@ -13,6 +13,7 @@ import javax.net.ssl.HttpsURLConnection
 internal enum class Provider(val label: String, val summary: String, val website: String) {
     TMDB("TMDB", "Synopses, scores and backdrops", "https://www.themoviedb.org/settings/api"),
     MDBLIST("MDBList", "Ratings, awards and nominations", "https://mdblist.com/preferences/"),
+    SERIESGRAPH("Series Graph", "Episode ratings and vote counts", "https://seriesgraph.com/developers"),
     TVDB("TheTVDB", "Series information, episode names and artwork", "https://thetvdb.com/api-information")
 }
 
@@ -189,8 +190,18 @@ internal object ProviderApi {
             ?: throw ProviderFailure("Sign-in failed. Check the key and subscriber PIN.")
     }
 
+    fun seriesGraph(credential: Credential, show: Int): JSONObject {
+        require(show > 0)
+        if (credential.key.isBlank() || credential.key.any { it.isWhitespace() || it.isISOControl() })
+            throw ProviderFailure("Check your Series Graph API key.")
+        return request("https://api.seriesgraph.com/v1/shows/$show/episodes", bearer = credential.key)
+    }
+
     fun verify(provider: Provider, credential: Credential) {
         val ok = when (provider) {
+            Provider.SERIESGRAPH -> seriesGraph(credential, 1396).let {
+                it.optJSONObject("show")?.optInt("tmdb_id") == 1396 && it.optJSONArray("episodes") != null
+            }
             Provider.TMDB -> tmdb(credential, "authentication").optBoolean("success")
             Provider.MDBLIST -> mdb(credential, "movie", "tt0137523").optJSONArray("ratings") != null
             Provider.TVDB -> request("https://api4.thetvdb.com/v4/series/81189", tvLogin(credential))
@@ -202,6 +213,7 @@ internal object ProviderApi {
     fun load(provider: Provider, credential: Credential, title: Title, market: String): Enrichment {
         fun externalId() = title.facts.imdb?.takeIf { it.matches(Regex("tt[0-9]+")) }
         return when (provider) {
+            Provider.SERIESGRAPH -> error("Episode ratings are requested from the Episodes tab")
             Provider.TMDB -> fetchGuide(credential, title, market)
             Provider.MDBLIST -> {
                 val id = externalId() ?: return Enrichment()

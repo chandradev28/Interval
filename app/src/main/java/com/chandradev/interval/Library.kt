@@ -18,13 +18,18 @@ internal data class Progress(
     val date: String?,
     val episodes: Set<String>
 ) {
+    val regularCount get() = episodes.count { !it.startsWith("S0E") }
+    private fun specials() = episodes.filterTo(mutableSetOf()) { it.startsWith("S0E") }
+
     fun markAll(facts: TitleFacts, complete: Boolean, today: String) =
-        if (complete) Progress(true, today, facts.episodes) else Progress(false, null, emptySet())
+        if (complete) Progress(true, today, facts.episodes + specials()) else Progress(false, null, specials())
 
     fun toggleEpisode(facts: TitleFacts, key: String, today: String): Progress {
+        if (key.startsWith("S0E") && (key.drop(3).toIntOrNull() ?: 0) > 0)
+            return copy(episodes = episodes.toggle(key))
         require(key in facts.episodes)
         val next = episodes.toggle(key)
-        val complete = next == facts.episodes
+        val complete = next.containsAll(facts.episodes)
         return Progress(complete, if (complete) today else null, next)
     }
 }
@@ -171,6 +176,16 @@ internal class Library(private val prefs: SharedPreferences) {
 
     private val progressUpdates = mutableStateMapOf<String, Progress>()
     private fun ids(key: String) = prefs.getStringSet(key, null).orEmpty().toSet()
+    var likedProfiles by mutableStateOf(ids("liked-profiles"))
+        private set
+
+    fun toggleProfile(id: String) {
+        likedProfiles = likedProfiles.toggle(id)
+        prefs.edit().putStringSet("liked-profiles", likedProfiles).apply()
+    }
+
+    fun lastViewed(id: String) = prefs.getLong("viewed-$id", 0L)
+
     var saved by mutableStateOf(ids("saved"))
         private set
     var watched by mutableStateOf(ids("watched"))
@@ -201,14 +216,21 @@ internal class Library(private val prefs: SharedPreferences) {
         progressUpdates[title.id]?.let { return it }
         val complete = title.id in watched
         // Older app versions only stored a whole-show watched flag.
-        val episodes = if (complete) title.facts.episodes else ids("episodes-${title.id}")
+        val stored = ids("episodes-${title.id}")
+        val episodes = if (complete) title.facts.episodes + stored.filter { it.startsWith("S0E") } else stored
         return Progress(complete, prefs.getString("date-${title.id}", null), episodes)
     }
 
     fun record(id: String, value: Progress) {
+        val previous = progressUpdates[id]?.episodes ?: ids("episodes-$id")
+        val timestamp = when {
+            value.watched || (value.episodes - previous).isNotEmpty() -> System.currentTimeMillis()
+            value.episodes.isEmpty() -> 0L
+            else -> lastViewed(id)
+        }
         progressUpdates[id] = value
         watched = if (value.watched) watched + id else watched - id
-        prefs.edit().putStringSet("watched", watched)
+        prefs.edit().putLong("viewed-$id", timestamp).putStringSet("watched", watched)
             .putStringSet("episodes-$id", value.episodes)
             .putString("date-$id", value.date).apply()
     }

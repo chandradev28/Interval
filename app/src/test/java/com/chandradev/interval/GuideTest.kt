@@ -6,6 +6,32 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GuideTest {
+    @Test fun homeFeedsKeepTheirMediaTypesAndReleaseWindows() {
+        val day = LocalDate.of(2026, 12, 31)
+        val paths = HomeShelf.entries.associateWith {
+            Discover(tv = it.shows, shelf = it, market = "IN").path(day)
+        }
+        assertEquals(6, paths.values.distinct().size)
+        assertEquals(3, HomeShelf.entries.count { it.shows })
+        assertTrue(paths.getValue(HomeShelf.Films).startsWith("trending/movie/day?"))
+        assertTrue(paths.getValue(HomeShelf.Series).startsWith("trending/tv/day?"))
+        assertEquals("movie/now_playing?region=IN", paths.getValue(HomeShelf.Cinema))
+        assertTrue(paths.getValue(HomeShelf.Air).startsWith("tv/on_the_air?"))
+        assertEquals("movie/upcoming?region=IN", paths.getValue(HomeShelf.Soon))
+        assertTrue(paths.getValue(HomeShelf.Premieres).contains("first_air_date.gte=2027-01-01"))
+    }
+
+    @Test fun browseRoutesApplyTheSelectedFilter() {
+        val network = directoryRequest(Directory.Network, 49, false, "IN").path()
+        assertTrue(network.startsWith("discover/tv?") && network.contains("with_networks=49"))
+        assertTrue(directoryRequest(Directory.Year, 1999, false, "IN").path().contains("primary_release_year=1999"))
+        assertTrue(directoryRequest(Directory.Year, 2001, true, "IN").path().contains("first_air_date_year=2001"))
+        assertTrue(directoryRequest(Directory.Genre, 18, true, "IN").path().contains("with_genres=18"))
+        assertTrue(directoryRequest(Directory.Studio, 420, false, "IN").path().contains("with_companies=420"))
+        val platform = directoryRequest(Directory.Platform, 15, true, "US").path()
+        assertTrue(platform.contains("watch_region=US") && platform.contains("with_watch_providers=15"))
+    }
+
     @Test fun understandsBothTypesOfPastedTmdbCredentials() {
         val hex = "a1".repeat(16)
         assertEquals(hex, normalizeTmdb("  api_key=${hex.uppercase()}\u200b "))

@@ -6,8 +6,9 @@ import java.util.Locale
 import org.json.JSONObject
 
 internal data class Actor(val name: String, val role: String?, val photo: String?, val id: Int?)
-internal data class SeasonArt(val number: Int, val name: String, val poster: String?, val year: String?)
-internal data class MovieCollection(val id: Int, val name: String)
+internal data class SeasonArt(val number: Int, val name: String, val poster: String?, val year: String?, val count: Int = 0)
+internal data class MovieCollection(val id: Int, val name: String, val poster: String? = null, val backdrop: String? = null)
+internal data class TitleReview(val author: String, val body: String, val avatar: String?)
 internal data class Studio(val name: String, val logo: String?, val id: Int? = null)
 internal data class Service(val id: Int, val name: String, val logo: String?, val market: String = "IN")
 internal data class Offer(val kind: String, val service: Service)
@@ -20,10 +21,14 @@ internal data class Guide(
     val logo: String?,
     val info: List<Pair<String, String>>,
     val related: List<Title>,
-    val reviews: List<Pair<String, String>>,
+    val reviews: List<TitleReview>,
     val crew: List<Actor>,
     val seasons: List<SeasonArt>,
-    val collection: MovieCollection?
+    val collection: MovieCollection?,
+    val networks: List<Studio>,
+    val videoNames: Map<String, String>,
+    val specials: SeasonArt?,
+    val portrait: String?
 ) {
     val trailer get() = trailers.firstOrNull()
 }
@@ -61,7 +66,7 @@ internal fun parseGuide(json: JSONObject, original: Title, market: String = "IN"
     val people = json.optJSONObject("aggregate_credits") ?: json.optJSONObject("credits")
     fun JSONObject.person(role: String?): Actor? {
         val name = text("name") ?: return null
-        return Actor(name, role, image("profile_path", "w342"), optInt("id").takeIf { it > 0 })
+        return Actor(name, role, image("profile_path", "w500"), optInt("id").takeIf { it > 0 })
     }
     val creators = if (tv) json.rows("created_by").mapNotNull { it.person("Creator") } else emptyList()
     val productionTeam = people?.rows("crew").orEmpty().flatMap { entry ->
@@ -76,8 +81,12 @@ internal fun parseGuide(json: JSONObject, original: Title, market: String = "IN"
     }
     val collection = if (tv) null else json.optJSONObject("belongs_to_collection")?.let {
         val id = it.optInt("id")
-        if (id > 0) MovieCollection(id, it.text("name") ?: "Collection") else null
+        if (id > 0) MovieCollection(id, it.text("name") ?: "Collection",
+            it.image("poster_path", "w780"), it.image("backdrop_path", "w1280")) else null
     }
+    val specials = json.rows("seasons").firstOrNull {
+        it.optInt("season_number", -1) == 0 && it.optInt("episode_count") > 0
+    }?.let { SeasonArt(0, "Specials", it.image("poster_path", "w500"), null, it.optInt("episode_count").coerceAtMost(10000)) }
     val seasonArt = json.rows("seasons").mapNotNull {
         val number = it.optInt("season_number")
         if (number !in 1..500) return@mapNotNull null
@@ -92,7 +101,16 @@ internal fun parseGuide(json: JSONObject, original: Title, market: String = "IN"
     val trailers = videos.filter {
         it.text("site") == "YouTube" && it.text("type") in listOf("Trailer", "Teaser") && videoId.matches(it.optString("key"))
     }.sortedByDescending { (if (it.text("type") == "Trailer") 4 else 0) + (if (it.optBoolean("official")) 2 else 0) + (if (it.text("iso_639_1") == "en") 1 else 0) }
-        .mapNotNull { it.text("key") }.distinct().take(3)
+        .mapNotNull { it.text("key") }.distinct().take(12)
+    val videoNames = videos.filter { it.optString("key") in trailers && it.text("site") == "YouTube" }
+        .associate { it.optString("key") to (it.text("name") ?: it.text("type") ?: "Trailer") }
+    val networks = json.rows("networks").mapNotNull {
+        Studio(it.text("name") ?: return@mapNotNull null, it.image("logo_path", "w300"),
+            it.optInt("id").takeIf { id -> id > 0 })
+    }.distinctBy { it.name }
+    val portrait = json.optJSONObject("images")?.rows("posters")?.firstOrNull {
+        it.isNull("iso_639_1") && it.text("file_path")?.startsWith("/") == true
+    }?.image("file_path", "w780")
     val studios = json.rows("production_companies").mapNotNull {
         Studio(it.text("name") ?: return@mapNotNull null, it.image("logo_path", "w300"),
             it.optInt("id").takeIf { id -> id > 0 })
@@ -129,29 +147,43 @@ internal fun parseGuide(json: JSONObject, original: Title, market: String = "IN"
         year = first?.take(4)?.toIntOrNull() ?: original.year
     )
     val cert = if (tv) json.optJSONObject("content_ratings")?.rows("results")
-        ?.firstOrNull { it.text("iso_3166_1") == "IN" }?.text("rating")
+        ?.firstOrNull { it.text("iso_3166_1") == market }?.text("rating")
     else json.optJSONObject("release_dates")?.rows("results")
-        ?.firstOrNull { it.text("iso_3166_1") == "IN" }?.rows("release_dates")?.firstNotNullOfOrNull { it.text("certification") }
+        ?.firstOrNull { it.text("iso_3166_1") == market }?.rows("release_dates")?.firstNotNullOfOrNull { it.text("certification") }
     val next = json.optJSONObject("next_episode_to_air")
     val info = buildList {
         json.text("status")?.let { add("Status" to it) }
         if (next != null) displayDate(next.text("air_date"))?.let {
             add("Next episode" to "S${next.optInt("season_number")} E${next.optInt("episode_number")} · $it")
         }
-        json.names("spoken_languages", "english_name")?.let { add("Languages" to it) }
+        cert?.let { add("Parental Guide" to "$it · $market") }
+        json.text("original_language")?.let { code ->
+            val language = json.rows("spoken_languages").firstOrNull { it.text("iso_639_1") == code }
+                ?.text("english_name") ?: Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH)
+            if (language.isNotBlank()) add("Original Language" to language)
+        }
+        if (!tv) {
+            for ((key, label) in listOf("budget" to "Budget", "revenue" to "Revenue")) {
+                val amount = json.optLong(key)
+                if (amount > 0) add(label to ("\$" + String.format(Locale.US, "%,d", amount)))
+            }
+        }
         json.names("production_countries")?.let { add("Country" to it) }
-        cert?.let { add("Certificate in India" to it) }
     }
     val related = json.optJSONObject("recommendations")?.rows("results").orEmpty().mapNotNull {
         it.asTitle(tv)
     }.filter { it.id != original.id }.distinctBy { it.id }.take(12)
     val reviews = json.optJSONObject("reviews")?.rows("results").orEmpty().mapNotNull {
         val text = it.text("content") ?: return@mapNotNull null
-        (it.text("author") ?: "Reviewer") to text.take(5000)
+        val avatar = it.optJSONObject("author_details")?.text("avatar_path")
+            ?.takeIf { path -> path.startsWith("/") && ':' !in path }
+            ?.let { path -> "https://image.tmdb.org/t/p/w185$path" }
+        TitleReview(it.text("author") ?: "Reviewer", text.take(5000), avatar)
     }.take(10)
     val link = region?.text("link")?.takeIf { it.startsWith("https://www.themoviedb.org/") }
     return Enrichment(title.overview, originalTitle, facts.backdropOverride, rating, title = title,
-        guide = Guide(cast, offers, link, trailers, studios, logo, info, related, reviews, crew, seasonArt, collection))
+        guide = Guide(cast, offers, link, trailers, studios, logo, info, related, reviews, crew, seasonArt, collection,
+            networks, videoNames, specials, portrait))
 }
 
 internal fun fetchGuide(key: Credential, title: Title, market: String): Enrichment {

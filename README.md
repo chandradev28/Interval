@@ -4,9 +4,9 @@ An Android movie and TV tracker built with Kotlin, Jetpack Compose and Coil.
 
 Tap any poster to expand it into full-screen details. Hold a grid card to lift it, drag it across the screen, and release to spring back. The bookmark saves a title to the watchlist. The heart on the details page adds it to Favorites. Both lists, ratings, watched dates and episode progress are stored on this device.
 
-Search under Movies for **Spider-Man** or under Shows for **A Knight of the Seven Kingdoms**. Tap a star to rate a title or open the three-dot menu to clear the rating. For shows, switch to Episodes to track individual episodes. Completing every episode marks the series watched.
+Search under Movies for **Spider-Man** or under Shows for **A Knight of the Seven Kingdoms**. Tap Add to Library to bookmark a title. The arrow beside it opens watched status, star ratings and taste preferences. For shows, switch to Episodes to track individual episodes. Completing every episode marks the series watched.
 
-Tap the profile icon to edit your name, view your library, choose a location or manage audience scores, watched titles and poster motion. The city picker changes the sample selections in Search without using GPS. The built-in catalog is available before you connect TMDB. See the [streaming guide notes](STREAMING.md) for the discovery and detail flows.
+Home shows your tracked movies and shows, upcoming releases and recent viewing. Use the gear to open settings. Tap the yellow binoculars to explore trending titles, theatrical releases, upcoming premieres and TV schedules. The magnifier above the binoculars opens Search. Library includes Calendar and Discover filters. Open Profile to connect TMDB and load the Home screen. See the [streaming guide notes](STREAMING.md) for the discovery and detail flows.
 
 ## Optional data sources
 
@@ -14,6 +14,7 @@ Open **Profile → Settings → API keys**. Expand a provider and select **Verif
 
 - TMDB accepts a v3 key or read access token. It powers live discovery, search, posters, cast, related titles, trailers, reviews, episodes, and Indian watch providers via JustWatch.
 - MDBList adds ratings for the matching IMDb ID. Turning off audience scores also skips these requests.
+- [Series Graph](https://seriesgraph.com/developers) supplies episode ratings. Missing scores fall back to TMDB. The chart averages rated regular episodes equally and excludes specials. Tap a cell to inspect the rating and votes, or share the visible chart page. Tap a thumbnail to toggle watched status and tap the episode title to read its synopsis.
 - TheTVDB accepts a v4 key and an optional subscriber PIN. It fills in series information and episode names for existing season and episode numbers.
 
 TMDB uses its authentication endpoint. The other services verify a known movie or series. Key entry is masked, and screenshots are allowed. Each service receives only its own credential. TMDB receives search queries and filters when enabled. Details are cached in memory for an hour, and tracked titles retain local metadata. Pausing a provider stops new requests to it. Uninstalling clears local credentials.
@@ -40,6 +41,6 @@ The Preview workflow reads the debug keystore from the repository secret `INTERV
 
 Posters and title art load over the network from [District](https://www.district.in/movies), [MetaHub](https://images.metahub.space/), [Box Office Türkiye](https://boxofficeturkiye.com/film/orumcek-adam-yepyeni-bir-gun--2017660/box-office) and [TMDB](https://www.themoviedb.org/). This product uses the TMDB API but is not endorsed or certified by TMDB.
 
-The dock uses [Haze](https://github.com/chrisbanes/haze) for background blur with a translucent fallback. The screen also uses a low-resolution copy of the artwork for ambient color.
+Title details use a low-resolution copy of the artwork for ambient color.
 
 [Outfit](https://github.com/Outfitio/Outfit-Fonts) is distributed under the [SIL Open Font License](app/src/main/assets/Outfit-OFL.txt).

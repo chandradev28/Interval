@@ -1,0 +1,262 @@
+package com.chandradev.interval
+
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.*
+import java.time.LocalDate
+
+internal enum class HomeShelf(val label: String, val shows: Boolean) {
+    Films("Trending Movies", false), Series("Trending Shows", true),
+    Cinema("Out in Theaters", false), Air("On The Air", true),
+    Soon("Upcoming Movies", false), Premieres("Upcoming Shows", true);
+
+    fun path(today: LocalDate, market: String): String = when (this) {
+        Films -> "trending/movie/day?language=en-US"
+        Series -> "trending/tv/day?language=en-US"
+        Cinema -> "movie/now_playing?region=$market"
+        Air -> "tv/on_the_air?timezone=${encoded(java.time.ZoneId.systemDefault().id)}"
+        Soon -> "movie/upcoming?region=$market"
+        Premieres -> "discover/tv?first_air_date.gte=${today.plusDays(1)}&first_air_date.lte=${today.plusDays(180)}&sort_by=popularity.desc&include_adult=false"
+    }
+}
+
+internal enum class Directory(val label: String, val icon: ImageVector) {
+    Year("Year", Icons.Rounded.CalendarMonth), Genre("Genre", Icons.Rounded.Category),
+    Platform("Platform", Icons.Rounded.LiveTv), Collection("Collection", Icons.Rounded.Folder),
+    Network("TV Network", Icons.Rounded.SettingsInputAntenna), Studio("Studio", Icons.Rounded.Apartment)
+}
+
+@Composable
+internal fun SpotlightHome(library: Library, lift: PosterLift, onOpen: OpenTitle,
+    navigate: (Section) -> Unit, browse: (String) -> Unit) {
+    if (!LocalConnections.current.enabled(Provider.TMDB)) {
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            GlassButton({ navigate(Section.Profile) }) { Text("Connect TMDB to explore") }
+        }
+        return
+    }
+    val list = rememberLazyListState()
+    val dock = LocalDockScroll.current
+    DisposableEffect(list, dock) {
+        dock.homeList = list
+        onDispose { if (dock.homeList === list) dock.homeList = null }
+    }
+    val rows = linkedMapOf<HomeShelf, Results>()
+    for (shelf in HomeShelf.entries) {
+        val data = rememberResults(Discover(tv = shelf.shows, shelf = shelf, market = library.market))
+        if (data != null) rows[shelf] = data
+    }
+    val films = rows[HomeShelf.Films]?.titles.orEmpty()
+    val shows = rows[HomeShelf.Series]?.titles.orEmpty()
+    val features = remember(films, shows) {
+        (0..3).flatMap { listOfNotNull(films.getOrNull(it), shows.getOrNull(it)) }
+            .filter { it.poster.isNotEmpty() }.take(7)
+    }
+    LazyColumn(Modifier.fillMaxSize().background(Color.Black), state = list,
+        contentPadding = PaddingValues(bottom = 186.dp)) {
+        item("feature") {
+            if (features.isNotEmpty()) Spotlight(features, library.reduceMotion, onOpen)
+            else Box(Modifier.fillMaxWidth().statusBarsPadding().height(160.dp), contentAlignment = Alignment.Center) {
+                if (rows.values.any { it.loading }) CircularProgressIndicator(color = sun)
+                else GlassButton({ rows.values.forEach { it.retry() } }) { Text("Reload Home") }
+            }
+        }
+        items(rows.keys.toList(), key = { it.name }) { shelf ->
+            val data = rows.getValue(shelf)
+            Row(Modifier.padding(start = 16.dp).clickable { browse(shelf.name) }.heightIn(min = 44.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(shelf.label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                Icon(Icons.Rounded.ChevronRight, "View all", Modifier.size(20.dp), tint = Color.Gray)
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val fraction = when (library.posterSize) {
+                    PosterSize.Small -> .26f
+                    PosterSize.Medium -> .31f
+                    PosterSize.Large -> .345f
+                }
+                val width = minOf(maxWidth, 530.dp) * fraction
+                if (data.titles.isEmpty()) {
+                    Box(Modifier.fillMaxWidth().height(width * 1.5f), contentAlignment = Alignment.Center) {
+                        when {
+                            data.loading -> CircularProgressIndicator(Modifier.size(24.dp), color = sun)
+                            data.message != null -> GlassButton(data::retry) { Text("Retry · ${shelf.label}") }
+                            else -> Text("No titles listed", color = muted)
+                        }
+                    }
+                } else LazyRow(contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    itemsIndexed(data.titles, key = { _, t -> t.id }) { i, title ->
+                        val bounds = remember(title.id) { mutableStateOf(Rect.Zero) }
+                        val drag = if (library.reduceMotion) Modifier else Modifier.liftable("${shelf.name}-${title.id}", lift)
+                        Box(Modifier.width(width).aspectRatio(2f / 3f).posterBounds(bounds).then(drag)
+                            .clip(RoundedCornerShape(library.posterRadius.coerceAtMost(10).dp))
+                            .semantics { contentDescription = title.name }
+                            .clickable { if (lift.card == null) onOpen(title, bounds.value) }) {
+                            Poster(title, Modifier.fillMaxSize())
+                            if (title.poster.isBlank()) Text(title.name, Modifier.align(Alignment.BottomStart).padding(8.dp), fontSize = 13.sp)
+                            if (shelf == HomeShelf.Films || shelf == HomeShelf.Series) {
+                                Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Black.copy(.48f), .25f to Color.Transparent)))
+                                Text("${i+1}", Modifier.padding(start = 8.dp, top = 3.dp), fontWeight = FontWeight.Bold,
+                                    color = Color(0xffffcd7b), fontSize = 21.sp)
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(23.dp))
+        }
+        items(Directory.entries.toList(), key = { it.name }) { kind ->
+            val posters = rows.values.flatMap { it.titles.take(6) }.filter { it.poster.isNotEmpty() }.distinctBy { it.id }
+            val images = List(4) { posters.getOrNull((kind.ordinal * 4 + it) % posters.size.coerceAtLeast(1))?.posterUrl }.filterNotNull()
+            BrowseCard(kind, images, library.reduceMotion) { browse(kind.name) }
+        }
+        item { GuideCard { navigate(Section.Guide) } }
+    }
+}
+
+@Composable
+private fun Spotlight(titles: List<Title>, reduced: Boolean, onOpen: OpenTitle) {
+    val pager = rememberPagerState { titles.size }
+    val dragging by pager.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(titles, reduced, dragging) {
+        if (reduced || dragging || titles.size < 2) return@LaunchedEffect
+        while (isActive) {
+            delay(7000)
+            if (!pager.isScrollInProgress) {
+                pager.animateScrollToPage((pager.currentPage + 1) % titles.size, animationSpec = tween(650))
+            }
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+        val width = maxWidth.coerceAtMost(480.dp)
+        HorizontalPager(pager, Modifier.fillMaxWidth().height(width * 1.39f),
+            contentPadding = PaddingValues(horizontal = maxWidth * .05f), pageSpacing = 2.dp,
+            key = { titles[it].id }) { page ->
+            val title = titles[page]
+            val connections = LocalConnections.current
+            var cover by remember(title.id) { mutableStateOf<String?>(null) }
+            var logo by remember(title.id) { mutableStateOf<String?>(null) }
+            LaunchedEffect(title.id, connections.revision) {
+                val type = if (title.series) "tv" else "movie"
+                try {
+                    val images = connections.query("$type/${title.tmdbId}/images?include_image_language=en,null")
+                    cover = images.rows("posters").firstOrNull { it.isNull("iso_639_1") }?.image("file_path", "w780")
+                    logo = images.rows("logos").firstOrNull { it.text("iso_639_1") == "en" &&
+                        it.text("file_path")?.endsWith(".png") == true }?.image("file_path", "w500")
+                } catch (e: CancellationException) { throw e } catch (_: Exception) { /* use title art */ }
+            }
+            val bounds = remember(title.id) { mutableStateOf(Rect.Zero) }
+            Box(Modifier.fillMaxSize().posterBounds(bounds).clickable { onOpen(title, bounds.value) }) {
+                AsyncImage(cover ?: title.posterUrl, title.name, Modifier.matchParentSize(),
+                    contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
+                    onError = { cover = null })
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                    0f to Color.Black.copy(.35f), .24f to Color.Transparent, .47f to Color.Transparent,
+                    .76f to Color.Black.copy(.84f), .93f to Color.Black)))
+                Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 58.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    TitleLogo(title, width, logo)
+                    if (title.overview.isNotBlank()) Text(title.overview, Modifier.padding(top = 9.dp, start = 15.dp, end = 15.dp),
+                        fontSize = 15.sp, lineHeight = 18.sp, textAlign = TextAlign.Center, maxLines = 3,
+                        overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        Row(Modifier.padding(bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            repeat(titles.size) { i ->
+                val active = i == pager.currentPage
+                val size by animateDpAsState(if (active) 23.dp else 6.dp, tween(if (reduced) 0 else 220), label = "Feature dot")
+                Box(Modifier.size(size, 6.dp).background(if (active) Color.White else Color.DarkGray, pill))
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrowseCard(kind: Directory, posters: List<String>, reduced: Boolean, action: () -> Unit) {
+    val input = remember { MutableInteractionSource() }
+    val pressed by input.collectIsPressedAsState()
+    val spread by animateFloatAsState(if (pressed && !reduced) 1.3f else 1f, label = "Fan")
+    val branding = kind in listOf(Directory.Network, Directory.Studio, Directory.Platform)
+    val logos = if (branding || kind == Directory.Collection) previewImages(kind) else emptyList()
+    val images = if (logos.size >= 3) logos.take(4) else posters
+    Row(Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().height(96.dp)
+        .clip(RoundedCornerShape(17.dp)).background(Color(0xff212123))
+        .clickable(interactionSource = input, indication = null, role = Role.Button, onClick = action)
+        .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(48.dp).background(sun.copy(.12f), RoundedCornerShape(13.dp)),
+            contentAlignment = Alignment.Center) {
+            Icon(kind.icon, null, Modifier.size(24.dp), tint = sun)
+        }
+        Text("Browse by\n${kind.label}", Modifier.weight(1f).padding(start = 12.dp),
+            fontWeight = FontWeight.SemiBold, fontSize = 17.sp, lineHeight = 21.sp, maxLines = 3)
+        Box(Modifier.width(114.dp), contentAlignment = Alignment.Center) {
+            images.forEachIndexed { i, image ->
+                val index = i - (images.size - 1) / 2f
+                val logo = branding && logos.size >= 3
+                Box(Modifier.offset(x = (index * 21 * spread).dp).graphicsLayer {
+                    rotationZ = index * 10f * spread
+                    translationY = kotlin.math.abs(index) * 2.dp.toPx()
+                    shadowElevation = 5.dp.toPx()
+                    shape = RoundedCornerShape(7.dp)
+                    clip = true
+                }.size(50.dp, 74.dp).background(if (logo && kind != Directory.Platform) Color.White else Color.Black)) {
+                    AsyncImage(image, null, Modifier.fillMaxSize().padding(if (logo) 4.dp else 0.dp),
+                        contentScale = if (logo) ContentScale.Fit else ContentScale.Crop)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuideCard(action: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)
+        .clip(RoundedCornerShape(17.dp)).background(Color(0xff212123)).clickable(onClick = action)
+        .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("TV Guide", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Text("Episodes and premieres", color = muted, fontSize = 13.sp)
+        }
+        val logos = previewImages(Directory.Network)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            repeat(3) { line ->
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Box(Modifier.size(30.dp, 18.dp).clip(RoundedCornerShape(3.dp)).background(Color.White),
+                        contentAlignment = Alignment.Center) {
+                        val image = logos.getOrNull(line)
+                        if (image != null) AsyncImage(image, null, Modifier.fillMaxSize().padding(2.dp))
+                        else Icon(Icons.Rounded.Tv, null, Modifier.size(14.dp), tint = ink)
+                    }
+                    for (i in 0..2) Box(Modifier.size(if (i == 1) 34.dp else 22.dp, 18.dp)
+                        .background(if (i == listOf(1,0,1)[line]) sun else sun.copy(.15f), RoundedCornerShape(4.dp)))
+                }
+            }
+        }
+    }
+}

@@ -14,10 +14,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -29,32 +31,204 @@ internal fun Heading(text: String) {
     Text(text, Modifier.padding(top = 21.dp, bottom = 9.dp), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
 }
 
+private val subtext = Color.White.copy(.69f)
+
 @Composable
-internal fun Availability(guide: Guide, market: String) {
-    val country = if (market == "US") "the US" else "India"
+private fun DetailLine(icon: ImageVector, label: String, content: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(start = 17.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(15.dp)) {
+        Icon(icon, null, Modifier.size(20.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun ValueLine(icon: ImageVector, label: String, value: String?) {
+    if (!value.isNullOrBlank()) DetailLine(icon, label) {
+        Text(value, Modifier.padding(end = 14.dp), fontSize = 13.sp, lineHeight = 17.sp, color = subtext)
+    }
+}
+
+@Composable
+private fun BrandLine(label: String, companies: List<Studio>, onClick: ((Studio) -> Unit)? = null) {
+    if (companies.isEmpty()) return
+    DetailLine(if (onClick == null) Icons.Rounded.Tv else Icons.Rounded.Business, label) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(end = 14.dp)) {
+            items(companies) { company ->
+                val action = if (onClick == null) Modifier else Modifier.clickable { onClick(company) }
+                Row(action.heightIn(min = 30.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    if (company.logo != null) AsyncImage(company.logo, null,
+                        Modifier.size(38.dp, 22.dp).background(Color.White, RoundedCornerShape(5.dp)).padding(3.dp),
+                        contentScale = ContentScale.Fit)
+                    Text(company.name, fontSize = 13.sp, color = subtext)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun FactPanel(title: Title, originalTitle: String?, guide: Guide?,
+    scores: Map<String, String>, market: String, onStudio: (Studio) -> Unit) {
+    val facts = title.facts
+    val info = guide?.info.orEmpty().toMap()
+    Heading("Details")
+    Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(15.dp)).padding(vertical = 5.dp)) {
+        ValueLine(Icons.Rounded.DateRange, if (title.series) "First Air Date" else "Release Date", facts.date)
+        if (title.series) {
+            val count = guide?.seasons?.size?.takeIf { it > 0 } ?: facts.seasons.size
+            val total = facts.episodes.size
+            val status = listOfNotNull(
+                if (count > 0) "$count " + (if (count == 1) "Season" else "Seasons") else null,
+                if (total > 0) "$total " + (if (total == 1) "Episode" else "Episodes") else null,
+                info["Status"] ?: if (facts.ongoing) "Returning series" else null
+            ).joinToString(" · ")
+            ValueLine(Icons.Rounded.Tv, "Show Status", status)
+            ValueLine(Icons.Rounded.Schedule, "Next Episode", info["Next episode"])
+            val networks = guide?.networks.orEmpty()
+            if (networks.isEmpty()) ValueLine(Icons.Rounded.Tv, "Original TV Networks", facts.studio)
+            else BrandLine("Original TV Networks", networks)
+        }
+        val studios = guide?.studios.orEmpty().ifEmpty {
+            if (title.series) emptyList() else facts.studio?.split(" · ")?.map { Studio(it, null) }.orEmpty()
+        }
+        BrandLine("Production Studios", studios, onStudio)
+        ValueLine(Icons.Rounded.People, "Parental Guide", info["Parental Guide"] ?: title.listing?.certificate)
+        ValueLine(Icons.Rounded.Language, "Original Language", info["Original Language"])
+        if (originalTitle != title.name) ValueLine(Icons.Rounded.LocalMovies, "Original Title", originalTitle)
+        if (title.series) ValueLine(Icons.Rounded.Schedule, "Episode Runtime", facts.runtime)
+        else if (info["Status"] != "Released") ValueLine(Icons.Rounded.Theaters, "Status", info["Status"])
+        ValueLine(Icons.Rounded.AccountBalanceWallet, "Budget", info["Budget"])
+        ValueLine(Icons.Rounded.AttachMoney, "Revenue", info["Revenue"])
+        if (scores.isNotEmpty()) DetailLine(Icons.Rounded.StarHalf, "Ratings") {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(end = 16.dp, top = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(15.dp)) {
+                for ((source, score) in scores) RatingMark(source, score)
+            }
+        }
+        ValueLine(Icons.Rounded.Category, "Genres", title.genre)
+        ValueLine(Icons.Rounded.Public, "Country", info["Country"])
+        if (guide != null && guide.offers.isNotEmpty()) Availability(guide, market)
+    }
+}
+
+@Composable
+private fun Availability(guide: Guide, market: String) {
     var sources by remember { mutableStateOf(false) }
+    val uri = LocalUriHandler.current
     if (sources) GlassDialog({ sources = false }, title = { Text("Streaming sources") },
         text = { Text("Streaming availability powered by JustWatch. Offers vary by service and country.") },
         confirmButton = { GlassButton({ sources = false }) { Text("Done") } })
-    val uri = LocalUriHandler.current
-    val groups = guide.offers.groupBy { it.kind }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) { Heading("Where to watch in $country") }
-        IconButton({ sources = true }) { Icon(Icons.Rounded.Info, "Streaming sources", tint = muted) }
-    }
-    Column(Modifier.fillMaxWidth().glass().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (groups.isEmpty()) Text("No streaming options listed for $country yet.", color = muted, fontSize = 14.sp)
-        groups.forEach { (kind, offers) ->
-            Text(kind, fontSize = 13.sp, color = Color.White.copy(.8f), fontWeight = FontWeight.Medium)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(offers, key = { it.service.id }) { offer ->
-                    val service = offer.service
+    DetailLine(Icons.Rounded.LiveTv, "Where to Watch · $market") {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(guide.offers) { offer ->
                     val link = guide.watchUrl
-                    Row(Modifier.glass(pill).then(if (link != null) Modifier.clickable { uri.openUri(link) } else Modifier)
-                        .padding(start = 4.dp, end = 13.dp, top = 4.dp, bottom = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (service.logo != null) AsyncImage(service.logo, null, Modifier.size(33.dp).clip(CircleShape))
-                        Text(service.name, fontSize = 13.sp)
+                    Row(Modifier.then(if (link == null) Modifier else Modifier.clickable { uri.openUri(link) })
+                        .padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        offer.service.logo?.let { AsyncImage(it, null, Modifier.size(29.dp).clip(RoundedCornerShape(7.dp))) }
+                        Column {
+                            Text(offer.service.name, fontSize = 13.sp)
+                            Text(offer.kind, fontSize = 11.sp, color = subtext)
+                        }
+                    }
+                }
+            }
+            IconButton({ sources = true }) { Icon(Icons.Rounded.Info, "Streaming sources", Modifier.size(17.dp), tint = subtext) }
+        }
+    }
+}
+
+@Composable
+internal fun ReviewRail(reviews: List<TitleReview>) {
+    if (reviews.isEmpty()) return
+    Heading("Reviews")
+    var selected by remember { mutableStateOf<TitleReview?>(null) }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val width = maxWidth * .90f
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(reviews) { review ->
+                Column(Modifier.width(width).glass(RoundedCornerShape(18.dp)).clickable { selected = review }.padding(15.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(Modifier.size(36.dp).clip(CircleShape).background(ink.copy(.55f)),
+                            contentAlignment = Alignment.Center) {
+                            Text(review.author.take(1).uppercase(), fontWeight = FontWeight.SemiBold)
+                            review.avatar?.let { AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                        }
+                        Text(review.author, fontSize = 15.sp, maxLines = 1, fontWeight = FontWeight.SemiBold)
+                    }
+                    Text(review.body, Modifier.padding(top = 12.dp), fontSize = 14.sp, lineHeight = 20.sp,
+                        minLines = 5, maxLines = 5, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+    selected?.let { review ->
+        GlassDialog({ selected = null }, title = { Text(review.author) },
+            text = { Text(review.body, lineHeight = 22.sp) },
+            confirmButton = { GlassButton({ selected = null }) { Text("Done") } })
+    }
+}
+
+@Composable
+private fun Caption(name: String, subtitle: String?) {
+    Text(name, Modifier.padding(top = 6.dp), fontSize = 14.sp, lineHeight = 17.sp,
+        fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    if (!subtitle.isNullOrBlank()) Text(subtitle, fontSize = 12.sp, lineHeight = 16.sp,
+        maxLines = 2, color = subtext, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+internal fun PeopleRail(guide: Guide, onPerson: (Actor) -> Unit) {
+    if (guide.cast.isEmpty() && guide.crew.isEmpty()) return
+    var filter by rememberSaveable { mutableIntStateOf(0) }
+    var menu by remember { mutableStateOf(false) }
+    val labels = listOf("Cast & Crew", "Cast", "Crew")
+    val people = remember(guide, filter) {
+        val leads = guide.crew.filter { it.role == "Director" || it.role == "Creator" }
+        val entries = when (filter) {
+            1 -> guide.cast
+            2 -> guide.crew
+            else -> leads + guide.cast + guide.crew
+        }
+        entries.groupBy { it.id to it.name }.values.map { credits ->
+            credits.first().copy(role = credits.mapNotNull { it.role }.distinct().joinToString(" · "))
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 6.dp).clickable { menu = true }.heightIn(min = 38.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(labels[filter], fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Icon(Icons.Rounded.ChevronRight, null, Modifier.size(18.dp), tint = subtext)
+        Spacer(Modifier.weight(1f))
+        Box {
+            Icon(Icons.Rounded.Tune, "Filter cast and crew", Modifier.size(21.dp))
+            GlassMenu(menu, { menu = false }) {
+                labels.forEachIndexed { index, label ->
+                    if ((index != 1 || guide.cast.isNotEmpty()) && (index != 2 || guide.crew.isNotEmpty())) {
+                        GlassItem({ Text(label) }) { filter = index; menu = false }
+                    }
+                }
+            }
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val width = minOf(maxWidth * .44f, 190.dp)
+        key(filter) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(people) { actor ->
+                    Column(Modifier.width(width).clickable(enabled = actor.id != null) { onPerson(actor) }) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(11.dp))
+                            .background(Color.Black.copy(.27f)), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Person, null, Modifier.size(48.dp), tint = subtext)
+                            actor.photo?.let { AsyncImage(it, actor.name, Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop, alignment = Alignment.TopCenter) }
+                        }
+                        Caption(actor.name, actor.role)
                     }
                 }
             }
@@ -63,84 +237,57 @@ internal fun Availability(guide: Guide, market: String) {
 }
 
 @Composable
-internal fun Cast(label: String, people: List<Actor>, onPerson: (Actor) -> Unit) {
-    if (people.isEmpty()) return
-    Heading(label)
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        items(people) { actor ->
-            Column(Modifier.width(110.dp).glass().clickable(enabled = actor.id != null) { onPerson(actor) }.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(86.dp).clip(CircleShape).background(Color.Black.copy(.23f), CircleShape),
-                    contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Person, null, tint = muted)
-                    AsyncImage(actor.photo, actor.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
-                        alignment = Alignment.TopCenter)
+internal fun TrailerRail(guide: Guide, play: (Int) -> Unit) {
+    if (guide.trailers.isEmpty()) return
+    Heading("Trailers")
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val width = minOf(maxWidth * .86f, 410.dp)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(guide.trailers.size) { index ->
+                val video = guide.trailers[index]
+                Column(Modifier.width(width).clickable { play(index) }) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp))
+                        .background(ink), contentAlignment = Alignment.Center) {
+                        AsyncImage("https://i.ytimg.com/vi/$video/hqdefault.jpg", null, Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop)
+                        Icon(Icons.Rounded.PlayArrow, "Play trailer", Modifier.size(52.dp)
+                            .background(Color.Black.copy(.59f), CircleShape).padding(9.dp))
+                    }
+                    Caption(guide.videoNames[video] ?: "Trailer", null)
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(actor.name, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold,
-                    maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
-                Text(actor.role.orEmpty(), fontSize = 12.sp, lineHeight = 15.sp, color = muted,
-                    maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
             }
         }
     }
 }
 
 @Composable
-internal fun TitleRail(label: String, titles: List<Title>, library: Library, onRelated: (Title) -> Unit) {
+internal fun RelatedRail(titles: List<Title>, library: Library, onRelated: (Title) -> Unit) {
     if (titles.isEmpty()) return
-    Heading(label)
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(library.posterGap)) {
-        items(titles, key = { it.id }) { title ->
-            Column(Modifier.width(library.posterWidth).glass(library.posterShape).clickable { onRelated(title) }) {
-                Poster(title, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
-                Text(title.name, fontSize = 14.sp, lineHeight = 17.sp, modifier = Modifier.padding(9.dp),
-                    minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
-
-@Composable
-internal fun MoreLikeThis(guide: Guide, library: Library, onRelated: (Title) -> Unit) {
-    TitleRail("More like this", guide.related, library, onRelated)
-    if (guide.reviews.isNotEmpty()) {
-        Heading("Reviews")
-        var selected by remember { mutableStateOf<Pair<String, String>?>(null) }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(guide.reviews) { review ->
-                Column(Modifier.width(270.dp).glass(RoundedCornerShape(20.dp)).clickable { selected = review }.padding(15.dp)) {
-                    Text(review.first, color = pink, fontSize = 14.sp, maxLines = 1, fontWeight = FontWeight.SemiBold)
-                    Text(review.second, Modifier.padding(top = 8.dp), fontSize = 14.sp, lineHeight = 19.sp,
-                        minLines = 4, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-        selected?.let { review ->
-            GlassDialog({ selected = null }, title = { Text(review.first) },
-                text = { Text(review.second, lineHeight = 22.sp) },
-                confirmButton = { GlassButton({ selected = null }) { Text("Done") } })
-        }
-    }
-}
-
-@Composable
-internal fun Production(studios: List<Studio>, fallback: String?, onStudio: (Studio) -> Unit) {
-    val companies = studios.ifEmpty {
-        fallback?.split(" · ")?.map { Studio(it, null) }.orEmpty()
-    }
-    if (companies.isEmpty()) return
-    Heading("Production")
+    Heading("You Might Also Like")
     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        items(companies) { studio ->
-            var loaded by remember(studio.logo) { mutableStateOf(false) }
-            Box(Modifier.size(112.dp, 62.dp).glass(RoundedCornerShape(15.dp), Color.White.copy(.86f))
-                .clickable { onStudio(studio) }.padding(horizontal = 10.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-                if (!loaded) Text(studio.name, color = ink, textAlign = TextAlign.Center,
-                    fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold,
-                    maxLines = 3, overflow = TextOverflow.Ellipsis)
-                if (studio.logo != null) AsyncImage(studio.logo, studio.name, Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Fit, onSuccess = { loaded = true }, onError = { loaded = false })
+        items(titles, key = { it.id }) { title ->
+            Column(Modifier.width(library.posterWidth).clickable { onRelated(title) }) {
+                Poster(title, Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(library.posterShape))
+                Caption(title.name, title.year.takeIf { it > 0 }?.toString())
             }
+        }
+    }
+}
+
+@Composable
+internal fun FranchiseArt(collection: MovieCollection, current: Title, onOpen: (MovieCollection) -> Unit) {
+    Heading("See Franchise Collection")
+    var failed by remember(collection.id) { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(17.dp))
+        .background(ink).clickable { onOpen(collection) }) {
+        val image = if (failed) current.posterUrl else collection.poster ?: collection.backdrop ?: current.posterUrl
+        AsyncImage(image, collection.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+            onError = { failed = true })
+        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(.84f))))
+            .padding(start = 16.dp, end = 14.dp, top = 50.dp, bottom = 17.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(collection.name, Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Icon(Icons.Rounded.ChevronRight, "Open collection")
         }
     }
 }
@@ -177,13 +324,10 @@ internal fun RatingMark(source: String, score: String) {
         "Roger Ebert" -> R.drawable.rating_rogerebert to Color.White
         else -> null to Color.White
     }
-    Row(Modifier.glass(pill).padding(horizontal = 11.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        if (logo != null) Image(painterResource(logo), null,
-            Modifier.size(27.dp).clip(RoundedCornerShape(6.dp)))
-        Column {
-            Text(source, color = Color.White.copy(.8f), fontSize = 11.sp, lineHeight = 14.sp)
-            Text(score, color = tint, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
-        }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        if (logo != null) Image(painterResource(logo), source, Modifier.size(22.dp).clip(RoundedCornerShape(5.dp)))
+        if (logo == null || source == "Audience" || source == "Metacritic users")
+            Text(source, color = subtext, fontSize = 12.sp)
+        Text(score, color = tint, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     }
 }
