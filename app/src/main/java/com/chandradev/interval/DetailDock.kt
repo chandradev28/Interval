@@ -9,6 +9,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +45,7 @@ private fun Modifier.dockSurface() = clip(pill).background(graphite)
 // Observe consumed motion, including flings and horizontal rails, without taking any scroll distance.
 internal class DockScroll : NestedScrollConnection {
     val movement = Channel<Unit>(Channel.CONFLATED)
+    var settingsScroll: androidx.compose.foundation.ScrollState? = null
     var homeList: LazyListState? = null
     var editSearch: (() -> Unit)? = null
     var searchActive by mutableStateOf(false)
@@ -58,7 +62,8 @@ internal val LocalDockScroll = staticCompositionLocalOf { DockScroll() }
 @Composable
 internal fun BoxScope.IntervalDock(
     scroll: DockScroll, library: Library, navigate: (Section) -> Unit,
-    section: Section? = null, showSearch: Boolean = true
+    section: Section? = null, showSearch: Boolean = true,
+    pageIcon: ImageVector? = null, pageLabel: String? = null, pageAction: (() -> Unit)? = null
 ) {
     val keyboardOpen = WindowInsets.ime.asPaddingValues().calculateBottomPadding() > 0.dp
     var compact by remember(scroll) { mutableStateOf(false) }
@@ -86,6 +91,36 @@ internal fun BoxScope.IntervalDock(
     }
     var menu by remember { mutableStateOf(false) }
     var stats by remember { mutableStateOf(false) }
+    val compactLabel = pageLabel ?: when (section) {
+        Section.Profile -> "Profile"
+        Section.Settings -> "Settings"
+        Section.Search -> "Search"
+        Section.Calendar, Section.Guide -> "Calendar"
+        Section.Watchlist, Section.Watched, Section.Favorites, Section.Explore, Section.Upcoming -> "Library"
+        Section.Directory -> "Browse"
+        else -> "Home"
+    }
+    val compactIcon = pageIcon ?: when (compactLabel) {
+        "Search" -> Icons.Rounded.Search
+        "Settings" -> Icons.Rounded.Settings
+        "Calendar" -> Icons.Rounded.CalendarMonth
+        "Browse" -> Icons.Rounded.GridView
+        else -> null
+    }
+    val currentPage: () -> Unit = pageAction ?: {
+        val list = scroll.homeList
+        val settings = scroll.settingsScroll
+        when {
+            compactLabel == "Search" -> search()
+            compactLabel == "Settings" && settings != null -> { scope.launch { settings.animateScrollTo(0) } }
+            compactLabel == "Library" -> menu = true
+            compactLabel == "Home" -> home()
+            list != null -> { scope.launch { list.animateScrollToItem(0) } }
+            compactLabel == "Profile" -> navigate(Section.Profile)
+            else -> compact = false
+        }
+        Unit
+    }
     val collapse by animateFloatAsState(
         if (compact && !menu) 1f else 0f,
         animationSpec = tween(if (library.reduceMotion) 0 else if (compact) 440 else 560),
@@ -96,7 +131,8 @@ internal fun BoxScope.IntervalDock(
         val diameter = (maxWidth * .194f).coerceIn(54.dp, 72.dp)
         val fullWidth = maxWidth - diameter - 8.dp
         val button = diameter * .79f
-        if (showSearch) Box(Modifier.align(Alignment.TopEnd).padding(end = (diameter - button) / 2)
+        if (showSearch && collapse < .5f) Box(Modifier.align(Alignment.TopEnd)
+            .graphicsLayer { alpha = 1f - collapse * 2f }.padding(end = (diameter - button) / 2)
             .size(button).dockSurface().clickable(role = Role.Button, onClick = search),
             contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(button * .42f).semantics { contentDescription = "Search" }) {
@@ -123,9 +159,12 @@ internal fun BoxScope.IntervalDock(
                         DockItem("Profile", 1.04f) { navigate(Section.Profile) }
                     }
                 } else {
-                    Box(Modifier.fillMaxSize().clickable(role = Role.Button) { if (showSearch) home() else navigate(Section.Profile) }
-                        .semantics { contentDescription = if (showSearch) "Home" else "Profile" }.graphicsLayer { alpha = collapse * 2f - 1f },
-                        contentAlignment = Alignment.Center) { DockGlyph(if (showSearch) "Home" else "Profile") }
+                    Box(Modifier.fillMaxSize().clickable(role = Role.Button, onClick = currentPage)
+                        .semantics { contentDescription = compactLabel }.graphicsLayer { alpha = collapse * 2f - 1f },
+                        contentAlignment = Alignment.Center) {
+                        if (compactIcon != null) Icon(compactIcon, null, Modifier.size(28.dp), tint = sun)
+                        else DockGlyph(compactLabel, sun)
+                    }
                 }
             }
             Box(Modifier.size(diameter).dockSurface().clickable(role = Role.Button) {
@@ -133,16 +172,17 @@ internal fun BoxScope.IntervalDock(
                 if (section == Section.Spotlight && list != null) scope.launch { list.animateScrollToItem(0) }
                 else navigate(Section.Spotlight)
             }.semantics { contentDescription = "Discover" }, contentAlignment = Alignment.Center) {
+                val goggles = if (collapse >= .5f && section != Section.Spotlight) Color.White else sun
                 Canvas(Modifier.size(diameter * .48f)) {
                     scale(size.width / 32f, pivot = Offset.Zero) {
                         for (x in listOf(7.5f, 24.5f)) {
                             val inner = if (x < 16f) x + 1f else x - 1f
-                            drawRoundRect(sun, Offset(inner - 3f, 4f), Size(6f, 4f), CornerRadius(1.8f))
-                            drawRoundRect(sun, Offset(inner - 4.5f, 9f), Size(9f, 10f), CornerRadius(2f))
-                            drawCircle(sun, 7.5f, Offset(x, 20.5f))
+                            drawRoundRect(goggles, Offset(inner - 3f, 4f), Size(6f, 4f), CornerRadius(1.8f))
+                            drawRoundRect(goggles, Offset(inner - 4.5f, 9f), Size(9f, 10f), CornerRadius(2f))
+                            drawCircle(goggles, 7.5f, Offset(x, 20.5f))
                             drawCircle(graphite, 4.6f, Offset(x, 20.5f))
                         }
-                        drawLine(sun, Offset(11f, 15f), Offset(21f, 15f), 4f)
+                        drawLine(goggles, Offset(11f, 15f), Offset(21f, 15f), 4f)
                     }
                 }
             }
@@ -192,9 +232,9 @@ private fun RowScope.DockItem(label: String, weight: Float = 1f, action: () -> U
 }
 
 @Composable
-private fun DockGlyph(label: String) {
+private fun DockGlyph(label: String, tint: Color = Color.White) {
     Canvas(Modifier.size(29.dp).clipToBounds()) {
-        val white = Color.White
+        val white = tint
         scale(size.width / 32f, pivot = Offset.Zero) {
             when (label) {
                 "Home" -> {

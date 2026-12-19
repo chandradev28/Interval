@@ -55,7 +55,7 @@ internal fun SpotlightHome(library: Library, lift: PosterLift, onOpen: OpenTitle
     navigate: (Section) -> Unit, browse: (String) -> Unit) {
     if (!LocalConnections.current.enabled(Provider.TMDB)) {
         Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-            GlassButton({ navigate(Section.Profile) }) { Text("Connect TMDB to explore") }
+            GlassButton({ navigate(Section.Settings) }) { Text("Connect TMDB to explore") }
         }
         return
     }

@@ -170,6 +170,11 @@ internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle, tvOnly: Boolea
     val markers = remember(events) { events.groupBy { it.day }.mapValues { (_, rows) -> rows.map { it.kind }.distinct() } }
     val pretty = day.format(DateTimeFormatter.ofPattern("EEEE, d MMM", Locale.ENGLISH))
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    val dock = LocalDockScroll.current
+    DisposableEffect(list, dock) {
+        dock.homeList = list
+        onDispose { if (dock.homeList === list) dock.homeList = null }
+    }
     LaunchedEffect(day, mine, filter) { list.scrollToItem(0) }
     LazyColumn(Modifier.fillMaxSize(), state = list,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 145.dp, top = 8.dp),

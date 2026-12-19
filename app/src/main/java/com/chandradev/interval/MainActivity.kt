@@ -41,6 +41,18 @@ internal val outfit = FontFamily(
 )
 
 class MainActivity : ComponentActivity() {
+    private val foreground by lazy { ForegroundClock(getSharedPreferences("profile-time", MODE_PRIVATE)) }
+
+    override fun onResume() {
+        super.onResume()
+        foreground.resume()
+    }
+
+    override fun onPause() {
+        foreground.pause()
+        super.onPause()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val darkBar = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -53,7 +65,7 @@ class MainActivity : ComponentActivity() {
                 val connections = remember { Connections(applicationContext) }
                 CompositionLocalProvider(LocalConnections provides connections,
                     LocalTextStyle provides TextStyle(fontFamily = outfit, fontSize = 16.sp)) {
-                    Interval(library, exit = { finish() })
+                    Interval(library, foreground, exit = { finish() })
                 }
             }
         }
@@ -62,11 +74,11 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun Interval(
-    library: Library, exit: () -> Unit
+    library: Library, foreground: ForegroundClock, exit: () -> Unit
 ) {
     var section by rememberSaveable { mutableStateOf(Section.Home) }
     var destination by rememberSaveable { mutableStateOf("") }
-    var profile by rememberSaveable { mutableStateOf(false) }
+    var settings by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var origin by remember { mutableStateOf(Rect.Zero) }
     val holder = rememberSaveableStateHolder()
@@ -75,6 +87,7 @@ private fun Interval(
     var searchArtwork by remember { mutableStateOf<Title?>(null) }
     var searchDetail by remember { mutableStateOf<DetailPage?>(null) }
     val dockScroll = remember(section) { DockScroll() }
+    var beforeProfile by rememberSaveable { mutableStateOf(Section.Home) }
     val navigate: (Section) -> Unit = {
         searchDetail = null
         if (it == Section.Search) {
@@ -85,8 +98,9 @@ private fun Interval(
             } else dockScroll.editSearch?.invoke()
         }
         focus.clearFocus()
-        profile = it == Section.Profile
-        if (!profile) section = it
+        if (it == Section.Profile && section != Section.Profile && section != Section.Search) beforeProfile = section
+        settings = it == Section.Settings
+        if (!settings) section = it
     }
     var directoryFrom by rememberSaveable { mutableStateOf(Section.Spotlight) }
     val browse: (String) -> Unit = {
@@ -98,16 +112,17 @@ private fun Interval(
     val back: () -> Unit = {
         when {
             selected != null -> selected = null
-            profile -> profile = false
+            settings -> settings = false
             searchDetail != null -> searchDetail = null
             section == Section.Search -> navigate(searchFrom)
+            section == Section.Profile -> navigate(beforeProfile)
             section == Section.Directory -> navigate(directoryFrom)
             section == Section.Guide -> navigate(Section.Spotlight)
             section != Section.Home -> navigate(Section.Home)
             else -> exit()
         }
     }
-    BackHandler(enabled = selected != null || profile || section != Section.Home) { back() }
+    BackHandler(enabled = selected != null || settings || section != Section.Home) { back() }
     val open: OpenTitle = { title, bounds ->
         focus.clearFocus()
         library.rememberTitle(title)
@@ -121,27 +136,29 @@ private fun Interval(
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             Box(Modifier.fillMaxSize().nestedScroll(dockScroll)) {
                 CompositionLocalProvider(LocalDockScroll provides dockScroll) {
-                    Box(if (profile) Modifier.clearAndSetSemantics {} else Modifier) {
+                    Box(if (settings) Modifier.clearAndSetSemantics {} else Modifier) {
                         holder.SaveableStateProvider(section.name) {
                             if (section == Section.Home) {
                                 TrackerHome(library, navigate, open, browse)
+                            } else if (section == Section.Profile) {
+                                ProfilePage(library, foreground, navigate, open)
                             } else if (section == Section.Spotlight) {
                                 SpotlightHome(library, lift, open, navigate, browse)
                             } else if (section == Section.Directory) {
                                 key(destination) {
-                                    HomeDirectory(destination, library, lift, open, back, !profile && selected == null)
+                                    HomeDirectory(destination, library, lift, open, back, !settings && selected == null)
                                 }
                             } else if (section == Section.Search) {
                                 SearchPage(library, searchArtwork, back, open) { searchDetail = it }
                             } else {
-                                Browse(section, library, { profile = true }, back, lift, open)
+                                Browse(section, library, { navigate(Section.Profile) }, back, lift, open)
                             }
                         }
                     }
-                    AnimatedVisibility(visible = profile,
+                    AnimatedVisibility(visible = settings,
                         enter = fadeIn(tween(165)) + slideInHorizontally(tween(230)) { it / 6 },
                         exit = fadeOut(tween(140)) + slideOutHorizontally(tween(180)) { it / 6 }) {
-                        ProfilePage(library, back, navigate)
+                        SettingsPage(library, back, navigate)
                     }
                 }
             }
@@ -149,7 +166,7 @@ private fun Interval(
                 DetailStack(initial, library, { searchDetail = null }, navigate)
             }
             if (selected == null && searchDetail == null) {
-                IntervalDock(dockScroll, library, navigate, section = section.takeUnless { profile })
+                IntervalDock(dockScroll, library, navigate, section = if (settings) Section.Settings else section)
             }
         }
     }

@@ -1,5 +1,7 @@
 package com.chandradev.interval
 
+import kotlinx.coroutines.launch
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -233,7 +235,9 @@ private fun CreditsPage(profileId: String, name: String, image: String?, summary
                 }
             }
         }
-        IntervalDock(dock, library, navigate, showSearch = false)
+        val pageScope = rememberCoroutineScope()
+        IntervalDock(dock, library, navigate, showSearch = false, pageLabel = "Profile",
+            pageAction = { pageScope.launch { list.animateScrollToItem(0) } })
     }
 }
 

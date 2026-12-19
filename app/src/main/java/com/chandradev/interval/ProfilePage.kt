@@ -23,38 +23,29 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-internal fun ProfilePage(
+internal fun SettingsPage(
     library: Library,
     back: () -> Unit, navigate: (Section) -> Unit
 ) {
     var posters by rememberSaveable { mutableStateOf(false) }
     var credits by rememberSaveable { mutableStateOf(false) }
-    var edit by rememberSaveable { mutableStateOf(false) }
     var showProviders by rememberSaveable { mutableStateOf(false) }
     val connections = LocalConnections.current
     BackHandler(enabled = showProviders) { showProviders = false }
     Surface(Modifier.fillMaxSize(), color = ink, contentColor = Color.White) {
         Column(Modifier.fillMaxSize().topGlow().navigationBarsPadding()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
-            PageHeader("Profile", back)
-            Column(Modifier.verticalScroll(rememberScrollState())
+            PageHeader("Settings", back)
+            val scroll = rememberScrollState()
+            val dock = LocalDockScroll.current
+            DisposableEffect(scroll, dock) {
+                dock.settingsScroll = scroll
+                onDispose { if (dock.settingsScroll === scroll) dock.settingsScroll = null }
+            }
+            Column(Modifier.verticalScroll(scroll)
                 .padding(start = 16.dp, end = 16.dp, bottom = 106.dp)) {
-                Row(Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Box(Modifier.size(70.dp).background(Brush.linearGradient(
-                        listOf(Color(0xfff497ae), Color(0xff574077))), CircleShape),
-                        contentAlignment = Alignment.Center) {
-                        Text(library.displayName.take(1).uppercase(), fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(library.displayName, fontSize = 22.sp, fontWeight = FontWeight.SemiBold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val episodes = library.titles.filter { it.series }.sumOf { library.progress(it).episodes.size }
-                        val films = library.titles.count { !it.series && it.id in library.watched }
-                        Text("$films movies · $episodes episodes", color = muted, fontSize = 13.sp)
-                    }
-                    IconButton({ edit = true }, Modifier.size(42.dp).glass(CircleShape)) { Icon(Icons.Rounded.Edit, "Edit name", tint = lavender) }
+                ProfileGroup("Account") {
+                    ProfileItem(Icons.Rounded.Person, "Profile", library.displayName) { navigate(Section.Profile) }
                 }
                 ProfileGroup("Your library") {
                     ProfileItem(Icons.Rounded.Bookmark, "Watchlist", library.saved.size.toString()) {
@@ -78,7 +69,7 @@ internal fun ProfilePage(
                     Preference("Reduce poster motion", library.reduceMotion, library::toggleMotion)
                     ProfileItem(Icons.Rounded.Info, "Credits", "Data & artwork") { credits = true }
                 }
-                Text("Interval 0.8.0  ·  Saved on this device", Modifier.padding(top = 22.dp),
+                Text("Interval 0.9.0  ·  Saved on this device", Modifier.padding(top = 22.dp),
                     color = muted, fontSize = 13.sp)
             }
         }
@@ -97,17 +88,7 @@ internal fun ProfilePage(
             }, confirmButton = { GlassButton({ credits = false }) { Text("Done") } })
     }
     if (showProviders) ProviderPage(connections) { showProviders = false }
-    if (edit) {
-        var draft by rememberSaveable { mutableStateOf(library.displayName) }
-        GlassDialog(onDismissRequest = { edit = false }, title = { Text("Edit profile") },
-            text = {
-                OutlinedTextField(draft, { draft = it.take(32) }, modifier = Modifier.glass(), shape = RoundedCornerShape(18.dp), singleLine = true, label = { Text("Display name") })
-            },
-            confirmButton = {
-                GlassButton({ library.rename(draft); edit = false }, enabled = draft.isNotBlank()) { Text("Save") }
-            },
-            dismissButton = { GlassButton({ edit = false }) { Text("Cancel") } })
-    }
+
 }
 
 @Composable

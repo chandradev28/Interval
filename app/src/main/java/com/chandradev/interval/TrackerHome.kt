@@ -92,7 +92,7 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
                     when {
                         recommendation?.loading == true -> CircularProgressIndicator(color = sun)
                         recommendation?.message != null -> GlassButton(recommendation::retry) { Text("Retry") }
-                        else -> GlassButton({ navigate(Section.Profile) }) { Text("Connect TMDB in Settings") }
+                        else -> GlassButton({ navigate(Section.Settings) }) { Text("Connect TMDB in Settings") }
                     }
                 }
             }
@@ -154,7 +154,7 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
                 }
             }
         }
-        IconButton({ navigate(Section.Profile) }, Modifier.statusBarsPadding().padding(start = 17.dp, top = 8.dp)
+        IconButton({ navigate(Section.Settings) }, Modifier.statusBarsPadding().padding(start = 17.dp, top = 8.dp)
             .size(48.dp).background(Color(0xff202022), CircleShape)) {
             Icon(Icons.Rounded.Settings, "Settings", Modifier.size(25.dp), tint = sun)
         }

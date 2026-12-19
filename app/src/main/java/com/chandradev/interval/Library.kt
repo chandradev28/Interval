@@ -54,6 +54,40 @@ internal enum class PosterSize(val code: Int, val columns: Int) {
 }
 
 internal class Library(private val prefs: SharedPreferences) {
+    var photo by mutableStateOf(prefs.getString("profile-photo", null))
+        private set
+
+    fun choosePhoto(value: String?) {
+        photo = value
+        prefs.edit().putString("profile-photo", value).apply()
+    }
+
+    var spots by mutableStateOf(List(9) { prefs.getString("spot-$it", null) })
+        private set
+
+    fun place(index: Int, title: Title?) {
+        if (title != null && !canFeature(title)) return
+        val next = updateSpots(spots, index, title?.id)
+        if (next == spots) return
+        spots = next
+        prefs.edit().putString("spot-$index", title?.id).apply()
+    }
+
+    private fun checkSpot(id: String) {
+        val index = spots.indexOf(id)
+        if (index >= 0 && find(id)?.let { canFeature(it) } != true) place(index, null)
+    }
+
+    fun actionTime(id: String, action: String) = prefs.getLong("activity-$id-$action", 0)
+
+    private fun stamp(id: String, action: String, enabled: Boolean) {
+        val edit = prefs.edit()
+        val key = "activity-$id-$action"
+        if (enabled) edit.putLong(key, System.currentTimeMillis()) else edit.remove(key)
+        edit.apply()
+        checkSpot(id)
+    }
+
     var recentSearches by mutableStateOf(runCatching {
         val entries = org.json.JSONArray(prefs.getString("recent-searches", "[]") ?: "[]")
         List(entries.length()) { entries.getString(it) }
@@ -77,12 +111,13 @@ internal class Library(private val prefs: SharedPreferences) {
         val id = title.id
         liked = if (positive) liked.toggle(id) else liked - id
         disliked = if (!positive) disliked.toggle(id) else disliked - id
+        stamp(id, "liked", id in liked)
         prefs.edit().putStringSet("liked", liked).putStringSet("disliked", disliked).apply()
     }
 
     private val known = mutableStateMapOf<String, Title>().apply {
         // Restore pre-TMDB bookmarks only for titles the user actually tracked.
-        val legacy = ids("saved") + ids("watched") + ids("favorites")
+        val legacy = ids("saved") + ids("watched") + ids("favorites") + ids("liked")
         putAll(catalog.filter { it.id in legacy || rating(it.id) > 0 || ids("episodes-${it.id}").isNotEmpty() }
             .associateBy { it.id })
         prefs.getStringSet("remote-ids", emptySet()).orEmpty().forEach { id ->
@@ -165,9 +200,13 @@ internal class Library(private val prefs: SharedPreferences) {
     var reduceMotion by mutableStateOf(prefs.getBoolean("reduceMotion", false))
         private set
 
-    fun rename(name: String) {
+    var handle by mutableStateOf(prefs.getString("handle", "").orEmpty())
+        private set
+
+    fun rename(name: String, username: String = handle) {
+        handle = username.trim()
         displayName = name.trim()
-        prefs.edit().putString("displayName", displayName).apply()
+        prefs.edit().putString("displayName", displayName).putString("handle", handle).apply()
     }
 
     fun toggleScores() {
@@ -208,11 +247,13 @@ internal class Library(private val prefs: SharedPreferences) {
         val id = title.id
         if (id !in saved) rememberTitle(title)
         saved = saved.toggle(id)
+        stamp(id, "saved", id in saved)
         prefs.edit().putStringSet("saved", saved).apply()
     }
 
     fun favorite(id: String) {
         favorites = favorites.toggle(id)
+        stamp(id, "favorite", id in favorites)
         prefs.edit().putStringSet("favorites", favorites).apply()
     }
 
@@ -220,6 +261,7 @@ internal class Library(private val prefs: SharedPreferences) {
 
     fun rate(id: String, stars: Int) {
         prefs.edit().putInt("stars-$id", stars).apply()
+        stamp(id, "rated", stars > 0)
         ratingRevision++
     }
 
@@ -241,7 +283,11 @@ internal class Library(private val prefs: SharedPreferences) {
         }
         progressUpdates[id] = value
         watched = if (value.watched) watched + id else watched - id
-        prefs.edit().putLong("viewed-$id", timestamp).putStringSet("watched", watched)
+        checkSpot(id)
+        val edit = prefs.edit()
+        (value.episodes - previous).forEach { edit.putLong("activity-$id-$it", timestamp) }
+        (previous - value.episodes).forEach { edit.remove("activity-$id-$it") }
+        edit.putLong("viewed-$id", timestamp).putStringSet("watched", watched)
             .putStringSet("episodes-$id", value.episodes)
             .putString("date-$id", value.date).apply()
     }

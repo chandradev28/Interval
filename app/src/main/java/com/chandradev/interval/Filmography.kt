@@ -114,7 +114,7 @@ internal fun FranchisePage(collection: MovieCollection, library: Library, back: 
                     }
                 }
             }
-            IntervalDock(dock, library, navigate)
+            IntervalDock(dock, library, navigate, pageLabel = "Library")
         }
     }
 }

@@ -282,7 +282,10 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                     if (favorite) "Remove from favorites" else "Add to favorites",
                     if (favorite) pink else Color.White) { library.favorite(title.id) }
             }
-            IntervalDock(dockScroll, library, navigate)
+            IntervalDock(dockScroll, library, navigate,
+                pageIcon = if (title.series) Icons.Rounded.LiveTv else Icons.Rounded.Theaters,
+                pageLabel = if (title.series) "TV show" else "Movie",
+                pageAction = { scope.launch { scroll.animateScrollTo(0) } })
         }
     }
 }
