@@ -128,13 +128,21 @@ internal class Library(private val prefs: SharedPreferences) {
     val titles: List<Title> get() = known.values.toList()
     fun find(id: String?): Title? = id?.let { known[it] }
     fun rememberTitle(title: Title) {
-        if (title.tmdbId == null) return
-        val previous = known[title.id]
-        if (previous == title || (previous?.metadata?.imdb != null &&
-                title.facts.imdb == null)) return
-        known[title.id] = title
-        val recent = prefs.getStringSet("remote-ids", emptySet()).orEmpty().toMutableSet()
+        if (!needsSnapshot(title)) return
+        val recent = ids("remote-ids").toMutableSet()
         val edit = prefs.edit()
+        saveSnapshot(title, recent, edit)
+        edit.putStringSet("remote-ids", recent).apply()
+    }
+
+    private fun needsSnapshot(title: Title): Boolean {
+        if (title.tmdbId == null) return false
+        val previous = known[title.id]
+        return previous != title && !(previous?.metadata?.imdb != null && title.facts.imdb == null)
+    }
+
+    private fun saveSnapshot(title: Title, recent: MutableSet<String>, edit: SharedPreferences.Editor) {
+        known[title.id] = title
         if (recent.size >= 80 && title.id !in recent) {
             val expired = recent.firstOrNull { it !in saved && it !in favorites && it !in watched && it !in liked && it !in disliked &&
                 rating(it) == 0 && ids("episodes-$it").isEmpty() }
@@ -144,7 +152,7 @@ internal class Library(private val prefs: SharedPreferences) {
             }
         }
         recent.add(title.id)
-        edit.putStringSet("remote-ids",recent).putString("title-${title.id}",title.snapshot()).apply()
+        edit.putString("title-${title.id}", title.snapshot())
     }
 
     var homeShows by mutableStateOf(prefs.getBoolean("homeShows", false))
@@ -238,10 +246,32 @@ internal class Library(private val prefs: SharedPreferences) {
 
     var saved by mutableStateOf(ids("saved"))
         private set
+    var pinnedBrands by mutableStateOf(ids("pinned-brands"))
+        private set
+
+    fun pinBrand(key: String) {
+        pinnedBrands = pinnedBrands.toggle(key)
+        prefs.edit().putStringSet("pinned-brands", pinnedBrands).apply()
+    }
+
     var watched by mutableStateOf(ids("watched"))
         private set
     var favorites by mutableStateOf(ids("favorites"))
         private set
+
+    fun addCollection(titles: List<Title>) {
+        val missing = titles.filter { it.id !in saved }.distinctBy { it.id }
+        if (missing.isEmpty()) return
+        saved = saved + missing.map { it.id }
+        val stamp = System.currentTimeMillis()
+        val edit = prefs.edit().putStringSet("saved", saved)
+        val recent = ids("remote-ids").toMutableSet()
+        for (title in missing) {
+            if (needsSnapshot(title)) saveSnapshot(title, recent, edit)
+            edit.putLong("activity-${title.id}-saved", stamp)
+        }
+        edit.putStringSet("remote-ids", recent).apply()
+    }
 
     fun toggleBookmark(title: Title) {
         val id = title.id

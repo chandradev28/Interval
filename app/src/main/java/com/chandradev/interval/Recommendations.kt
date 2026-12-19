@@ -40,24 +40,6 @@ internal fun matchesAward(summary: String?, selection: String): Boolean {
     }
 }
 
-@Composable
-internal fun TasteButtons(title: Title, library: Library) {
-    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(true, false).forEach { positive ->
-            val selected = title.id in (if (positive) library.liked else library.disliked)
-            Row(Modifier.glass(pill, if (selected) pink.copy(.32f) else Color.Transparent)
-                .clickable(role = Role.Button) { library.respond(title, positive) }
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Icon(if (positive) Icons.Rounded.ThumbUp else Icons.Rounded.ThumbDown, null,
-                    Modifier.size(16.dp), tint = if (selected) pink else muted)
-                Text(if (positive) (if (selected) "Liked" else "Like") else (if (selected) "Disliked" else "Dislike"),
-                    fontSize = 13.sp)
-            }
-        }
-    }
-}
-
 internal data class Taste(val title: Title, val weight: Int)
 
 // A bookmark means "save for later", not a rating. Read the catalog only when

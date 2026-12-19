@@ -191,16 +191,16 @@ internal fun BoxScope.IntervalDock(
     if (stats) {
         val series = library.titles.count { it.series && it.id in library.watched }
         val films = library.titles.count { !it.series && it.id in library.watched }
-        GlassDialog(onDismissRequest = { stats = false }, title = { Text("Statistics") },
+        ActionSheet(onDismissRequest = { stats = false }, title = { Text("Statistics") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     listOf("Movies watched" to films, "Shows completed" to series,
                         "Watchlist" to library.saved.size, "Favorites" to library.favorites.size
                     ).forEach { (name, count) ->
-                        Row(Modifier.fillMaxWidth().glass().padding(horizontal = 14.dp, vertical = 12.dp),
+                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Text(name, Modifier.weight(1f), fontSize = 15.sp)
-                            Text(count.toString(), color = pink, fontSize = 20.sp)
+                            Text(count.toString(), color = sun, fontSize = 20.sp)
                         }
                     }
                 }
@@ -211,9 +211,16 @@ internal fun BoxScope.IntervalDock(
 
 @Composable
 private fun LibraryMenu(open: Boolean, close: () -> Unit, navigate: (Section) -> Unit) {
-    GlassMenu(open, close) {
+    ActionMenu(open, close) {
         listOf(Section.Watchlist, Section.Watched, Section.Favorites, Section.Calendar, Section.Explore).forEach { section ->
-            GlassItem(text = { Text(section.label) }, onClick = {
+            val icon = when (section) {
+                Section.Watchlist -> Icons.Rounded.BookmarkBorder
+                Section.Watched -> Icons.Rounded.CheckCircleOutline
+                Section.Favorites -> Icons.Rounded.FavoriteBorder
+                Section.Calendar -> Icons.Rounded.CalendarMonth
+                else -> Icons.Rounded.Explore
+            }
+            ActionItem(icon, section.label, onClick = {
                 close()
                 navigate(section)
             })

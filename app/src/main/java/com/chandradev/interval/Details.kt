@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal val pink = Color(0xffff739c)
-private val blue = Color(0xff179bff)
 private val secondary = Color.White.copy(.73f)
 internal sealed interface DetailPage {
     data class Work(val title: Title) : DetailPage
@@ -329,43 +328,50 @@ private fun TrackingActions(title: Title, library: Library, progress: Progress, 
         saved -> "In Library"
         else -> "Add to Library"
     }
-    Row(Modifier.glass(pill).heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.clickable(role = Role.Button) {
-            if (saved || progress.watched) manage = true else library.toggleBookmark(title)
-        }.padding(start = 20.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(if (saved || progress.watched) Icons.Rounded.Check else Icons.Rounded.Add, null, Modifier.size(19.dp))
-            Text(label, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+    Box {
+        Row(Modifier.glass(pill).heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.clickable(role = Role.Button) {
+                if (saved || progress.watched) manage = true else library.toggleBookmark(title)
+            }.padding(start = 20.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(if (saved || progress.watched) Icons.Rounded.Check else Icons.Rounded.Add, null, Modifier.size(19.dp))
+                Text(label, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            }
+            IconButton({ manage = true }, Modifier.size(40.dp)) {
+                Icon(Icons.Rounded.KeyboardArrowDown, "Tracking options", Modifier.size(19.dp))
+            }
         }
-        IconButton({ manage = true }, Modifier.size(40.dp)) {
-            Icon(Icons.Rounded.KeyboardArrowDown, "Tracking options", Modifier.size(19.dp))
-        }
-    }
-    if (manage) GlassDialog({ manage = false }, title = { Text(title.name) }, text = {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            GlassItem({ Text(if (saved) "Remove from library" else "Add to library") }) {
+        ActionMenu(manage, { manage = false }) {
+            ActionItem(if (saved) Icons.Rounded.BookmarkRemove else Icons.Rounded.BookmarkAdd,
+                if (saved) "Remove from library" else "Add to library") {
                 library.toggleBookmark(title)
                 manage = false
             }
-            GlassItem({ Text(when {
-                progress.watched -> "Mark unwatched"
-                title.series -> "Mark up to date"
-                else -> "Mark watched"
-            }) }) { toggle(); manage = false }
-            Spacer(Modifier.height(14.dp))
-            Text("Your rating", color = secondary, fontSize = 14.sp)
-            Row {
+            ActionItem(if (progress.watched) Icons.Rounded.VisibilityOff else Icons.Rounded.CheckCircleOutline,
+                when {
+                    progress.watched -> "Mark unwatched"
+                    title.series -> "Mark up to date"
+                    else -> "Mark watched"
+                }) { toggle(); manage = false }
+            ActionItem(Icons.Rounded.ThumbUp, "Like", selected = title.id in library.liked) {
+                library.respond(title, true)
+            }
+            ActionItem(Icons.Rounded.ThumbDown, "Dislike", selected = title.id in library.disliked) {
+                library.respond(title, false)
+            }
+            HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 6.dp), color = Color.White.copy(.10f))
+            Text("Your rating", Modifier.padding(start = 28.dp, top = 4.dp), color = secondary, fontSize = 14.sp)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                 for (star in 1..5) {
-                    IconButton({ rate(star) }, Modifier.size(40.dp)) {
+                    IconButton({ rate(star) }, Modifier.weight(1f)) {
                         Icon(if (star <= rating) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                            "Rate $star out of 5", tint = blue)
+                            "Rate $star out of 5", tint = sun)
                     }
                 }
             }
-            if (rating > 0) TextButton({ rate(0) }) { Text("Clear rating", color = secondary) }
-            TasteButtons(title, library)
+            if (rating > 0) ActionItem(Icons.Rounded.Clear, "Clear rating") { rate(0) }
         }
-    }, confirmButton = { GlassButton({ manage = false }) { Text("Done") } })
+    }
 }
 
 @Composable

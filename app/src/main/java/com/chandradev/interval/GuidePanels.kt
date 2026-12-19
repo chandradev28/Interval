@@ -120,7 +120,7 @@ internal fun FactPanel(title: Title, originalTitle: String?, guide: Guide?,
 private fun Availability(guide: Guide, market: String) {
     var sources by remember { mutableStateOf(false) }
     val uri = LocalUriHandler.current
-    if (sources) GlassDialog({ sources = false }, title = { Text("Streaming sources") },
+    if (sources) ActionSheet({ sources = false }, title = { Text("Streaming sources") },
         text = { Text("Streaming availability powered by JustWatch. Offers vary by service and country.") },
         confirmButton = { GlassButton({ sources = false }) { Text("Done") } })
     DetailLine(Icons.Rounded.LiveTv, "Where to Watch · $market") {
@@ -169,7 +169,7 @@ internal fun ReviewRail(reviews: List<TitleReview>) {
         }
     }
     selected?.let { review ->
-        GlassDialog({ selected = null }, title = { Text(review.author) },
+        ActionSheet({ selected = null }, title = { Text(review.author) },
             text = { Text(review.body, lineHeight = 22.sp) },
             confirmButton = { GlassButton({ selected = null }) { Text("Done") } })
     }
@@ -207,10 +207,11 @@ internal fun PeopleRail(guide: Guide, onPerson: (Actor) -> Unit) {
         Spacer(Modifier.weight(1f))
         Box {
             Icon(Icons.Rounded.Tune, "Filter cast and crew", Modifier.size(21.dp))
-            GlassMenu(menu, { menu = false }) {
+            ActionMenu(menu, { menu = false }) {
                 labels.forEachIndexed { index, label ->
                     if ((index != 1 || guide.cast.isNotEmpty()) && (index != 2 || guide.crew.isNotEmpty())) {
-                        GlassItem({ Text(label) }) { filter = index; menu = false }
+                        val glyph = listOf(Icons.Rounded.Groups, Icons.Rounded.Person, Icons.Rounded.Movie)[index]
+                        ActionItem(glyph, label, selected = filter == index) { filter = index; menu = false }
                     }
                 }
             }

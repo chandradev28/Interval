@@ -141,7 +141,7 @@ private fun Interval(
                             if (section == Section.Home) {
                                 TrackerHome(library, navigate, open, browse)
                             } else if (section == Section.Profile) {
-                                ProfilePage(library, foreground, navigate, open)
+                                ProfilePage(library, foreground, open)
                             } else if (section == Section.Spotlight) {
                                 SpotlightHome(library, lift, open, navigate, browse)
                             } else if (section == Section.Directory) {
@@ -151,7 +151,7 @@ private fun Interval(
                             } else if (section == Section.Search) {
                                 SearchPage(library, searchArtwork, back, open) { searchDetail = it }
                             } else {
-                                Browse(section, library, { navigate(Section.Profile) }, back, lift, open)
+                                Browse(section, library, { navigate(Section.Profile) }, { navigate(Section.Settings) }, back, lift, open)
                             }
                         }
                     }
@@ -179,7 +179,7 @@ private fun Interval(
 @Composable
 private fun Browse(
     section: Section, library: Library,
-    onProfile: () -> Unit, back: () -> Unit,
+    onProfile: () -> Unit, onSettings: () -> Unit, back: () -> Unit,
     lift: PosterLift, open: OpenTitle
 ) {
     val titles = when (section) {
@@ -188,14 +188,14 @@ private fun Browse(
         Section.Favorites -> library.titles.filter { it.id in library.favorites }
         else -> emptyList()
     }
-    Column(Modifier.fillMaxSize().topGlow()) {
-        MovieHeader(section, onProfile, back)
+    Column(Modifier.fillMaxSize().background(Color.Black)) {
+        MovieHeader(section, library.photo, onProfile, back)
         if (section in listOf(Section.Explore, Section.Upcoming, Section.Calendar, Section.Guide)) {
             if (LocalConnections.current.enabled(Provider.TMDB)) {
                 if (section == Section.Calendar || section == Section.Guide) ReleaseCalendar(library, open, section == Section.Guide)
                 else GuideBrowser(section, library, lift, open)
             } else {
-                GlassButton(onProfile, Modifier.padding(16.dp)) { Text("Connect TMDB in Profile to browse") }
+                GlassButton(onSettings, Modifier.padding(16.dp)) { Text("Connect TMDB in Settings to browse") }
             }
         } else {
             if (titles.isEmpty()) {

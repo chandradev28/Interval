@@ -27,8 +27,8 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun ProviderPage(connections: Connections, back: () -> Unit) {
     var expanded by remember { mutableStateOf<Provider?>(null) }
-    Surface(Modifier.fillMaxSize(), color = ink, contentColor = Color.White) {
-        Column(Modifier.fillMaxSize().topGlow().navigationBarsPadding().imePadding()
+    Surface(Modifier.fillMaxSize(), color = Color.Black, contentColor = Color.White) {
+        Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             PageHeader("API keys", back)
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
@@ -45,7 +45,7 @@ internal fun ProviderPage(connections: Connections, back: () -> Unit) {
                 }
                 Row(Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Icon(Icons.Rounded.Lock, null, Modifier.size(17.dp), tint = lavender)
+                    Icon(Icons.Rounded.Lock, null, Modifier.size(17.dp), tint = sun)
                     Text("Keys are encrypted on this device and sent only to the service you choose. Removing a key disconnects Interval.",
                         color = muted, fontSize = 13.sp, lineHeight = 19.sp)
                 }
@@ -98,7 +98,7 @@ private fun ProviderCard(
             }
         }
     }
-    Column(Modifier.fillMaxWidth().glass(shape, accent.copy(if (expanded) .065f else .012f))
+    Column(Modifier.fillMaxWidth().actionSurface(shape)
         .animateContentSize()) {
         Row(Modifier.fillMaxWidth().clickable(enabled = !busy, onClick = expand)
             .padding(horizontal = 15.dp, vertical = 17.dp),
@@ -175,7 +175,7 @@ private fun ProviderCard(
                         }) { Text("Test saved key", color = Color.White) }
                         GlassButton(enabled = !busy, onClick = { confirm = true }) { Text("Remove") }
                     }
-                    if (confirm) GlassDialog(onDismissRequest = { confirm = false },
+                    if (confirm) ActionSheet(onDismissRequest = { confirm = false },
                         title = { Text("Disconnect ${provider.label}?") },
                         text = { Text("This removes the key from this device. Your library stays intact.") },
                         confirmButton = {
@@ -195,12 +195,12 @@ private fun ProviderCard(
 private fun SecretField(
     value: String, label: String, enabled: Boolean, next: Boolean, change: (String) -> Unit
 ) {
-    OutlinedTextField(value, change, Modifier.fillMaxWidth().glass(RoundedCornerShape(14.dp)),
+    OutlinedTextField(value, change, Modifier.fillMaxWidth().background(charcoal, RoundedCornerShape(14.dp)),
         singleLine = true, enabled = enabled, shape = RoundedCornerShape(14.dp),
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password,
             imeAction = if (next) ImeAction.Next else ImeAction.Done),
         label = { Text(label, fontSize = 14.sp) },
-        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = lavender, unfocusedBorderColor = Color.Transparent,
-            focusedLabelColor = lavender, cursorColor = lavender))
+        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = sun, unfocusedBorderColor = Color.Transparent,
+            focusedLabelColor = sun, cursorColor = sun))
 }

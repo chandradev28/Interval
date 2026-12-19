@@ -141,14 +141,15 @@ internal fun SpotPicker(index: Int, library: Library, close: () -> Unit) {
         IconButton({ menu = true }, Modifier.size(44.dp).background(charcoal, CircleShape)) {
             Icon(Icons.Rounded.Tune, "Sort movies", tint = movieBlue)
         }
-        GlassMenu(menu, { menu = false }) {
+        ActionMenu(menu, { menu = false }) {
             listOf("Recently watched", "Title A–Z", "Newest release").forEachIndexed { i, label ->
-                GlassItem({ Text(label, color = if (i == order) movieBlue else Color.White) }) {
+                ActionItem(listOf(Icons.Rounded.History, Icons.Rounded.SortByAlpha, Icons.Rounded.DateRange)[i],
+                    label, selected = i == order) {
                     order = i
                     menu = false
                 }
             }
-            if (library.spots[index] != null) GlassItem({ Text("Clear this spot", color = showPink) }) {
+            if (library.spots[index] != null) ActionItem(Icons.Rounded.RemoveCircleOutline, "Clear this spot", destructive = true) {
                 library.place(index, null)
                 menu = false
                 close()

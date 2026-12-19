@@ -60,21 +60,12 @@ private fun HomeTypeMenu(tv: Boolean, choose: (Boolean) -> Unit) {
             Icon(if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
                 null, Modifier.size(22.dp), tint = muted)
         }
-        DropdownMenu(expanded, { expanded = false }, shape = RoundedCornerShape(20.dp),
-            containerColor = Color(0xf2222028), tonalElevation = 0.dp,
-            border = BorderStroke(1.dp, Color.White.copy(.2f))) {
-            Column(Modifier.width(192.dp).padding(horizontal = 7.dp).glass(RoundedCornerShape(15.dp))) {
-                listOf(false, true).forEach { shows ->
-                    val active = shows == tv
-                    Row(Modifier.fillMaxWidth().clickable {
-                        expanded = false
-                        if (!active) choose(shows)
-                    }.padding(horizontal = 12.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(if (shows) Icons.Rounded.Tv else Icons.Rounded.Movie, null, Modifier.size(21.dp))
-                        Text(if (shows) "TV Shows" else "Movies", Modifier.weight(1f), fontSize = 16.sp)
-                        if (active) Icon(Icons.Rounded.Check, "Selected", Modifier.size(19.dp), tint = pink)
-                    }
+        ActionMenu(expanded, { expanded = false }) {
+            listOf(false, true).forEach { shows ->
+                ActionItem(if (shows) Icons.Rounded.LiveTv else Icons.Rounded.Theaters,
+                    if (shows) "TV Shows" else "Movies", selected = tv == shows) {
+                    expanded = false
+                    if (tv != shows) choose(shows)
                 }
             }
         }
@@ -237,7 +228,7 @@ private fun BrowseFeed(section: Section, tv: Boolean, library: Library, lift: Po
             "Release" -> feed.name
             else -> facets[facet].orEmpty()
         }
-        GlassDialog({ facet = "" }, title = { Text(facet) }, text = {
+        ActionSheet({ facet = "" }, title = { Text(facet) }, text = {
             if (facet == "Awards") Text("Checks award records for each page of results.", color = muted, fontSize = 13.sp)
             if (facet == "Mood") Text("Moods group related genres.", color = muted, fontSize = 13.sp)
             val options = if (facet == "Release") choices else listOf("" to "Any") + choices
@@ -245,7 +236,7 @@ private fun BrowseFeed(section: Section, tv: Boolean, library: Library, lift: Po
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     pair.forEach { (value, label) ->
                         val selected = value == current
-                        Box(Modifier.weight(1f).glass(pill, if (selected) pink.copy(.36f) else Color.Transparent)
+                        Box(Modifier.weight(1f).clip(pill).background(if (selected) sun.copy(.18f) else Color(0xff303032))
                             .clickable {
                                 when (facet) {
                                     "Genre" -> genre = value.toIntOrNull() ?: 0
@@ -265,7 +256,7 @@ private fun BrowseFeed(section: Section, tv: Boolean, library: Library, lift: Po
                                 }
                                 facet = ""
                             }.padding(vertical = 12.dp, horizontal = 6.dp), contentAlignment = Alignment.Center) {
-                            Text(label, fontSize = 14.sp)
+                            Text(label, fontSize = 14.sp, color = if (selected) sun else Color.White)
                         }
                     }
                 }

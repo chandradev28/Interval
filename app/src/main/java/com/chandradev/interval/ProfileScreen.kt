@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -47,7 +48,7 @@ internal val charcoal = Color(0xff1c1c1e)
 private val profileCorner = RoundedCornerShape(14.dp)
 
 @Composable
-internal fun ProfilePage(library: Library, clock: ForegroundClock, navigate: (Section) -> Unit, onOpen: OpenTitle) {
+internal fun ProfilePage(library: Library, clock: ForegroundClock, onOpen: OpenTitle) {
     val list = rememberLazyListState()
     val dock = LocalDockScroll.current
     DisposableEffect(list, dock) {
@@ -75,7 +76,7 @@ internal fun ProfilePage(library: Library, clock: ForegroundClock, navigate: (Se
     LazyColumn(Modifier.fillMaxSize().background(Color.Black), state = list,
         contentPadding = PaddingValues(bottom = 185.dp)) {
         item("identity") {
-            ProfileIdentity(library, summary, today, { monthOpen = true }, navigate) { activity = it }
+            ProfileIdentity(library, summary, today, { monthOpen = true }) { activity = it }
         }
         item("totals") {
             ProfileStats(clock, if (yearly) summary.yearly else summary.overall, today.year,
@@ -128,7 +129,7 @@ internal fun ProfilePage(library: Library, clock: ForegroundClock, navigate: (Se
 
 @Composable
 private fun ProfileIdentity(library: Library, summary: ProfileSummary, today: LocalDate,
-    calendar: () -> Unit, navigate: (Section) -> Unit, activity: (String) -> Unit) {
+    calendar: () -> Unit, activity: (String) -> Unit) {
     val context = LocalContext.current
     val joined = remember(context) {
         @Suppress("DEPRECATION")
@@ -162,21 +163,11 @@ private fun ProfileIdentity(library: Library, summary: ProfileSummary, today: Lo
                 contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.MoreHoriz, "Profile options", tint = sun)
             }
-            GlassMenu(menu, { menu = false }) {
-                GlassItem({ Text("Edit profile") }) { menu = false; edit = true }
-                GlassItem({ Text(if (library.photo == null) "Add profile picture" else "Change profile picture") }) {
+            ActionMenu(menu, { menu = false }, overlap = true) {
+                ActionItem(Icons.Outlined.Edit, "Edit Profile") {
                     menu = false
-                    pick()
+                    edit = true
                 }
-                if (library.photo != null) GlassItem({ Text("Remove profile picture") }) {
-                    menu = false
-                    library.photo?.let { old ->
-                        runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(old),
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-                    }
-                    library.choosePhoto(null)
-                }
-                GlassItem({ Text("Settings") }) { menu = false; navigate(Section.Settings) }
             }
         }
         Box(Modifier.align(Alignment.BottomStart).padding(start = 16.dp).size(104.dp)
@@ -210,9 +201,25 @@ private fun ProfileIdentity(library: Library, summary: ProfileSummary, today: Lo
     if (edit) {
         var draft by rememberSaveable { mutableStateOf(library.displayName) }
         var handle by rememberSaveable { mutableStateOf(library.handle) }
-        GlassDialog({ edit = false }, { Text("Edit profile") }, {
+        ActionSheet({ edit = false }, { Text("Edit Profile") }, {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                GlassButton(pick) { Text("Choose profile picture") }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.size(64.dp).clip(CircleShape).background(charcoal).clickable(onClick = pick),
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Person, "Choose picture", tint = profileGrey)
+                        library.photo?.let { AsyncImage(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
+                    }
+                    TextButton(onClick = pick, modifier = Modifier.weight(1f)) {
+                        Text(if (library.photo == null) "Add photo" else "Change photo", color = sun)
+                    }
+                    library.photo?.let { old ->
+                        IconButton(onClick = {
+                            library.choosePhoto(null)
+                            runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(old),
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                        }) { Icon(Icons.Rounded.DeleteOutline, "Remove photo", tint = Color(0xffff676c)) }
+                    }
+                }
                 OutlinedTextField(draft, { draft = it.take(32) }, singleLine = true, shape = profileCorner,
                     label = { Text("Display name") })
                 OutlinedTextField(handle, { handle = it.filter { c -> c.isLetterOrDigit() || c == '_' || c == '.' }.take(24) },
@@ -271,7 +278,7 @@ private fun Heatmap(month: YearMonth, counts: Map<LocalDate, Int>, today: LocalD
 private fun ActivityCalendar(counts: Map<LocalDate, Int>, today: LocalDate, close: () -> Unit) {
     var offset by rememberSaveable { mutableIntStateOf(0) }
     val month = YearMonth.from(today).minusMonths(offset.toLong())
-    GlassDialog(close, { Text("Activity") }, {
+    ActionSheet(close, { Text("Activity") }, {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ offset++ }) { Icon(Icons.Rounded.ChevronLeft, "Previous month") }

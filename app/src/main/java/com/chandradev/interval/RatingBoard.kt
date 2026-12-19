@@ -129,7 +129,7 @@ internal fun EpisodeRatingsPanel(title: Title, show: Int, seasons: List<SeasonAr
     selected?.let { id ->
         val score = scores[id] ?: return@let
         val watched = id.key in progress.episodes
-        GlassDialog({ selected = null }, title = { Text(id.key) }, text = {
+        ActionSheet({ selected = null }, title = { Text(id.key) }, text = {
             val row = seasonRows(Provider.TMDB, show, id.season)?.optJSONObject(id.number.toString())
             row?.text("name")?.let { Text(it, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
             episodeDate(row?.text("date"))?.let { Text(it, color = muted, fontSize = 13.sp) }

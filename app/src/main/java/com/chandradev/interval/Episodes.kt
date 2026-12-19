@@ -161,7 +161,7 @@ private fun EpisodeRow(id: EpisodeId, title: Title, first: JSONObject?, second: 
             if (date != null) Text(date, fontSize = 12.sp, lineHeight = 16.sp, color = episodeMuted)
         }
     }
-    if (expanded) GlassDialog({ expanded = false }, title = { Text(name ?: id.key) }, text = {
+    if (expanded) ActionSheet({ expanded = false }, title = { Text(name ?: id.key) }, text = {
         Text(listOfNotNull(id.key, date).joinToString(" · "), color = muted)
         if (overview != null) Text(overview, Modifier.padding(top = 12.dp), lineHeight = 22.sp)
     }, confirmButton = {

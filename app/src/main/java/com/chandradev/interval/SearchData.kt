@@ -95,7 +95,8 @@ internal fun matchedFranchise(movieId: Int?): SearchCollection? {
             val group = movie.optJSONObject("belongs_to_collection")?.searchCollection() ?: return@LaunchedEffect
             hit = group
             if (group.summary.isEmpty()) {
-                hit = connections.query("collection/${group.collection.id}").searchCollection() ?: group
+                val data = connections.collection(CollectionSource(movieId = group.collection.id))
+                hit = group.copy(summary = data.summary)
             }
         } catch (e: CancellationException) {
             throw e

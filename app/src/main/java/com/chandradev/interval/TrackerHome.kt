@@ -171,18 +171,20 @@ private fun HomeHeading(name: String, action: () -> Unit) {
 }
 
 @Composable
-private fun HomeHero(title: Title, onOpen: OpenTitle) {
+internal fun HomeHero(title: Title, onOpen: OpenTitle) {
     val connections = LocalConnections.current
-    var portrait by remember(title.id) { mutableStateOf<String?>(null) }
-    var logo by remember(title.id) { mutableStateOf<String?>(null) }
+    val cached = remember(title.id, connections.revision) { connections.heroArtwork.get(title.id) }
+    var portrait by remember(title.id, connections.revision) { mutableStateOf(cached?.first) }
+    var logo by remember(title.id, connections.revision) { mutableStateOf(cached?.second) }
     LaunchedEffect(title.id, connections.revision) {
-        if (title.tmdbId != null && connections.enabled(Provider.TMDB)) {
+        if (cached == null && title.tmdbId != null && connections.enabled(Provider.TMDB)) {
             val type = if (title.series) "tv" else "movie"
             try {
                 val data = connections.query("$type/${title.tmdbId}/images?include_image_language=en,null")
                 portrait = data.rows("posters").firstOrNull { it.isNull("iso_639_1") }?.image("file_path","w780")
                 logo = data.rows("logos").firstOrNull { it.text("iso_639_1") == "en" &&
                     it.text("file_path")?.endsWith(".png") == true }?.image("file_path","w500")
+                connections.heroArtwork.put(title.id, portrait to logo)
             } catch (e: CancellationException) { throw e } catch (_: Exception) { /* cached title artwork */ }
         }
     }

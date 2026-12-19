@@ -11,6 +11,10 @@ internal val LocalConnections = staticCompositionLocalOf<Connections> { error("M
 
 internal class Connections(context: Context) {
     internal val firstPages = mutableMapOf<Discover, CachedShelf>()
+    internal val collections = CollectionCache()
+    internal val directoryIndex = DirectoryIndex(context.cacheDir)
+    internal val heroArtwork = android.util.LruCache<String, Pair<String?, String?>>(40)
+    internal val browseArtwork = android.util.LruCache<String, String>(200)
     internal val directoryCache = mutableMapOf<String, BrowseOption>()
     private val graphs = mutableMapOf<Int, Pair<Long, SeriesRatings>>()
     private val seasonLocks = Array(16) { Mutex() }
@@ -46,7 +50,7 @@ internal class Connections(context: Context) {
     }
 
     suspend fun awards(tv: Boolean, entries: List<Title>): Map<Int, String> {
-        if (!enabled(Provider.MDBLIST)) throw ProviderFailure("Connect MDBList in Profile to filter by awards.")
+        if (!enabled(Provider.MDBLIST)) throw ProviderFailure("Connect MDBList in Settings to filter by awards.")
         val ids = entries.mapNotNull { it.tmdbId }
         if (ids.isEmpty()) return emptyMap()
         return withContext(Dispatchers.IO) { ProviderApi.awardSummaries(credential(Provider.MDBLIST), tv, ids) { ensureActive() } }
@@ -56,6 +60,9 @@ internal class Connections(context: Context) {
         graphs.clear()
         firstPages.clear()
         directoryCache.clear()
+        browseArtwork.evictAll()
+        heroArtwork.evictAll()
+        collections.clear()
         revision++
     }
 

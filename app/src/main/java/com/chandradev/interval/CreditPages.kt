@@ -352,12 +352,14 @@ private fun CreditFilters(studio: Boolean, type: Int, order: Int, change: (Int,I
                 Icon(Icons.Rounded.Tune, null, Modifier.size(15.dp), tint = sun)
                 Text(" Filter & Sort", color = sun, fontSize = 13.sp)
             }
-            GlassMenu(visible, { visible = false }) {
+            ActionMenu(visible, { visible = false }) {
                 if (!studio) listOf("All titles","Movies","TV shows").forEachIndexed { i, text ->
-                    GlassItem({ Text(text, color = if (type == i) sun else Color.White) }) { change(i,order); visible = false }
+                    ActionItem(listOf(Icons.Rounded.GridView, Icons.Rounded.Theaters, Icons.Rounded.LiveTv)[i],
+                        text, selected = type == i) { change(i,order); visible = false }
                 }
                 listOf("Release date","Oldest first","Title A–Z").forEachIndexed { i, text ->
-                    GlassItem({ Text(text, color = if (order == i) sun else Color.White) }) { change(type,i); visible = false }
+                    ActionItem(listOf(Icons.Rounded.DateRange, Icons.Rounded.History, Icons.Rounded.SortByAlpha)[i],
+                        text, selected = order == i) { change(type,i); visible = false }
                 }
             }
         }

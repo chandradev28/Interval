@@ -2,21 +2,12 @@ package com.chandradev.interval
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -102,20 +93,12 @@ internal fun FranchisePage(collection: MovieCollection, library: Library, back: 
     navigate: (Section) -> Unit, onWork: (Title) -> Unit) {
     val dock = remember { DockScroll() }
     val lift = rememberPosterLift()
-    Surface(Modifier.fillMaxSize(), color = ink, contentColor = Color.White) {
-        Box(Modifier.fillMaxSize().nestedScroll(dock).liftOverlay(lift)) {
-            Column(Modifier.fillMaxSize().topGlow()) {
-                PageHeader(collection.name, back)
-                val parts = loadExtra("collection/${collection.id}", ::collectionParts)
-                if (parts != null) {
-                    if (parts.isEmpty()) Text("No titles listed.", Modifier.padding(16.dp))
-                    else CompositionLocalProvider(LocalDockScroll provides dock) {
-                        MovieGrid(parts, library, lift, { work, _ -> onWork(work) })
-                    }
-                }
-            }
-            IntervalDock(dock, library, navigate, pageLabel = "Library")
+    Box(Modifier.fillMaxSize().background(Color.Black).nestedScroll(dock).liftOverlay(lift)) {
+        CompositionLocalProvider(LocalDockScroll provides dock) {
+            CollectionDetail(CollectionSource(movieId = collection.id), library, lift,
+                { work, _ -> onWork(work) }, back, collection)
         }
+        IntervalDock(dock, library, navigate, pageLabel = "Library")
     }
 }
 

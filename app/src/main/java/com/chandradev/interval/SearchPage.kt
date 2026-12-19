@@ -42,7 +42,7 @@ internal fun PageHeader(label: String, back: () -> Unit) {
     Spacer(Modifier.height(maxOf(40.dp, WindowInsets.statusBars.asPaddingValues().calculateTopPadding())))
     Row(Modifier.fillMaxWidth().height(58.dp).padding(start = 9.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        IconButton(back, Modifier.padding(end = 12.dp).size(40.dp).glass(CircleShape)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", Modifier.size(23.dp)) }
+        IconButton(back, Modifier.padding(end = 12.dp).size(40.dp).actionSurface(CircleShape)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", Modifier.size(23.dp)) }
         Text(label, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -51,16 +51,16 @@ internal fun PageHeader(label: String, back: () -> Unit) {
 internal fun GlassSearchField(query: String, hint: String, modifier: Modifier, change: (String) -> Unit) {
     val focus = LocalFocusManager.current
     var focused by remember { mutableStateOf(false) }
-    val accent by animateColorAsState(if (focused) pink else lavender, label = "Search accent")
-    val tint by animateColorAsState(if (focused) lavender.copy(.12f) else Color.Black.copy(.14f),
-        label = "Search glass")
+    val accent by animateColorAsState(if (focused) sun else Color.White, label = "Search accent")
+    val tint by animateColorAsState(if (focused) Color(0xff2b2b2d) else charcoal,
+        label = "Search surface")
     BasicTextField(query, change, singleLine = true,
         textStyle = TextStyle(fontSize = 15.sp, fontFamily = outfit, color = Color.White),
-        cursorBrush = SolidColor(lavender),
+        cursorBrush = SolidColor(sun),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
         modifier = modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
-            .glass(pill, tint).heightIn(min = 46.dp),
+            .clip(pill).background(tint).border(1.dp, Color.White.copy(.10f), pill).heightIn(min = 46.dp),
         decorationBox = { input ->
             Row(Modifier.padding(start = 13.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Search, null, Modifier.size(21.dp), tint = accent)

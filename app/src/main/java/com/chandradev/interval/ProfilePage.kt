@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -13,12 +12,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -32,8 +29,8 @@ internal fun SettingsPage(
     var showProviders by rememberSaveable { mutableStateOf(false) }
     val connections = LocalConnections.current
     BackHandler(enabled = showProviders) { showProviders = false }
-    Surface(Modifier.fillMaxSize(), color = ink, contentColor = Color.White) {
-        Column(Modifier.fillMaxSize().topGlow().navigationBarsPadding()
+    Surface(Modifier.fillMaxSize(), color = Color.Black, contentColor = Color.White) {
+        Column(Modifier.fillMaxSize().navigationBarsPadding()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             PageHeader("Settings", back)
             val scroll = rememberScrollState()
@@ -43,7 +40,7 @@ internal fun SettingsPage(
                 onDispose { if (dock.settingsScroll === scroll) dock.settingsScroll = null }
             }
             Column(Modifier.verticalScroll(scroll)
-                .padding(start = 16.dp, end = 16.dp, bottom = 106.dp)) {
+                .padding(start = 16.dp, end = 16.dp, bottom = 156.dp)) {
                 ProfileGroup("Account") {
                     ProfileItem(Icons.Rounded.Person, "Profile", library.displayName) { navigate(Section.Profile) }
                 }
@@ -69,17 +66,17 @@ internal fun SettingsPage(
                     Preference("Reduce poster motion", library.reduceMotion, library::toggleMotion)
                     ProfileItem(Icons.Rounded.Info, "Credits", "Data & artwork") { credits = true }
                 }
-                Text("Interval 0.9.0  ·  Saved on this device", Modifier.padding(top = 22.dp),
+                Text("Interval 0.10.0  ·  Saved on this device", Modifier.padding(top = 22.dp),
                     color = muted, fontSize = 13.sp)
             }
         }
     }
     if (posters) PosterSettings(library) { posters = false }
     if (credits) {
-        GlassDialog(onDismissRequest = { credits = false }, title = { Text("Credits") },
+        ActionSheet(onDismissRequest = { credits = false }, title = { Text("Credits") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Data & artwork", color = pink, fontWeight = FontWeight.SemiBold)
+                    Text("Data & artwork", color = sun, fontWeight = FontWeight.SemiBold)
                     Text("TMDB, TheTVDB, MDBList, MetaHub, Box Office Türkiye and District.")
                     Text("Trailers via YouTube.")
                     Text("This product uses the TMDB API but is not endorsed or certified by TMDB.",
@@ -95,7 +92,7 @@ internal fun SettingsPage(
 private fun ProfileGroup(label: String, content: @Composable ColumnScope.() -> Unit) {
     Text(label, Modifier.padding(top = 20.dp, bottom = 10.dp), fontSize = 17.sp,
         fontWeight = FontWeight.SemiBold)
-    Column(Modifier.fillMaxWidth().glass(), content = content)
+    Column(Modifier.fillMaxWidth().actionSurface(), content = content)
 }
 
 @Composable
@@ -103,9 +100,10 @@ private fun ProfileItem(icon: ImageVector, label: String, value: String, action:
     Row(Modifier.fillMaxWidth().clickable(onClick = action).heightIn(min = 55.dp)
         .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-        Icon(icon, null, Modifier.size(21.dp), tint = lavender)
+        Icon(icon, null, Modifier.size(21.dp), tint = sun)
         Text(label, Modifier.weight(1f), fontSize = 15.sp)
-        Text(value, color = muted, fontSize = 14.sp)
+        Text(value, Modifier.widthIn(max = 128.dp), color = muted, fontSize = 14.sp, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         Icon(Icons.Rounded.ChevronRight, null, Modifier.size(18.dp), tint = muted)
     }
 }
@@ -125,14 +123,14 @@ private fun PosterSettings(library: Library, close: () -> Unit) {
     var size by rememberSaveable { mutableStateOf(library.posterSize) }
     var radius by rememberSaveable { mutableIntStateOf(library.posterRadius) }
     var gap by rememberSaveable { mutableIntStateOf(library.posterSpacing) }
-    GlassDialog(close, title = { Text("Posters") }, text = {
+    ActionSheet(close, title = { Text("Posters") }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap.dp, Alignment.CenterHorizontally)) {
                 repeat(size.columns) {
                     Box(Modifier.width((size.widthDp(360, gap) * .53f).dp)
                         .aspectRatio(2f / 3f).glass(RoundedCornerShape(radius.dp), lavender.copy(.16f)),
                         contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Movie, null, tint = lavender)
+                        Icon(Icons.Rounded.Movie, null, tint = sun)
                     }
                 }
             }
