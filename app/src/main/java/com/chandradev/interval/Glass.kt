@@ -115,7 +115,7 @@ internal fun GlassButton(onClick: () -> Unit, modifier: Modifier = Modifier, ena
         val tint = when {
             !enabled -> muted
             sheet -> sun
-            else -> Color.White
+            else -> LocalContentColor.current
         }
         CompositionLocalProvider(LocalContentColor provides tint) {
             ProvideTextStyle(LocalTextStyle.current.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium)) { content() }
@@ -126,7 +126,7 @@ internal fun GlassButton(onClick: () -> Unit, modifier: Modifier = Modifier, ena
 @Composable
 internal fun GlassSwitch(active: Boolean, change: ((Boolean) -> Unit)? = null, enabled: Boolean = true) {
     val offset by animateDpAsState(if (active) 19.dp else 0.dp, label = "Toggle position")
-    val tint by animateColorAsState(if (active) movieBlue else Color(0xff424245), label = "Toggle color")
+    val tint by animateColorAsState(if (active) sun else Color(0xff424245), label = "Toggle color")
     Box(Modifier.then(if (change != null) Modifier.clip(pill).clickable(enabled = enabled,
         role = Role.Switch) { change(!active) } else Modifier)
         .size(49.dp, 30.dp).background(tint, pill).padding(4.dp)) {

@@ -29,10 +29,10 @@ internal fun MovieHeader(
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 1.dp),
             verticalAlignment = Alignment.CenterVertically) {
             IconButton(back, Modifier.padding(horizontal = 8.dp).size(38.dp).actionSurface(CircleShape)) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", Modifier.size(22.dp))
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", Modifier.size(22.dp), tint = Color.White)
             }
             Text(section.label, Modifier.weight(1f).padding(start = 5.dp), fontSize = 20.sp,
-                lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = Color(0xffededee))
+                lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = LocalContentColor.current)
             Box(Modifier.padding(end = 5.dp)) {
                 IconButton(onProfile) {
                     Box(Modifier.size(36.dp).actionSurface(CircleShape), contentAlignment = Alignment.Center) {

@@ -42,7 +42,7 @@ internal fun BrowseDirectory(kind: Directory, library: Library, lift: PosterLift
         id = it.id
     }
     BackHandler(active && id != 0) { id = 0 }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(pageColor)) {
         if (!LocalConnections.current.enabled(Provider.TMDB)) {
             Column(Modifier.statusBarsPadding().padding(16.dp)) {
                 CollectionBack(back)
@@ -177,7 +177,7 @@ private fun BrandDirectory(kind: Directory, library: Library, active: Boolean, b
         var issue by remember(term, letter, showIndex) { mutableStateOf(false) }
         var busy by remember { mutableStateOf(false) }
         var previous by rememberSaveable { mutableStateOf("$term/$letter/$showIndex") }
-        LaunchedEffect(term, letter, showIndex, page, retry, api.revision) {
+        LaunchedEffect(term, letter, showIndex, page, retry, api.revision, library.market) {
             val current = "$term/$letter/$showIndex"
             if (previous != current) { list.scrollToItem(0); previous = current }
             if (!platform && !showIndex) return@LaunchedEffect
@@ -186,8 +186,8 @@ private fun BrandDirectory(kind: Directory, library: Library, active: Boolean, b
             try {
                 if (term.isNotEmpty()) delay(260)
                 if (platform) {
-                    val brands = api.platforms(false, false) + api.platforms(true, false)
-                    options = brands.distinctBy { it.id }.filter { it.label.contains(term, true) }
+                    val brands = api.platforms(false, false, library.market) + api.platforms(true, false, library.market)
+                    options = brands.distinctBy { it.id }.take(20).filter { it.label.contains(term, true) }
                 } else {
                     val batch = api.directoryIndex.page(kind, letter, term, page * 60)
                     options = if (page == 0) batch else options + batch
@@ -195,13 +195,14 @@ private fun BrandDirectory(kind: Directory, library: Library, active: Boolean, b
                 }
             } catch (e: CancellationException) { throw e } catch (_: Exception) { issue = true } finally { busy = false }
         }
-        val groups = remember(kind, options, library.pinnedBrands, showIndex) {
+        val groups = remember(kind, options, library.pinnedBrands, showIndex, library.market) {
             if (showIndex || platform) mapOf("" to options)
+            else if (tv) favoriteNetworkGroups(library.pinnedBrands, regions[library.market], "Favorites", library::networkLabel)
             else {
                 val pins = library.pinnedBrands.mapNotNull {
                     if (it.startsWith("$kind/")) it.substringAfter('/').toIntOrNull() else null
                 }
-                val curated = if (tv) networkGroups else studioGroups
+                val curated = studioGroups
                 buildMap<String, List<BrowseOption>> {
                     if (pins.isNotEmpty()) put("Favorites", pins.map { BrowseOption(it, "") })
                     curated.forEach { (group, ids) ->
@@ -240,28 +241,11 @@ private fun BrandDirectory(kind: Directory, library: Library, active: Boolean, b
 
 @Composable
 private fun BrandTile(kind: Directory, item: BrowseOption, modifier: Modifier, choose: (BrowseOption) -> Unit) {
-    val api = LocalConnections.current
-    val path = (if (kind == Directory.Network) "network/" else "company/") + item.id
-    var retry by remember { mutableIntStateOf(0) }
-    var failed by remember { mutableStateOf(false) }
-    val data by produceState(if (kind == Directory.Platform) item else api.directoryCache[path], path, retry, api.revision) {
-        if (value != null) return@produceState
-        failed = false
-        delay(110)
-        tileRequests.withPermit {
-            try {
-                value = api.directoryCache[path] ?: api.query(path).option()?.also {
-                    if (api.directoryCache.size >= 600) api.directoryCache.remove(api.directoryCache.keys.first())
-                    api.directoryCache[path] = it
-                }
-                failed = value == null
-            } catch (e: CancellationException) { throw e } catch (_: Exception) { failed = true }
-        }
-    }
+    val (data, failed, retry) = rememberBrand(kind, item)
     val brand = data ?: item
-    Column(modifier.clip(tileShape).background(tileTint).border(1.dp, Color.White.copy(.32f), tileShape)
+    Column(modifier.clip(tileShape).background(if (LocalNight.current) tileTint else cardColor).border(1.dp, Color.White.copy(.32f), tileShape)
         .clickable(enabled = failed || brand.label.isNotBlank()) {
-            if (brand.label.isBlank()) retry++ else choose(brand)
+            if (brand.label.isBlank()) retry() else choose(brand)
         }.padding(horizontal = 6.dp, vertical = 5.dp), verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally) {
         val logo = brand.image
@@ -278,4 +262,30 @@ private fun BrandTile(kind: Directory, item: BrowseOption, modifier: Modifier, c
             fontWeight = FontWeight.Medium, maxLines = if (logo == null) 2 else 1, overflow = TextOverflow.Ellipsis,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 16.sp)
     }
+}
+
+
+internal data class BrandState(val data: BrowseOption?, val failed: Boolean, val retry: () -> Unit)
+
+@Composable
+internal fun rememberBrand(kind: Directory, item: BrowseOption): BrandState {
+    val api = LocalConnections.current
+    val path = (if (kind == Directory.Network) "network/" else "company/") + item.id
+    var retry by remember { mutableIntStateOf(0) }
+    var failed by remember { mutableStateOf(false) }
+    val data by produceState(if (kind == Directory.Platform) item else api.directoryCache[path], path, retry, api.revision) {
+        if (value != null || !api.enabled(Provider.TMDB)) return@produceState
+        failed = false
+        delay(110)
+        tileRequests.withPermit {
+            try {
+                value = api.directoryCache[path] ?: api.query(path).option()?.also {
+                    if (api.directoryCache.size >= 600) api.directoryCache.remove(api.directoryCache.keys.first())
+                    api.directoryCache[path] = it
+                }
+                failed = value == null
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { failed = true }
+        }
+    }
+    return BrandState(data, failed) { retry++ }
 }

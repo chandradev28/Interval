@@ -102,7 +102,7 @@ private fun CollectionRails(library: Library, back: () -> Unit,
             LazyRow(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(3) { i ->
-                    val tint = listOf(sun, movieBlue, showPink)[i]
+                    val tint = listOf(sun, movieColor, showColor)[i]
                     val active = tab == i
                     val background by animateColorAsState(if (active) tint.copy(.56f) else Color(0xff212123),
                         tween(if (library.reduceMotion) 0 else 190), label = "Collection filter")
@@ -121,7 +121,7 @@ private fun CollectionRails(library: Library, back: () -> Unit,
         for (tv in listOf(false, true)) {
             if (tab != 0 && tv != (tab == 2)) continue
             item(if (tv) "shows" else "movies") {
-                val tint = if (tv) showPink else movieBlue
+                val tint = if (tv) showColor else movieColor
                 Row(Modifier.padding(start = 16.dp, top = 21.dp, bottom = 3.dp)
                     .clip(pill).clickable(role = Role.Button) { expand(tv) }.heightIn(min = 44.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -170,7 +170,7 @@ private fun CollectionIndex(tv: Boolean, library: Library, back: () -> Unit, cho
                 }
                 item {
                     when {
-                        results?.loading == true -> CircularProgressIndicator(Modifier.size(24.dp), color = movieBlue)
+                        results?.loading == true -> CircularProgressIndicator(Modifier.size(24.dp), color = movieColor)
                         results != null && results.error != null -> TextButton({ results.attempt++ }) {
                             Text("Couldn’t load collections · Retry", color = sun)
                         }
@@ -192,7 +192,7 @@ private fun CollectionIndex(tv: Boolean, library: Library, back: () -> Unit, cho
 private fun CollectionCard(source: CollectionSource, width: Dp, reduced: Boolean, choose: (CollectionSource) -> Unit) {
     val state = rememberCollection(source)
     val tv = source.shows != null
-    val tint = if (tv) showPink else movieBlue
+    val tint = if (tv) showColor else movieColor
     val info = state.info
     val input = remember { MutableInteractionSource() }
     val pressed by input.collectIsPressedAsState()

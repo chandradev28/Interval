@@ -36,7 +36,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal val sun = Color(0xffffed00)
+internal val sun: Color @Composable get() = LocalAccent.current
 private val graphite = Color(0xff202020)
 
 private fun Modifier.dockSurface() = clip(pill).background(graphite)
@@ -135,9 +135,9 @@ internal fun BoxScope.IntervalDock(
             .graphicsLayer { alpha = 1f - collapse * 2f }.padding(end = (diameter - button) / 2)
             .size(button).dockSurface().clickable(role = Role.Button, onClick = search),
             contentAlignment = Alignment.Center) {
+            val tint = if (section == Section.Search) sun else Color.White
             Canvas(Modifier.size(button * .42f).semantics { contentDescription = "Search" }) {
                 val w = size.width
-                val tint = if (section == Section.Search) sun else Color.White
                 drawCircle(tint, w * .305f, Offset(w * .37f, w * .37f), style = Stroke(w * .12f))
                 drawLine(tint, Offset(w * .59f, w * .59f), Offset(w * .93f, w * .93f), w * .12f, StrokeCap.Round)
             }

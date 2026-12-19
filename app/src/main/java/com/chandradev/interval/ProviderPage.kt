@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -25,31 +26,25 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun ProviderPage(connections: Connections, back: () -> Unit) {
+internal fun ProviderPage(connections: Connections) {
     var expanded by remember { mutableStateOf<Provider?>(null) }
-    Surface(Modifier.fillMaxSize(), color = Color.Black, contentColor = Color.White) {
-        Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
-            PageHeader("API keys", back)
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, bottom = 175.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("Connect TMDB for discovery, cast and trailers. Add other sources for ratings and episode names.",
-                    color = muted, fontSize = 14.sp, lineHeight = 20.sp)
-                Provider.entries.forEach { provider ->
-                    key(provider) {
-                        ProviderCard(provider, connections, expanded == provider) {
-                            expanded = if (expanded == provider) null else provider
-                        }
-                    }
-                }
-                Row(Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Icon(Icons.Rounded.Lock, null, Modifier.size(17.dp), tint = sun)
-                    Text("Keys are encrypted on this device and sent only to the service you choose. Removing a key disconnects Interval.",
-                        color = muted, fontSize = 13.sp, lineHeight = 19.sp)
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+        .padding(start = 16.dp, end = 16.dp, bottom = 26.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Connect TMDB for discovery, cast and trailers. Add other sources for ratings and episode names.",
+            color = pageMuted, fontSize = 14.sp, lineHeight = 20.sp)
+        Provider.entries.forEach { provider ->
+            key(provider) {
+                ProviderCard(provider, connections, expanded == provider) {
+                    expanded = if (expanded == provider) null else provider
                 }
             }
+        }
+        Row(Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            Icon(Icons.Rounded.Lock, null, Modifier.size(17.dp), tint = accentText)
+            Text("Keys are encrypted on this device and sent only to the service you choose. Removing a key disconnects Interval.",
+                color = pageMuted, fontSize = 13.sp, lineHeight = 19.sp)
         }
     }
 }
@@ -60,7 +55,7 @@ private fun ProviderCard(
 ) {
     val saved = connections.saved(provider)
     val active = connections.enabled(provider)
-    val accent = when (provider) {
+    val accent = if (!LocalNight.current) accentText else when (provider) {
         Provider.TMDB -> Color(0xff64d7e8)
         Provider.MDBLIST -> Color(0xffffc773)
         Provider.SERIESGRAPH -> Color(0xff67e1ae)
@@ -98,7 +93,7 @@ private fun ProviderCard(
             }
         }
     }
-    Column(Modifier.fillMaxWidth().actionSurface(shape)
+    Column(Modifier.fillMaxWidth().clip(shape).background(cardColor)
         .animateContentSize()) {
         Row(Modifier.fillMaxWidth().clickable(enabled = !busy, onClick = expand)
             .padding(horizontal = 15.dp, vertical = 17.dp),
@@ -109,9 +104,9 @@ private fun ProviderCard(
             }
             Column(Modifier.weight(1f)) {
                 Text(provider.label, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-                Text(provider.summary, color = muted, fontSize = 13.sp, lineHeight = 17.sp)
+                Text(provider.summary, color = pageMuted, fontSize = 13.sp, lineHeight = 17.sp)
                 if (saved) Row(Modifier.padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val status = if (active) Color(0xff85dbba) else muted
+                    val status = if (active) accent else pageMuted
                     Box(Modifier.size(6.dp).background(status, CircleShape))
                     Spacer(Modifier.width(5.dp))
                     Text(if (active) "Connected" else "Paused", color = status, fontSize = 12.sp)
@@ -119,12 +114,12 @@ private fun ProviderCard(
             }
             if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = accent, strokeWidth = 2.dp)
             else Icon(if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                if (expanded) "Close" else "Configure", tint = muted)
+                if (expanded) "Close" else "Configure", tint = pageMuted)
         }
         if (expanded) {
             Column(Modifier.fillMaxWidth().padding(start = 15.dp, end = 15.dp, bottom = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                HorizontalDivider(color = Color.White.copy(.1f))
+                HorizontalDivider(color = pageText.copy(.1f))
                 if (saved) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(if (provider == Provider.SERIESGRAPH) "Use for episode ratings" else "Use for title details", modifier = Modifier.weight(1f), fontSize = 15.sp)
@@ -146,9 +141,9 @@ private fun ProviderCard(
                     }
                     if (provider == Provider.SERIESGRAPH) Text(
                         "Series Graph scores appear first. TMDB fills in missing episode ratings.",
-                        fontSize = 13.sp, color = muted)
+                        fontSize = 13.sp, color = pageMuted)
                     if (provider == Provider.TMDB) Text("Paste a v3 API key or API read access token. A Bearer prefix is optional.",
-                        fontSize = 12.sp, color = muted)
+                        fontSize = 12.sp, color = pageMuted)
                     GlassButton(onClick = {
                         runAction("Verified and saved on this device.") {
                             val key = if (provider == Provider.TMDB) normalizeTmdb(draft) else draft.trim()
@@ -163,16 +158,16 @@ private fun ProviderCard(
                 }
                 message?.let {
                     Text(it, fontSize = 13.sp, lineHeight = 18.sp,
-                        color = if (failed) Color(0xffffa7a0) else Color(0xff84dfbe))
+                        color = if (failed) Color(0xffff5364) else accentText)
                 }
-                Text("Get a ${provider.label} key ↗", color = lavender, fontSize = 14.sp,
+                Text("Get a ${provider.label} key ↗", color = accentText, fontSize = 14.sp,
                     modifier = Modifier.clickable { uri.openUri(provider.website) }.padding(vertical = 7.dp))
                 if (saved) {
                     var confirm by remember { mutableStateOf(false) }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         GlassButton(enabled = !busy, onClick = {
                             runAction("Saved key verified.") { connections.verify(provider, null) }
-                        }) { Text("Test saved key", color = Color.White) }
+                        }) { Text("Test saved key", color = pageText) }
                         GlassButton(enabled = !busy, onClick = { confirm = true }) { Text("Remove") }
                     }
                     if (confirm) ActionSheet(onDismissRequest = { confirm = false },
@@ -202,5 +197,6 @@ private fun SecretField(
             imeAction = if (next) ImeAction.Next else ImeAction.Done),
         label = { Text(label, fontSize = 14.sp) },
         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = sun, unfocusedBorderColor = Color.Transparent,
+            focusedTextColor = Color.White, unfocusedTextColor = Color.White, unfocusedLabelColor = muted,
             focusedLabelColor = sun, cursorColor = sun))
 }

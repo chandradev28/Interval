@@ -29,8 +29,14 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-internal enum class ReleaseKind(val label: String, val tint: Color) {
-    Movie("Movies", pink), Premiere("Seasons", lavender), Episode("Episodes", Color(0xff73dbcd))
+internal enum class ReleaseKind(val label: String) {
+    Movie("Movies"), Premiere("Seasons"), Episode("Episodes");
+
+    val tint: Color @Composable get() = when (this) {
+        Movie -> movieColor
+        Premiere -> showColor
+        Episode -> androidx.compose.ui.graphics.lerp(showColor, Color.White, .35f)
+    }
 }
 
 internal data class Release(
@@ -202,7 +208,7 @@ internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle, tvOnly: Boolea
                 Row {
                     listOf("M","T","W","T","F","S","S").forEach {
                         Box(Modifier.weight(1f).padding(vertical = 5.dp), contentAlignment = Alignment.Center) {
-                            Text(it, fontSize = 12.sp, color = muted)
+                            Text(it, fontSize = 12.sp, color = pageMuted)
                         }
                     }
                 }
@@ -222,8 +228,8 @@ internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle, tvOnly: Boolea
                                         color = when {
                                             active -> ink
                                             date == LocalDate.now() -> pink
-                                            date.month == day.month -> Color.White
-                                            else -> muted.copy(.5f)
+                                            date.month == day.month -> pageText
+                                            else -> pageMuted.copy(.5f)
                                         })
                                 }
                                 Row(Modifier.height(9.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -252,11 +258,11 @@ internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle, tvOnly: Boolea
                 IconButton({ page = 1; revision++ }) { Icon(Icons.Rounded.Refresh, "Refresh schedule", tint = lavender) }
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = pink)
-            if (issue) Text("Some dates could not load. Tap refresh to retry.", color = muted)
+            if (issue) Text("Some dates could not load. Tap refresh to retry.", color = pageMuted)
             if (!busy && !issue && selected.isEmpty())
                 Text(if (mine && tracked.isEmpty() && tvOnly) "Follow a show to see its air dates."
                     else if (mine && tracked.isEmpty()) "Save movies or follow shows to see their releases here."
-                    else "No releases listed for this day in this selection.", color = muted)
+                    else "No releases listed for this day in this selection.", color = pageMuted)
         }
         items(selected) { event ->
             val bounds = remember(event) { mutableStateOf(Rect.Zero) }
@@ -270,7 +276,7 @@ internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle, tvOnly: Boolea
                         ReleaseKind.Episode -> "Episode"
                     }, color = event.kind.tint, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     Text(event.title.name, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-                    if (event.info.isNotBlank()) Text(event.info, color = muted, fontSize = 14.sp, lineHeight = 18.sp)
+                    if (event.info.isNotBlank()) Text(event.info, color = pageMuted, fontSize = 14.sp, lineHeight = 18.sp)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(Icons.Rounded.CalendarMonth, null, Modifier.size(15.dp), tint = muted)
                         Text(event.day.format(dateLabel), fontSize = 13.sp, fontWeight = FontWeight.Medium)

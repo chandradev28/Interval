@@ -56,7 +56,7 @@ internal fun ShapedMe(library: Library, select: (Int) -> Unit) {
         Column(Modifier.drawWithContent {
             layer.record { this@drawWithContent.drawContent() }
             drawLayer(layer)
-        }.background(Color.Black), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        }.background(pageColor), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             repeat(3) { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     repeat(3) { col ->
@@ -69,7 +69,7 @@ internal fun ShapedMe(library: Library, select: (Int) -> Unit) {
                                 Box(Modifier.fillMaxWidth().aspectRatio(.71f).clip(spotShape)) {
                                     if (movie == null) PlaceholderSpot() else Poster(movie, Modifier.fillMaxSize())
                                     Box(Modifier.padding(6.dp).size(24.dp).background(
-                                        if (movie == null) Color(0xff343437) else movieBlue, CircleShape),
+                                        if (movie == null) Color(0xff343437) else movieColor, CircleShape),
                                         contentAlignment = Alignment.Center) {
                                         Text("${index + 1}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                                             color = if (movie == null) profileGrey else Color.White)
@@ -77,7 +77,7 @@ internal fun ShapedMe(library: Library, select: (Int) -> Unit) {
                                 }
                             }
                             Text(title?.name ?: "Add a Movie", Modifier.padding(top = 6.dp).fillMaxWidth(),
-                                color = if (title == null) Color(0xff797980) else Color.White,
+                                color = if (title == null) Color(0xff797980) else pageText,
                                 textAlign = if (title == null) TextAlign.Center else TextAlign.Start,
                                 fontSize = 12.sp, lineHeight = 14.sp, minLines = 2, maxLines = 2,
                                 overflow = TextOverflow.Ellipsis)
@@ -97,7 +97,7 @@ private fun PlaceholderSpot() {
                 style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(
                     floatArrayOf(5.dp.toPx(), 5.dp.toPx()))))
         }
-        Icon(Icons.Rounded.Add, null, Modifier.size(28.dp), tint = movieBlue)
+        Icon(Icons.Rounded.Add, null, Modifier.size(28.dp), tint = movieColor)
     }
 }
 
@@ -113,7 +113,7 @@ internal fun ProfileSheet(title: String, close: () -> Unit, actions: @Composable
             Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.align(Alignment.CenterStart).size(44.dp).clip(CircleShape).background(charcoal)
                     .clickable(role = Role.Button, onClick = close), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Close, "Close", Modifier.size(28.dp), tint = movieBlue)
+                    Icon(Icons.Rounded.Close, "Close", Modifier.size(28.dp), tint = movieColor)
                 }
                 Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Box(Modifier.align(Alignment.CenterEnd)) { actions() }
@@ -139,7 +139,7 @@ internal fun SpotPicker(index: Int, library: Library, close: () -> Unit) {
     LaunchedEffect(query, order) { state.scrollToItem(0) }
     ProfileSheet("Spot ${index + 1}", close, actions = {
         IconButton({ menu = true }, Modifier.size(44.dp).background(charcoal, CircleShape)) {
-            Icon(Icons.Rounded.Tune, "Sort movies", tint = movieBlue)
+            Icon(Icons.Rounded.Tune, "Sort movies", tint = movieColor)
         }
         ActionMenu(menu, { menu = false }) {
             listOf("Recently watched", "Title A–Z", "Newest release").forEachIndexed { i, label ->

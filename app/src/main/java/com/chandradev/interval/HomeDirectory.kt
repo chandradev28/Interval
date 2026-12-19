@@ -29,13 +29,13 @@ internal fun JSONObject.option(): BrowseOption? {
     return BrowseOption(id, label, image("logo_path", "w300") ?: image("poster_path","w185"), country = text("origin_country"))
 }
 
-private suspend fun Connections.featuredOptions(kind: Directory, preview: Boolean): List<BrowseOption> {
+private suspend fun Connections.featuredOptions(kind: Directory, pins: List<Int>): List<BrowseOption> {
     val endpoint = when (kind) {
         Directory.Studio -> "company"
         Directory.Network -> "network"
         else -> "collection"
     }
-    val keys = featured(kind).take(if (preview) 4 else 20)
+    val keys = (pins + featured(kind)).distinct().take(4)
     val options = mutableListOf<BrowseOption>()
     var failure: Exception? = null
     for (batch in keys.chunked(4)) {
@@ -59,31 +59,21 @@ private suspend fun Connections.featuredOptions(kind: Directory, preview: Boolea
     return options
 }
 
-internal suspend fun Connections.platforms(shows: Boolean, preview: Boolean): List<BrowseOption> {
+internal suspend fun Connections.platforms(shows: Boolean, preview: Boolean, market: String = "IN"): List<BrowseOption> {
     val type = if (shows) "tv" else "movie"
-    val options = mutableListOf<BrowseOption>()
-    for (region in if (preview) listOf("IN") else listOf("IN", "US")) {
-        val data = try {
-            query("watch/providers/$type?watch_region=$region&language=en-US")
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (options.isEmpty()) throw e
-            continue
-        }
-        options += shortlist(data.rows("results").mapNotNull { it.service() }, region)
-            .map { BrowseOption(it.id, it.name, it.logo, region) }
-    }
-    return options.distinctBy { it.id }
+    val data = query("watch/providers/$type?watch_region=$market&language=en-US")
+    return regionalServices(data.rows("results").mapNotNull { it.service() }, market)
+        .take(if (preview) 4 else 20)
+        .map { BrowseOption(it.id, it.name, it.logo, market) }
 }
 
 @Composable
-internal fun previewImages(kind: Directory): List<String> {
+internal fun previewImages(kind: Directory, market: String = "IN", pins: List<Int> = emptyList()): List<String> {
     val connections = LocalConnections.current
-    val images by produceState(emptyList<String>(), kind, connections.revision) {
+    val images by produceState(emptyList<String>(), kind, connections.revision, market, pins) {
         try {
-            val options = if (kind == Directory.Platform) connections.platforms(false, true)
-                else connections.featuredOptions(kind, true)
+            val options = if (kind == Directory.Platform) connections.platforms(false, true, market)
+                else connections.featuredOptions(kind, pins)
             value = options.mapNotNull { it.image }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { /* retain artwork */ }
     }
@@ -113,7 +103,7 @@ internal fun HomeDirectory(destination: String, library: Library, lift: PosterLi
         BrowseDirectory(kind, library, lift, onOpen, back, active)
         return
     }
-    if (shelf != null) Column(Modifier.fillMaxSize().background(Color.Black)) {
+    if (shelf != null) Column(Modifier.fillMaxSize().background(pageColor)) {
         PageHeader(shelf.label, back)
         if (LocalConnections.current.enabled(Provider.TMDB)) {
             DirectoryGrid(Discover(tv = shelf.shows, market = library.market, shelf = shelf), library, lift, onOpen)

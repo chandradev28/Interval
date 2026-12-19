@@ -186,7 +186,7 @@ internal fun parseGuide(json: JSONObject, original: Title, market: String = "IN"
             networks, videoNames, specials, portrait))
 }
 
-internal fun fetchGuide(key: Credential, title: Title, market: String): Enrichment {
+internal fun fetchGuide(key: Credential, title: Title, market: String, language: String = "en-US"): Enrichment {
     val type = if (title.series) "tv" else "movie"
     val imdb = title.facts.imdb
     val match = title.tmdbId ?: if (imdb != null && imdb.matches(Regex("tt[0-9]+"))) {
@@ -200,5 +200,5 @@ internal fun fetchGuide(key: Credential, title: Title, market: String): Enrichme
     val certificate = if (title.series) "content_ratings" else "release_dates"
     val credits = if (title.series) "aggregate_credits" else "credits"
     val extras = "external_ids,$credits,watch/providers,videos,images,recommendations,reviews,$certificate"
-    return parseGuide(ProviderApi.tmdb(key, "$type/$id?append_to_response=$extras&include_image_language=en,null&include_video_language=en,hi,null"), title, market)
+    return parseGuide(ProviderApi.tmdb(key, "$type/$id?append_to_response=$extras&language=${encoded(language)}&include_image_language=en,null&include_video_language=en,hi,null"), title, market)
 }

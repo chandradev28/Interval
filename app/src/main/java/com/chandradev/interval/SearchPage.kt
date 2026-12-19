@@ -42,7 +42,7 @@ internal fun PageHeader(label: String, back: () -> Unit) {
     Spacer(Modifier.height(maxOf(40.dp, WindowInsets.statusBars.asPaddingValues().calculateTopPadding())))
     Row(Modifier.fillMaxWidth().height(58.dp).padding(start = 9.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        IconButton(back, Modifier.padding(end = 12.dp).size(40.dp).actionSurface(CircleShape)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", Modifier.size(23.dp)) }
+        IconButton(back, Modifier.padding(end = 12.dp).size(40.dp).actionSurface(CircleShape)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", Modifier.size(23.dp), tint = Color.White) }
         Text(label, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

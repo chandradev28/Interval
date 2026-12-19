@@ -60,8 +60,8 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         val prefs = getSharedPreferences("library", MODE_PRIVATE)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = pink, background = ink, surface = ink, onSurface = Color.White)) {
-                val library = remember { Library(prefs) }
+            val library = remember { Library(prefs) }
+            IntervalTheme(library) {
                 val connections = remember { Connections(applicationContext) }
                 CompositionLocalProvider(LocalConnections provides connections,
                     LocalTextStyle provides TextStyle(fontFamily = outfit, fontSize = 16.sp)) {
@@ -129,6 +129,16 @@ private fun Interval(
         origin = bounds
         selected = title.id
     }
+    val themed = section != Section.Directory || destination != Directory.Collection.name
+    val light = !LocalNight.current && (settings || themed) && selected == null && searchDetail == null
+    val activity = androidx.activity.compose.LocalActivity.current
+    SideEffect {
+        activity?.window?.let { window ->
+            val bars = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+            bars.isAppearanceLightStatusBars = light && (settings || section !in listOf(Section.Home, Section.Spotlight))
+            bars.isAppearanceLightNavigationBars = light
+        }
+    }
     val lift = rememberPosterLift()
     Surface(modifier = if (selected != null) Modifier.clearAndSetSemantics {} else Modifier,
         color = ink, contentColor = Color.White) {
@@ -136,22 +146,24 @@ private fun Interval(
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             Box(Modifier.fillMaxSize().nestedScroll(dockScroll)) {
                 CompositionLocalProvider(LocalDockScroll provides dockScroll) {
-                    Box(if (settings) Modifier.clearAndSetSemantics {} else Modifier) {
-                        holder.SaveableStateProvider(section.name) {
-                            if (section == Section.Home) {
-                                TrackerHome(library, navigate, open, browse)
-                            } else if (section == Section.Profile) {
-                                ProfilePage(library, foreground, open)
-                            } else if (section == Section.Spotlight) {
-                                SpotlightHome(library, lift, open, navigate, browse)
-                            } else if (section == Section.Directory) {
-                                key(destination) {
-                                    HomeDirectory(destination, library, lift, open, back, !settings && selected == null)
+                    CompositionLocalProvider(LocalContentColor provides if (themed) pageText else Color.White) {
+                        Box(if (settings) Modifier.clearAndSetSemantics {} else Modifier) {
+                            holder.SaveableStateProvider(section.name) {
+                                if (section == Section.Home) {
+                                    TrackerHome(library, navigate, open, browse)
+                                } else if (section == Section.Profile) {
+                                    ProfilePage(library, foreground, open)
+                                } else if (section == Section.Spotlight) {
+                                    SpotlightHome(library, lift, open, navigate, browse)
+                                } else if (section == Section.Directory) {
+                                    key(destination) {
+                                        HomeDirectory(destination, library, lift, open, back, !settings && selected == null)
+                                    }
+                                } else if (section == Section.Search) {
+                                    SearchPage(library, searchArtwork, back, open) { searchDetail = it }
+                                } else {
+                                    Browse(section, library, { navigate(Section.Profile) }, { navigate(Section.Settings) }, back, lift, open)
                                 }
-                            } else if (section == Section.Search) {
-                                SearchPage(library, searchArtwork, back, open) { searchDetail = it }
-                            } else {
-                                Browse(section, library, { navigate(Section.Profile) }, { navigate(Section.Settings) }, back, lift, open)
                             }
                         }
                     }
@@ -165,8 +177,8 @@ private fun Interval(
             searchDetail?.let { initial ->
                 DetailStack(initial, library, { searchDetail = null }, navigate)
             }
-            if (selected == null && searchDetail == null) {
-                IntervalDock(dockScroll, library, navigate, section = if (settings) Section.Settings else section)
+            if (!settings && selected == null && searchDetail == null) {
+                IntervalDock(dockScroll, library, navigate, section = section)
             }
         }
     }
@@ -188,7 +200,7 @@ private fun Browse(
         Section.Favorites -> library.titles.filter { it.id in library.favorites }
         else -> emptyList()
     }
-    Column(Modifier.fillMaxSize().background(Color.Black)) {
+    Column(Modifier.fillMaxSize().background(pageColor)) {
         MovieHeader(section, library.photo, onProfile, back)
         if (section in listOf(Section.Explore, Section.Upcoming, Section.Calendar, Section.Guide)) {
             if (LocalConnections.current.enabled(Provider.TMDB)) {
@@ -204,7 +216,7 @@ private fun Browse(
                     Section.Watched -> "Open a title and mark it watched to add it here."
                     Section.Favorites -> "Tap the heart on a movie or show to add it here."
                     else -> "No titles yet."
-                }, Modifier.padding(20.dp), color = muted)
+                }, Modifier.padding(20.dp), color = pageMuted)
             } else {
                 MovieGrid(titles, library, lift, open)
             }

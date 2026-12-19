@@ -1,120 +1,234 @@
 package com.chandradev.interval
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+private enum class Panel(val label: String, val icon: Int = 0) {
+    Root("Settings"), Content("Content", R.drawable.setting_content), Colors("App Colors", R.drawable.setting_colors),
+    IconsPage("App Icons", R.drawable.setting_icons), Details("Details Screen", R.drawable.setting_details),
+    Languages("Languages", R.drawable.setting_languages), Providers("Watch Providers", R.drawable.setting_providers),
+    Networks("TV Networks", R.drawable.setting_network), Region("Region", R.drawable.setting_region),
+    Integrations("Integrations"), Misc("Miscellaneous")
+}
+
 @Composable
-internal fun SettingsPage(
-    library: Library,
-    back: () -> Unit, navigate: (Section) -> Unit
-) {
+internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section) -> Unit) {
+    var page by rememberSaveable { mutableStateOf(Panel.Root) }
     var posters by rememberSaveable { mutableStateOf(false) }
     var credits by rememberSaveable { mutableStateOf(false) }
-    var showProviders by rememberSaveable { mutableStateOf(false) }
+    val root = page == Panel.Root
+    val leave: () -> Unit = { if (root) back() else page = Panel.Root }
+    BackHandler(!root, leave)
+    val holder = rememberSaveableStateHolder()
     val connections = LocalConnections.current
-    BackHandler(enabled = showProviders) { showProviders = false }
-    Surface(Modifier.fillMaxSize(), color = Color.Black, contentColor = Color.White) {
-        Column(Modifier.fillMaxSize().navigationBarsPadding()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
-            PageHeader("Settings", back)
-            val scroll = rememberScrollState()
-            val dock = LocalDockScroll.current
-            DisposableEffect(scroll, dock) {
-                dock.settingsScroll = scroll
-                onDispose { if (dock.settingsScroll === scroll) dock.settingsScroll = null }
+    Surface(Modifier.fillMaxSize(), color = pageColor, contentColor = pageText) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+            if (page != Panel.Networks) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(52.dp), contentAlignment = Alignment.CenterStart) {
+                Box(Modifier.size(44.dp).clip(pill).background(if (LocalNight.current) actionColor else Color.White)
+                    .border(1.dp, pageText.copy(.08f), pill).clickable(role = Role.Button, onClick = leave),
+                    contentAlignment = Alignment.Center) {
+                    Icon(if (root) Icons.Rounded.Close else Icons.Rounded.ChevronLeft, if (root) "Close" else "Back",
+                        Modifier.size(28.dp), tint = accentText)
+                }
+                Text(page.label, Modifier.align(Alignment.Center), fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
             }
-            Column(Modifier.verticalScroll(scroll)
-                .padding(start = 16.dp, end = 16.dp, bottom = 156.dp)) {
-                ProfileGroup("Account") {
-                    ProfileItem(Icons.Rounded.Person, "Profile", library.displayName) { navigate(Section.Profile) }
+            AnimatedContent(page, modifier = Modifier.weight(1f), transitionSpec = {
+                val step = if (targetState == Panel.Root) -1 else 1
+                val ms = if (library.reduceMotion) 0 else 210
+                (fadeIn(tween(ms)) + slideInHorizontally(tween(ms)) { step * it / 7 }) togetherWith
+                    (fadeOut(tween(ms)) + slideOutHorizontally(tween(ms)) { -step * it / 7 })
+            }, label = "Settings panel") { panel ->
+                holder.SaveableStateProvider(panel.name) {
+                    if (panel == Panel.Networks) {
+                        FavoriteNetworks(library, leave)
+                    } else if (panel == Panel.Integrations) {
+                        ProviderPage(connections)
+                    } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                        .padding(start = 16.dp, end = 16.dp, bottom = 26.dp)) {
+                        when (panel) {
+                            Panel.Root -> {
+                                SettingsGroup("General Settings") {
+                                    Panel.entries.filter { it.icon != 0 }.forEach { entry ->
+                                        SettingsRow(entry.label, icon = {
+                                            Image(painterResource(entry.icon), null, Modifier.size(32.dp))
+                                        }) { page = entry }
+                                    }
+                                    AppearancePicker(library)
+                                }
+                                SettingsGroup("More") {
+                                    SettingsLink(Icons.Rounded.Extension, "Integrations", Color(0xff9a75fa)) { page = Panel.Integrations }
+                                    SettingsLink(Icons.Rounded.MoreHoriz, "Miscellaneous", Color(0xff93949e), last = true) { page = Panel.Misc }
+                                }
+                            }
+                            Panel.Content -> {
+                                SettingsGroup("Display") {
+                                    SettingsLink(Icons.Rounded.Movie, "Posters", movieColor) { posters = true }
+                                    Preference("Hide watched in discovery", library.hideWatched, library::toggleHideWatched)
+                                }
+                                SettingsGroup("Your library") {
+                                    SettingsLink(Icons.Rounded.Bookmark, "Watchlist", movieColor) { navigate(Section.Watchlist) }
+                                    SettingsLink(Icons.Rounded.CheckCircle, "Watched", Color(0xff1dbf8e)) { navigate(Section.Watched) }
+                                    SettingsLink(Icons.Rounded.Favorite, "Favorites", showColor, last = true) { navigate(Section.Favorites) }
+                                }
+                            }
+                            Panel.Details -> SettingsGroup("Movies and shows") {
+                                Preference("Show audience scores", library.showScores, library::toggleScores)
+                                SettingsRule()
+                                Preference("Autoplay muted trailers", library.autoTrailers, library::toggleTrailers)
+                            }
+                            Panel.Colors -> ColorPreferences(library)
+                            Panel.IconsPage -> LauncherSettings()
+                            Panel.Languages -> {
+                                SettingsHint("Choose the language for movie and show details when translations are available.")
+                                SettingsGroup("Title information") {
+                                    metadataLanguages.forEach { (code, name) ->
+                                        SettingsOption(name, library.contentLanguage == code) { library.chooseLanguage(code) }
+                                    }
+                                }
+                            }
+                            Panel.Providers -> ProviderPreferences(library) { page = Panel.Integrations }
+                            Panel.Networks -> Unit
+                            Panel.Region -> {
+                                SettingsHint("Your region determines streaming availability, release listings and age ratings. Changing it clears your provider filters.")
+                                SettingsGroup("Region") {
+                                    regions.forEach { (code, name) ->
+                                        SettingsOption(name, library.market == code) {
+                                            if (library.market != code) library.chooseServices(emptyList(), code)
+                                        }
+                                    }
+                                }
+                            }
+                            Panel.Misc -> {
+                                SettingsGroup("General") {
+                                    SettingsLink(Icons.Rounded.Person, "Profile", movieColor) { navigate(Section.Profile) }
+                                    Preference("Reduce motion", library.reduceMotion, library::toggleMotion)
+                                    SettingsRule()
+                                    SettingsLink(Icons.Rounded.Info, "Credits", Color(0xff8e84ee), last = true) { credits = true }
+                                }
+                                SettingsHint("Interval 0.11.0  ·  Saved on this device")
+                            }
+                            Panel.Integrations -> Unit
+                        }
+                    }
                 }
-                ProfileGroup("Your library") {
-                    ProfileItem(Icons.Rounded.Bookmark, "Watchlist", library.saved.size.toString()) {
-                        navigate(Section.Watchlist)
-                    }
-                    ProfileItem(Icons.Rounded.CheckCircle, "Watched", library.watched.size.toString()) {
-                        navigate(Section.Watched)
-                    }
-                    ProfileItem(Icons.Rounded.Favorite, "Favorites", library.favorites.size.toString()) {
-                        navigate(Section.Favorites)
-                    }
-                }
-                ProfileGroup("Settings") {
-                    ProfileItem(Icons.Rounded.Key, "API keys", "${connections.count} connected") {
-                        showProviders = true
-                    }
-                    ProfileItem(Icons.Rounded.Movie, "Posters", library.posterSize.name) { posters = true }
-                    Preference("Show audience scores", library.showScores, library::toggleScores)
-                    Preference("Hide watched on Home and TV Shows", library.hideWatched, library::toggleHideWatched)
-                    Preference("Autoplay muted trailers", library.autoTrailers, library::toggleTrailers)
-                    Preference("Reduce poster motion", library.reduceMotion, library::toggleMotion)
-                    ProfileItem(Icons.Rounded.Info, "Credits", "Data & artwork") { credits = true }
-                }
-                Text("Interval 0.10.0  ·  Saved on this device", Modifier.padding(top = 22.dp),
-                    color = muted, fontSize = 13.sp)
             }
         }
     }
     if (posters) PosterSettings(library) { posters = false }
-    if (credits) {
-        ActionSheet(onDismissRequest = { credits = false }, title = { Text("Credits") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Data & artwork", color = sun, fontWeight = FontWeight.SemiBold)
-                    Text("TMDB, TheTVDB, MDBList, MetaHub, Box Office Türkiye and District.")
-                    Text("Trailers via YouTube.")
-                    Text("This product uses the TMDB API but is not endorsed or certified by TMDB.",
-                        color = muted, fontSize = 13.sp, lineHeight = 18.sp)
-                }
-            }, confirmButton = { GlassButton({ credits = false }) { Text("Done") } })
+    if (credits) ActionSheet({ credits = false }, title = { Text("Credits") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Data & artwork", color = sun, fontWeight = FontWeight.SemiBold)
+            Text("TMDB, TheTVDB, MDBList, SeriesGraph, MetaHub, Box Office Türkiye and District.")
+            Text("Trailers via YouTube.")
+            Text("This product uses the TMDB API but is not endorsed or certified by TMDB.",
+                color = muted, fontSize = 13.sp, lineHeight = 18.sp)
+        }
+    }, confirmButton = { GlassButton({ credits = false }) { Text("Done") } })
+}
+
+@Composable
+internal fun SettingsGroup(label: String, content: @Composable ColumnScope.() -> Unit) {
+    Text(label, Modifier.padding(start = 20.dp, top = 9.dp, bottom = 10.dp),
+        fontWeight = FontWeight.SemiBold, color = if (LocalNight.current) Color(0xff818186) else pageMuted,
+        fontSize = 17.sp, lineHeight = 21.sp)
+    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(26.dp)).background(cardColor),
+        content = content)
+}
+
+@Composable
+internal fun SettingsHint(message: String) {
+    Text(message, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), fontSize = 14.sp, lineHeight = 19.sp, color = pageMuted)
+}
+
+@Composable
+private fun SettingsRule() {
+    HorizontalDivider(Modifier.padding(start = 62.dp, end = 20.dp), thickness = 1.dp, color = pageText.copy(.11f))
+}
+
+@Composable
+private fun SettingsRow(label: String, last: Boolean = false, icon: @Composable () -> Unit, onClick: () -> Unit) {
+    Box {
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 60.dp).padding(start = 19.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { icon() }
+            Text(label, Modifier.weight(1f).padding(start = 11.dp, end = 6.dp), fontSize = 17.sp, lineHeight = 22.sp)
+            Icon(Icons.Rounded.ChevronRight, null, Modifier.size(21.dp), tint = pageText.copy(.28f))
+        }
+        if (!last) Box(Modifier.align(Alignment.BottomCenter)) { SettingsRule() }
     }
-    if (showProviders) ProviderPage(connections) { showProviders = false }
-
 }
 
 @Composable
-private fun ProfileGroup(label: String, content: @Composable ColumnScope.() -> Unit) {
-    Text(label, Modifier.padding(top = 20.dp, bottom = 10.dp), fontSize = 17.sp,
-        fontWeight = FontWeight.SemiBold)
-    Column(Modifier.fillMaxWidth().actionSurface(), content = content)
+internal fun SettingsLink(icon: ImageVector, label: String, color: Color, last: Boolean = false, action: () -> Unit) {
+    SettingsRow(label, last, { Icon(icon, null, Modifier.size(27.dp), tint = color) }, action)
 }
 
 @Composable
-private fun ProfileItem(icon: ImageVector, label: String, value: String, action: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = action).heightIn(min = 55.dp)
-        .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-        Icon(icon, null, Modifier.size(21.dp), tint = sun)
-        Text(label, Modifier.weight(1f), fontSize = 15.sp)
-        Text(value, Modifier.widthIn(max = 128.dp), color = muted, fontSize = 14.sp, maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        Icon(Icons.Rounded.ChevronRight, null, Modifier.size(18.dp), tint = muted)
+internal fun SettingsOption(label: String, chosen: Boolean, leading: (@Composable () -> Unit)? = null, choose: () -> Unit) {
+    Row(Modifier.fillMaxWidth().selectable(chosen, role = Role.Button, onClick = choose)
+        .heightIn(min = 54.dp).padding(horizontal = 20.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        leading?.invoke()
+        Text(label, Modifier.weight(1f), fontSize = 16.sp, lineHeight = 21.sp)
+        if (chosen) Icon(Icons.Rounded.Check, null, Modifier.size(22.dp), tint = accentText)
+    }
+}
+
+@Composable
+private fun AppearancePicker(library: Library) {
+    val night = LocalNight.current
+    BoxWithConstraints(Modifier.padding(horizontal = 20.dp, vertical = 15.dp).fillMaxWidth().clip(pill)
+        .background(if (night) Color(0xff303035) else Color(0xffe8e8ed)).padding(2.dp)) {
+        val slot = maxWidth / 3
+        val offset by androidx.compose.animation.core.animateDpAsState(slot * library.appearance.ordinal,
+            tween(if (library.reduceMotion) 0 else 190), label = "Appearance choice")
+        Box(Modifier.matchParentSize()) {
+            Box(Modifier.offset(x = offset).width(slot).fillMaxHeight().clip(pill)
+                .background(if (night) Color(0xff696970) else Color.White))
+        }
+        Row(Modifier.fillMaxWidth().selectableGroup()) {
+            Appearance.entries.forEach { option ->
+                Box(Modifier.weight(1f).selectable(library.appearance == option, role = Role.RadioButton) {
+                    library.chooseAppearance(option)
+                }.heightIn(min = 28.dp).padding(vertical = 3.dp), contentAlignment = Alignment.Center) {
+                    Text(option.name, fontSize = 13.sp, lineHeight = 17.sp)
+                }
+            }
+        }
     }
 }
 
 @Composable
 private fun Preference(label: String, enabled: Boolean, toggle: () -> Unit) {
     Row(Modifier.fillMaxWidth().toggleable(enabled, role = Role.Switch) { toggle() }
-        .heightIn(min = 58.dp).padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text(label, Modifier.weight(1f), fontSize = 15.sp)
-        GlassSwitch(enabled)
+        .heightIn(min = 58.dp).padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(label, Modifier.weight(1f), fontSize = 16.sp)
+        Switch(enabled, onCheckedChange = null, colors = SwitchDefaults.colors(
+            checkedTrackColor = accentText, checkedThumbColor = if (LocalNight.current) Color.Black else Color.White))
     }
 }
 

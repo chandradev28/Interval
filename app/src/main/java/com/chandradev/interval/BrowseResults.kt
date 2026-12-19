@@ -90,7 +90,7 @@ internal fun BrowseResults(base: BrowseQuery, name: String, library: Library, li
     val visible = remember(titles, watched) { titles.filterNot { it.id in watched } }
     val rows = remember(visible, columns) { visible.chunked(columns) }
     val covers = remember(visible) { visible.take(8) }
-    LazyColumn(Modifier.fillMaxSize().background(Color.Black), state = list, contentPadding = PaddingValues(bottom = 180.dp)) {
+    LazyColumn(Modifier.fillMaxSize().background(pageColor), state = list, contentPadding = PaddingValues(bottom = 180.dp)) {
         item("hero") {
             Box(Modifier.fillMaxWidth()) {
                 if (covers.isNotEmpty()) BrowseHero(covers, active && !library.reduceMotion, onOpen)
@@ -104,9 +104,9 @@ internal fun BrowseResults(base: BrowseQuery, name: String, library: Library, li
                     CollectionBack(back)
                     if (brand) {
                         val pinned = brandKey in library.pinnedBrands
-                        IconButton({ library.pinBrand(brandKey) }, Modifier.size(44.dp).clip(pill).background(actionColor)) {
+                        IconButton({ library.pinBrand(brandKey, name) }, Modifier.size(44.dp).clip(pill).background(actionColor)) {
                             Icon(if (pinned) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                if (pinned) "Remove from favorites" else "Add to favorites", tint = if (pinned) showPink else sun)
+                                if (pinned) "Remove from favorites" else "Add to favorites", tint = if (pinned) showColor else sun)
                         }
                     }
                 }
@@ -114,7 +114,7 @@ internal fun BrowseResults(base: BrowseQuery, name: String, library: Library, li
         }
         item("caption") {
             Column(Modifier.padding(horizontal = 16.dp)) {
-                Text(name, fontSize = 18.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                Text(name, fontSize = 18.sp, color = pageText, fontWeight = FontWeight.Bold)
                 Text(query.description(name), Modifier.padding(top = 6.dp, end = 26.dp), color = descriptionColor,
                     fontSize = 15.sp, lineHeight = 20.sp)
             }
@@ -165,7 +165,7 @@ private fun BrowseHero(covers: List<Title>, animate: Boolean, open: OpenTitle) {
         }
     }
     Crossfade(covers[index], animationSpec = tween(if (animate) 650 else 0), label = "Featured artwork") {
-        HomeHero(it, open)
+        CompositionLocalProvider(LocalContentColor provides Color.White) { HomeHero(it, open) }
     }
 }
 
@@ -190,8 +190,8 @@ private fun BrowseControls(
             query.types.forEach { type ->
                 MenuChoice(type.label, query.type == type, type.symbol(), when (type) {
                     BrowseType.All -> sun
-                    BrowseType.Movies -> movieBlue
-                    BrowseType.Shows -> showPink
+                    BrowseType.Movies -> movieColor
+                    BrowseType.Shows -> showColor
                 }) { setType(type); close() }
             }
         }

@@ -69,7 +69,7 @@ internal fun CollectionDetail(source: CollectionSource, library: Library, lift: 
     val info = state.info
     val titles = info?.titles.orEmpty()
     val tv = source.shows != null
-    val accent = if (tv) showPink else movieBlue
+    val accent = if (tv) showColor else movieColor
     val list = rememberLazyListState()
     BindCollectionScroll(list)
     val images = info?.artwork.orEmpty().ifEmpty { listOfNotNull(initial?.backdrop, initial?.poster) }

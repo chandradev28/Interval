@@ -1,6 +1,8 @@
 package com.chandradev.interval
 
 import android.content.SharedPreferences
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
@@ -54,6 +56,36 @@ internal enum class PosterSize(val code: Int, val columns: Int) {
 }
 
 internal class Library(private val prefs: SharedPreferences) {
+    var appearance by mutableStateOf(Appearance.entries.find { it.name == prefs.getString("appearance", null) } ?: Appearance.Dark)
+        private set
+    private fun color(key: String, default: Color) = Color(prefs.getInt(key, default.toArgb()))
+    private val defaults = ColorChoices()
+    var colorChoices by mutableStateOf(ColorChoices(
+        dark = color("accent-dark", defaults.dark), light = color("accent-light", defaults.light),
+        separate = prefs.getBoolean("split-accents", false),
+        movie = color("movie-color", defaults.movie), show = color("show-color", defaults.show)
+    ))
+        private set
+    var contentLanguage by mutableStateOf(prefs.getString("metadata-language", "en-US") ?: "en-US")
+        private set
+
+    fun chooseAppearance(value: Appearance) {
+        appearance = value
+        prefs.edit().putString("appearance", value.name).apply()
+    }
+
+    fun setColors(value: ColorChoices) {
+        colorChoices = value
+        prefs.edit().putBoolean("split-accents", value.separate)
+            .putInt("accent-dark", value.dark.toArgb()).putInt("accent-light", value.light.toArgb())
+            .putInt("movie-color", value.movie.toArgb()).putInt("show-color", value.show.toArgb()).apply()
+    }
+
+    fun chooseLanguage(value: String) {
+        contentLanguage = value
+        prefs.edit().putString("metadata-language", value).apply()
+    }
+
     var photo by mutableStateOf(prefs.getString("profile-photo", null))
         private set
 
@@ -159,16 +191,22 @@ internal class Library(private val prefs: SharedPreferences) {
         private set
 
     fun chooseHomeShows(shows: Boolean) {
+        if (homeShows == shows) return
+        prefs.edit().putStringSet("services-$market-$homeShows", providers.map { it.toString() }.toSet()).apply()
+        chooseServices(ids("services-$market-$shows").mapNotNull { it.toIntOrNull() })
         homeShows = shows
         prefs.edit().putBoolean("homeShows", shows).apply()
     }
 
     var providers by mutableStateOf(ids("curated-services").mapNotNull { it.toIntOrNull() })
         private set
-    var market by mutableStateOf(if (providers.isNotEmpty() && prefs.getString("market", null) == "US") "US" else "IN")
+    var market by mutableStateOf(prefs.getString("market", null)?.takeIf { it in regions } ?: "IN")
         private set
-    fun chooseServices(chosen: List<Int>, region: String = "IN") {
-        market = if (chosen.isEmpty()) "IN" else region
+    fun chooseServices(chosen: List<Int>, region: String = market) {
+        if (region != market) {
+            prefs.edit().remove("services-$region-true").remove("services-$region-false").apply()
+        }
+        market = region
         providers = chosen.distinct()
         prefs.edit().putString("market", market).putStringSet("curated-services", providers.map { it.toString() }.toSet()).apply()
     }
@@ -249,9 +287,23 @@ internal class Library(private val prefs: SharedPreferences) {
     var pinnedBrands by mutableStateOf(ids("pinned-brands"))
         private set
 
-    fun pinBrand(key: String) {
+    fun networkLabel(id: Int) = prefs.getString("brand-Network/$id", null)
+
+    fun clearNetworkPins() {
+        val edit = prefs.edit()
+        val keep = withoutNetworks(pinnedBrands)
+        (pinnedBrands - keep).forEach { edit.remove("brand-$it") }
+        pinnedBrands = keep
+        edit.putStringSet("pinned-brands", keep).apply()
+    }
+
+    fun pinBrand(key: String, label: String) {
         pinnedBrands = pinnedBrands.toggle(key)
-        prefs.edit().putStringSet("pinned-brands", pinnedBrands).apply()
+        val edit = prefs.edit().putStringSet("pinned-brands", pinnedBrands)
+        if (key.startsWith("Network/")) {
+            if (key in pinnedBrands) edit.putString("brand-$key", label) else edit.remove("brand-$key")
+        }
+        edit.apply()
     }
 
     var watched by mutableStateOf(ids("watched"))

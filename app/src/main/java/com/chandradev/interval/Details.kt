@@ -89,7 +89,7 @@ internal fun DetailStack(initial: DetailPage, library: Library, dismiss: () -> U
 private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
     navigate: (Section) -> Unit, open: (Title) -> Unit, person: (Actor) -> Unit, studio: (Studio) -> Unit,
     franchise: (MovieCollection) -> Unit) {
-    val live = rememberEnrichment(base, library.market)
+    val live = rememberEnrichment(base, library.market, library.contentLanguage)
     val tmdb = live.data[Provider.TMDB]
     val tvdb = live.data[Provider.TVDB]
     val title = tmdb?.title ?: base

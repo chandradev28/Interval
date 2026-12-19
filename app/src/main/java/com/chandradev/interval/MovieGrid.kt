@@ -9,6 +9,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -69,6 +70,7 @@ private fun MovieCard(
     val progress = library.progress(tracked)
     Column(
         modifier.then(if (library.reduceMotion) Modifier else Modifier.liftable(title.id, lift))
+            .clip(library.posterShape).background(if (LocalContentColor.current == Color.White) Color.Transparent else cardColor)
             .glass(library.posterShape)
             .clickable(onClickLabel = "View details") {
                 if (lift.card == null) onOpen(title, source.value)
@@ -96,12 +98,12 @@ private fun MovieCard(
             }
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (library.posterSize != PosterSize.Small || !library.showScores || title.facts.score == null) Text(tracked.caption(progress), color = if (title.listing?.upcoming == true) lavender else muted,
+                if (library.posterSize != PosterSize.Small || !library.showScores || title.facts.score == null) Text(tracked.caption(progress), color = if (title.listing?.upcoming == true) lavender else if (LocalContentColor.current == Color.White) muted else pageMuted,
                     fontSize = 12.5.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f))
                 if (library.showScores) title.facts.score?.let {
                     Icon(Icons.Rounded.Star, "Audience score", Modifier.size(13.dp), tint = Color(0xffffcc68))
-                    Text(it, fontSize = 12.sp, color = Color.White)
+                    Text(it, fontSize = 12.sp, color = LocalContentColor.current)
                 }
             }
             if (tracked.series && tracked.facts.episodes.isNotEmpty() && progress.regularCount > 0 && !progress.watched) {
@@ -119,7 +121,7 @@ private fun MovieCard(
 @Composable
 private fun Bookmark(title: Title, saved: Boolean, library: Library, lift: PosterLift, modifier: Modifier) {
     Icon(if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-        "Watchlist for ${title.name}", tint = if (saved) lavender else Color.White,
+        "Watchlist for ${title.name}", tint = if (saved) lavender else LocalContentColor.current,
         modifier = modifier.toggleable(saved, role = Role.Checkbox) {
             if (lift.card == null) {
                 library.toggleBookmark(title)

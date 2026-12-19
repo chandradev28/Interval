@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 
-private val panel = Color(0xff1e1e1e)
+private val panel: Color @Composable get() = cardColor
 private val grey = Color(0xff97979d)
 private val corner = RoundedCornerShape(12.dp)
 
@@ -67,11 +67,13 @@ internal fun SearchPage(library: Library, artwork: Title?, back: () -> Unit, onO
     }
     SideEffect { dock.searchActive = editing }
     BackHandler(enabled = editing) { if (term.isEmpty()) back() else finish() }
-    Box(Modifier.fillMaxSize().background(Color.Black).imePadding()) {
+    Box(Modifier.fillMaxSize().background(pageColor).imePadding()) {
         if (term.isEmpty()) {
             val featured = artwork ?: rememberResults(Discover(shelf = HomeShelf.Films))?.titles?.firstOrNull()
                 ?: library.titles.firstOrNull { it.id in library.saved }
-            if (featured != null) FeatureArtwork(featured, Modifier.fillMaxSize(), search = true)
+            if (featured != null) CompositionLocalProvider(LocalContentColor provides Color.White) {
+                FeatureArtwork(featured, Modifier.fillMaxSize(), search = true)
+            }
             else Box(Modifier.fillMaxSize().topGlow())
         } else {
             SearchResults(term, library, editing, back, finish, { title, bounds ->
@@ -101,7 +103,7 @@ internal fun SearchPage(library: Library, artwork: Title?, back: () -> Unit, onO
                                 }.padding(start = 12.dp, top = 9.dp, bottom = 9.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Rounded.History, null, Modifier.size(16.dp), tint = grey)
-                                    Text(previous, Modifier.padding(start = 6.dp).widthIn(max = 150.dp),
+                                    Text(previous, Modifier.padding(start = 6.dp).widthIn(max = 150.dp), color = Color.White,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
                                 }
                                 Icon(Icons.Rounded.Close, "Remove $previous", Modifier.clickable {
@@ -195,8 +197,8 @@ private fun SearchResults(term: String, library: Library, editing: Boolean, back
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(3) { index ->
                     val active = tab == index
-                    val tint = listOf(sun, movieBlue, showPink)[index]
-                    val background by animateColorAsState(if (active) tint.copy(.57f) else Color(0xff212123),
+                    val tint = listOf(sun, movieColor, showColor)[index]
+                    val background by animateColorAsState(if (active) tint.copy(.57f) else cardColor,
                         tween(if (library.reduceMotion) 0 else 180), label = "Search type")
                     Row(Modifier.clip(pill).background(background).border(1.dp, Color.White.copy(.13f), pill)
                         .clickable(role = Role.Tab) { tab = index }.heightIn(min = 28.dp).padding(horizontal = 14.dp),
@@ -278,7 +280,7 @@ private fun ResultHighlight(image: String?, type: String, name: String, descript
                 alignment = if (person) androidx.compose.ui.BiasAlignment(0f, -.45f) else Alignment.Center)
         }
         Column(Modifier.weight(1f)) {
-            Text(type, color = if (person) showPink else movieBlue, fontSize = 12.sp, lineHeight = 16.sp,
+            Text(type, color = if (person) showColor else movieColor, fontSize = 12.sp, lineHeight = 16.sp,
                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(name, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
                 overflow = TextOverflow.Ellipsis)

@@ -73,14 +73,16 @@ internal fun ProfilePage(library: Library, clock: ForegroundClock, onOpen: OpenT
     var spot by rememberSaveable { mutableIntStateOf(-1) }
     var monthOpen by rememberSaveable { mutableStateOf(false) }
     val recent = summary.events
-    LazyColumn(Modifier.fillMaxSize().background(Color.Black), state = list,
+    LazyColumn(Modifier.fillMaxSize().background(pageColor), state = list,
         contentPadding = PaddingValues(bottom = 185.dp)) {
         item("identity") {
             ProfileIdentity(library, summary, today, { monthOpen = true }) { activity = it }
         }
         item("totals") {
-            ProfileStats(clock, if (yearly) summary.yearly else summary.overall, today.year,
-                yearly, library.reduceMotion) { yearly = it }
+            CompositionLocalProvider(LocalContentColor provides Color.White) {
+                ProfileStats(clock, if (yearly) summary.yearly else summary.overall, today.year,
+                    yearly, library.reduceMotion) { yearly = it }
+            }
         }
         item("picks") {
             ShapedMe(library) { spot = it }
@@ -97,7 +99,7 @@ internal fun ProfilePage(library: Library, clock: ForegroundClock, onOpen: OpenT
                 color = profileGrey, fontSize = 14.sp)
             else LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp)) {
-                items(recent.take(12)) { event -> ActivityCard(event, Modifier.width(280.dp), onOpen) }
+                items(recent.take(12)) { event -> CompositionLocalProvider(LocalContentColor provides Color.White) { ActivityCard(event, Modifier.width(280.dp), onOpen) } }
             }
         }
     }
@@ -157,7 +159,7 @@ private fun ProfileIdentity(library: Library, summary: ProfileSummary, today: Lo
     val pick = { picker.launch(arrayOf("image/*")) }
     Box(Modifier.fillMaxWidth().height(316.dp)) {
         Box(Modifier.fillMaxWidth().height(270.dp).background(Brush.verticalGradient(
-            0f to Color(0xff786700), .36f to Color(0xff403900), 1f to Color.Black)))
+            0f to sun.copy(.46f), .36f to sun.copy(.22f), 1f to pageColor)))
         Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 8.dp, end = 16.dp)) {
             Box(Modifier.size(54.dp, 44.dp).clip(pill).background(charcoal).clickable { menu = true },
                 contentAlignment = Alignment.Center) {
@@ -262,7 +264,7 @@ private fun Heatmap(month: YearMonth, counts: Map<LocalDate, Int>, today: LocalD
                         date == null -> Color.Transparent
                         date > today -> Color(0xff141415)
                         count == 0 -> charcoal
-                        count == 1 -> movieBlue
+                        count == 1 -> movieColor
                         count < 4 -> Color(0xff36afff)
                         else -> Color(0xff9cddff)
                     }
@@ -328,10 +330,10 @@ private fun ProfileStats(clock: ForegroundClock, counts: WatchTotals, year: Int,
         }
         Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             listOf(false, true).forEach { tv ->
-                Column(Modifier.weight(1f).background(if (tv) Color(0xff25070f) else Color(0xff001628),
+                Column(Modifier.weight(1f).background(androidx.compose.ui.graphics.lerp(Color.Black, if (tv) showColor else movieColor, .15f),
                     profileCorner).heightIn(min = 96.dp).padding(horizontal = 14.dp, vertical = 10.dp)) {
                     Icon(if (tv) Icons.Rounded.LiveTv else Icons.Rounded.Theaters, null,
-                        Modifier.size(16.dp), tint = if (tv) showPink else movieBlue)
+                        Modifier.size(16.dp), tint = if (tv) showColor else movieColor)
                     Text((if (tv) counts.shows else counts.movies).toString(), fontSize = 24.sp,
                         fontWeight = FontWeight.SemiBold)
                     Text(if (tv) "Shows" else "Movies", color = profileGrey, fontSize = 13.sp)

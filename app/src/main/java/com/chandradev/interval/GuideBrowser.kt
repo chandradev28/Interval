@@ -91,28 +91,20 @@ private fun BrowseFeed(section: Section, tv: Boolean, library: Library, lift: Po
     var providers by remember { mutableStateOf(emptyList<Service>()) }
     var serviceError by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
-    LaunchedEffect(tv, connections.revision, retry) {
+    LaunchedEffect(tv, connections.revision, retry, library.market) {
         serviceError = null
         val type = if (tv) "tv" else "movie"
         providers = emptyList()
-        for (market in listOf("IN", "US")) {
-            try {
-                val available = connections.query("watch/providers/$type?watch_region=$market&language=en-US")
-                    .rows("results").mapNotNull { it.service() }
-                val choices = shortlist(available, market)
-                if (choices.isEmpty()) {
-                    serviceError = "Services unavailable"
-                } else {
-                    providers = providers + choices
-                    if (library.market == market) {
-                        library.chooseServices(library.providers.filter { id -> choices.any { it.id == id } }, market)
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                serviceError = providerHint(e)
-            }
+        val market = library.market
+        try {
+            val available = connections.query("watch/providers/$type?watch_region=$market&language=en-US")
+                .rows("results").mapNotNull { it.service() }
+            providers = regionalServices(available, market)
+            if (providers.isEmpty()) serviceError = "Services unavailable"
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            serviceError = providerHint(e)
         }
     }
     val request = Discover(tv, feed, services = services.joinToString("|"), genre = genre, year = year,

@@ -26,9 +26,10 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-internal val movieBlue = Color(0xff0699ff)
-internal val showPink = Color(0xffff3566)
-internal fun Title.accent() = if (series) showPink else movieBlue
+internal val movieColor: Color @Composable get() = LocalMediaColors.current.movie
+internal val showColor: Color @Composable get() = LocalMediaColors.current.show
+@Composable
+internal fun Title.accent() = if (series) showColor else movieColor
 internal fun Title.releaseDay(): LocalDate? =
     runCatching { LocalDate.parse(facts.date, DateTimeFormatter.ofPattern("MMM d, uuuu", Locale.ENGLISH)) }.getOrNull()
 internal fun LocalDate.shortDay(): String = format(DateTimeFormatter.ofPattern("d MMM uuuu", Locale.ENGLISH))
@@ -84,10 +85,10 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
         loading = false
     }
     val releases = (futureFilms + next.filter { it.first in shows }).sortedBy { it.second }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(pageColor)) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 190.dp)) {
             item {
-                if (hero != null) HomeHero(hero, onOpen)
+                if (hero != null) CompositionLocalProvider(LocalContentColor provides Color.White) { HomeHero(hero, onOpen) }
                 else Box(Modifier.fillMaxWidth().height(260.dp).topGlow(), contentAlignment = Alignment.Center) {
                     when {
                         recommendation?.loading == true -> CircularProgressIndicator(color = sun)
@@ -101,8 +102,8 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
                     horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     val icons = listOf(Icons.Rounded.GridView, Icons.Rounded.Theaters, Icons.Rounded.LiveTv)
                     listOf("All","Movies","Shows").forEachIndexed { i, label ->
-                        val tint = when (i) { 1 -> movieBlue; 2 -> showPink; else -> Color.White }
-                        Row(Modifier.clip(pill).background(if (type == i) tint.copy(if (i == 0) .25f else .58f) else Color(0xff212123))
+                        val tint = when (i) { 1 -> movieColor; 2 -> showColor; else -> pageText }
+                        Row(Modifier.clip(pill).background(if (type == i) tint.copy(if (i == 0) .25f else .58f) else cardColor)
                             .border(1.dp, Color.White.copy(.14f), pill).clickable { type = i }
                             .padding(horizontal = 13.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -148,7 +149,7 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
             }
             item {
                 HomeHeading("Recently Watched") { navigate(Section.Watched) }
-                if (recent.isEmpty()) Text("No watch history yet.", Modifier.padding(start = 8.dp), color = muted)
+                if (recent.isEmpty()) Text("No watch history yet.", Modifier.padding(start = 8.dp), color = pageMuted)
                 else LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(horizontal = 6.dp)) {
                     items(recent, key = { it.id }) { work -> LandscapeCard(work, Modifier.width(171.dp), onOpen) }
                 }
@@ -213,7 +214,7 @@ private fun LandscapeCard(title: Title, modifier: Modifier, onOpen: OpenTitle, s
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(.94f))))
             .padding(start = 7.dp, end = 4.dp, top = 26.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(title.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                Text(title.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
                 subtitle?.let { Text(it, fontSize = 13.sp, color = muted) }
             }
             if (complete != null) IconButton(complete) {

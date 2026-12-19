@@ -54,7 +54,7 @@ internal enum class Directory(val label: String, val icon: ImageVector) {
 internal fun SpotlightHome(library: Library, lift: PosterLift, onOpen: OpenTitle,
     navigate: (Section) -> Unit, browse: (String) -> Unit) {
     if (!LocalConnections.current.enabled(Provider.TMDB)) {
-        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(pageColor), contentAlignment = Alignment.Center) {
             GlassButton({ navigate(Section.Settings) }) { Text("Connect TMDB to explore") }
         }
         return
@@ -77,10 +77,12 @@ internal fun SpotlightHome(library: Library, lift: PosterLift, onOpen: OpenTitle
     val features = remember(films, shows) { spotlightTitles(films, shows) }
     val shelves = rows.toList()
     val artwork = rows.values.flatMap { it.titles.take(6) }.filter { it.poster.isNotEmpty() }.distinctBy { it.id }
-    LazyColumn(Modifier.fillMaxSize().background(Color.Black), state = list,
+    LazyColumn(Modifier.fillMaxSize().background(pageColor), state = list,
         contentPadding = PaddingValues(bottom = 186.dp)) {
         item("feature") {
-            if (features.isNotEmpty()) Spotlight(features, library.reduceMotion, onOpen)
+            if (features.isNotEmpty()) CompositionLocalProvider(LocalContentColor provides Color.White) {
+                Spotlight(features, library.reduceMotion, onOpen)
+            }
             else Box(Modifier.fillMaxWidth().statusBarsPadding().height(160.dp), contentAlignment = Alignment.Center) {
                 if (rows.values.any { it.loading }) CircularProgressIndicator(color = sun)
                 else GlassButton({ rows.values.forEach { it.retry() } }) { Text("Reload Home") }
@@ -104,7 +106,7 @@ internal fun SpotlightHome(library: Library, lift: PosterLift, onOpen: OpenTitle
                         when {
                             data.loading -> CircularProgressIndicator(Modifier.size(24.dp), color = sun)
                             data.message != null -> GlassButton(data::retry) { Text("Retry · ${shelf.label}") }
-                            else -> Text("No titles listed", color = muted)
+                            else -> Text("No titles listed", color = pageMuted)
                         }
                     }
                 } else LazyRow(contentPadding = PaddingValues(horizontal = 16.dp),
@@ -131,7 +133,7 @@ internal fun SpotlightHome(library: Library, lift: PosterLift, onOpen: OpenTitle
         }
         items(Directory.entries.toList(), key = { "browse-${it.name}" }) { kind ->
             val images = List(4) { artwork.getOrNull((kind.ordinal * 4 + it) % artwork.size.coerceAtLeast(1))?.posterUrl }.filterNotNull()
-            BrowseCard(kind, images, library.reduceMotion) { browse(kind.name) }
+            BrowseCard(kind, images, library, library.reduceMotion) { browse(kind.name) }
         }
         item { GuideCard { navigate(Section.Guide) } }
     }
@@ -218,20 +220,25 @@ internal fun FeatureArtwork(title: Title, modifier: Modifier, search: Boolean = 
 }
 
 @Composable
-private fun BrowseCard(kind: Directory, posters: List<String>, reduced: Boolean, action: () -> Unit) {
+private fun BrowseCard(kind: Directory, posters: List<String>, library: Library, reduced: Boolean, action: () -> Unit) {
     val input = remember { MutableInteractionSource() }
     val pressed by input.collectIsPressedAsState()
     val spread by animateFloatAsState(if (pressed && !reduced) 1.3f else 1f, label = "Fan")
     val branding = kind in listOf(Directory.Network, Directory.Studio, Directory.Platform)
-    val logos = if (branding || kind == Directory.Collection) previewImages(kind) else emptyList()
+    val pins = remember(kind, library.pinnedBrands) {
+        if (kind == Directory.Network) library.pinnedBrands.mapNotNull {
+            if (it.startsWith("Network/")) it.substringAfter('/').toIntOrNull() else null
+        } else emptyList()
+    }
+    val logos = if (branding || kind == Directory.Collection) previewImages(kind, library.market, pins) else emptyList()
     val images = if (logos.size >= 3) logos.take(4) else posters
     Row(Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().height(96.dp)
-        .clip(RoundedCornerShape(17.dp)).background(Color(0xff212123))
+        .clip(RoundedCornerShape(17.dp)).background(cardColor)
         .clickable(interactionSource = input, indication = null, role = Role.Button, onClick = action)
         .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(48.dp).background(sun.copy(.12f), RoundedCornerShape(13.dp)),
             contentAlignment = Alignment.Center) {
-            Icon(kind.icon, null, Modifier.size(24.dp), tint = sun)
+            Icon(kind.icon, null, Modifier.size(24.dp), tint = accentText)
         }
         Text("Browse by\n${kind.label}", Modifier.weight(1f).padding(start = 12.dp),
             fontWeight = FontWeight.SemiBold, fontSize = 17.sp, lineHeight = 21.sp, maxLines = 3)
@@ -257,11 +264,11 @@ private fun BrowseCard(kind: Directory, posters: List<String>, reduced: Boolean,
 @Composable
 private fun GuideCard(action: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)
-        .clip(RoundedCornerShape(17.dp)).background(Color(0xff212123)).clickable(onClick = action)
+        .clip(RoundedCornerShape(17.dp)).background(cardColor).clickable(onClick = action)
         .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("TV Guide", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-            Text("Episodes and premieres", color = muted, fontSize = 13.sp)
+            Text("Episodes and premieres", color = pageMuted, fontSize = 13.sp)
         }
         val logos = previewImages(Directory.Network)
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -210,11 +210,11 @@ internal object ProviderApi {
         if (!ok) throw ProviderFailure("Could not verify this key. Check your account or quota.")
     }
 
-    fun load(provider: Provider, credential: Credential, title: Title, market: String): Enrichment {
+    fun load(provider: Provider, credential: Credential, title: Title, market: String, language: String = "en-US"): Enrichment {
         fun externalId() = title.facts.imdb?.takeIf { it.matches(Regex("tt[0-9]+")) }
         return when (provider) {
             Provider.SERIESGRAPH -> error("Episode ratings are requested from the Episodes tab")
-            Provider.TMDB -> fetchGuide(credential, title, market)
+            Provider.TMDB -> fetchGuide(credential, title, market, language)
             Provider.MDBLIST -> {
                 val id = externalId() ?: return Enrichment()
                 val type = if (title.series) "show" else "movie"
