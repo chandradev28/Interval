@@ -34,7 +34,7 @@ internal fun Title.releaseDay(): LocalDate? =
 internal fun LocalDate.shortDay(): String = format(DateTimeFormatter.ofPattern("d MMM uuuu", Locale.ENGLISH))
 
 @Composable
-internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: OpenTitle) {
+internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: OpenTitle, browse: (String) -> Unit) {
     var type by rememberSaveable { mutableIntStateOf(0) }
     val connections = LocalConnections.current
     val list = rememberLazyListState()
@@ -55,6 +55,7 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
     val recommendation = rememberResults(if (tracked.isEmpty())
         Discover(tv = type == 2, shelf = if (type == 2) HomeShelf.Series else HomeShelf.Films) else null)
     val hero = queue.firstOrNull() ?: recent.firstOrNull() ?: recommendation?.titles?.firstOrNull()
+    SideEffect { dock.feature = hero }
     val day = LocalDate.now()
     val futureFilms = tracked.filter { !it.series && it.releaseDay()?.let { d -> d >= day } == true }
         .map { it to it.releaseDay()!! }
@@ -115,10 +116,11 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
                 val group = queue.filter { it.series == tv }
                 if (type != 0 && tv != (type == 2)) continue
                 item(if (tv) "shows" else "movies") {
-                    HomeHeading(if (tv) "Shows" else "Movies") { navigate(Section.Watchlist) }
-                    if (group.isEmpty()) GlassButton({ navigate(Section.Spotlight) }, Modifier.padding(start = 8.dp)) {
-                        Text(if (tv) "Discover shows" else "Discover movies", fontSize = 14.sp)
-                    } else BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    HomeHeading(if (tv) "Shows" else "Movies") {
+                        if (group.isEmpty()) browse(if (tv) HomeShelf.Series.name else HomeShelf.Films.name)
+                        else navigate(Section.Watchlist)
+                    }
+                    if (group.isNotEmpty()) BoxWithConstraints(Modifier.fillMaxWidth()) {
                         val cardWidth = minOf(510.dp, maxWidth - 12.dp)
                         LazyRow(contentPadding = PaddingValues(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             items(group, key = { it.id }) { work ->

@@ -71,16 +71,38 @@ private fun Interval(
     var origin by remember { mutableStateOf(Rect.Zero) }
     val holder = rememberSaveableStateHolder()
     val focus = LocalFocusManager.current
+    var searchFrom by rememberSaveable { mutableStateOf(Section.Home) }
+    var searchArtwork by remember { mutableStateOf<Title?>(null) }
+    var searchDetail by remember { mutableStateOf<DetailPage?>(null) }
+    val dockScroll = remember(section) { DockScroll() }
     val navigate: (Section) -> Unit = {
+        searchDetail = null
+        if (it == Section.Search) {
+            if (section != Section.Search) {
+                searchFrom = section
+                searchArtwork = dockScroll.feature
+                holder.removeState(Section.Search.name)
+            } else dockScroll.editSearch?.invoke()
+        }
         focus.clearFocus()
         profile = it == Section.Profile
         if (!profile) section = it
+    }
+    var directoryFrom by rememberSaveable { mutableStateOf(Section.Spotlight) }
+    val browse: (String) -> Unit = {
+        holder.removeState(Section.Directory.name)
+        directoryFrom = section
+        destination = it
+        navigate(Section.Directory)
     }
     val back: () -> Unit = {
         when {
             selected != null -> selected = null
             profile -> profile = false
-            section == Section.Directory || section == Section.Guide -> navigate(Section.Spotlight)
+            searchDetail != null -> searchDetail = null
+            section == Section.Search -> navigate(searchFrom)
+            section == Section.Directory -> navigate(directoryFrom)
+            section == Section.Guide -> navigate(Section.Spotlight)
             section != Section.Home -> navigate(Section.Home)
             else -> exit()
         }
@@ -93,7 +115,6 @@ private fun Interval(
         selected = title.id
     }
     val lift = rememberPosterLift()
-    val dockScroll = remember(section, profile) { DockScroll() }
     Surface(modifier = if (selected != null) Modifier.clearAndSetSemantics {} else Modifier,
         color = ink, contentColor = Color.White) {
         Box(Modifier.fillMaxSize().liftOverlay(lift)
@@ -103,19 +124,15 @@ private fun Interval(
                     Box(if (profile) Modifier.clearAndSetSemantics {} else Modifier) {
                         holder.SaveableStateProvider(section.name) {
                             if (section == Section.Home) {
-                                TrackerHome(library, navigate, open)
+                                TrackerHome(library, navigate, open, browse)
                             } else if (section == Section.Spotlight) {
-                                SpotlightHome(library, lift, open, navigate) {
-                                    holder.removeState(Section.Directory.name)
-                                    destination = it
-                                    navigate(Section.Directory)
-                                }
+                                SpotlightHome(library, lift, open, navigate, browse)
                             } else if (section == Section.Directory) {
                                 key(destination) {
                                     HomeDirectory(destination, library, lift, open, back, !profile && selected == null)
                                 }
                             } else if (section == Section.Search) {
-                                SearchPage(library, back, open)
+                                SearchPage(library, searchArtwork, back, open) { searchDetail = it }
                             } else {
                                 Browse(section, library, { profile = true }, back, lift, open)
                             }
@@ -128,7 +145,10 @@ private fun Interval(
                     }
                 }
             }
-            if (selected == null) {
+            searchDetail?.let { initial ->
+                DetailStack(initial, library, { searchDetail = null }, navigate)
+            }
+            if (selected == null && searchDetail == null) {
                 IntervalDock(dockScroll, library, navigate, section = section.takeUnless { profile })
             }
         }

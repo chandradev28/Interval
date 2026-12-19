@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.sp
 internal val pink = Color(0xffff739c)
 private val blue = Color(0xff179bff)
 private val secondary = Color.White.copy(.73f)
-private sealed interface DetailPage {
+internal sealed interface DetailPage {
     data class Work(val title: Title) : DetailPage
     data class Franchise(val collection: MovieCollection) : DetailPage
     data class Person(val actor: Actor) : DetailPage
@@ -44,7 +44,12 @@ private sealed interface DetailPage {
 
 @Composable
 internal fun Details(title: Title, library: Library, dismiss: () -> Unit, navigate: (Section) -> Unit) {
-    val history = remember(title.id) { mutableStateListOf<DetailPage>(DetailPage.Work(title)) }
+    DetailStack(DetailPage.Work(title), library, dismiss, navigate)
+}
+
+@Composable
+internal fun DetailStack(initial: DetailPage, library: Library, dismiss: () -> Unit, navigate: (Section) -> Unit) {
+    val history = remember(initial) { mutableStateListOf(initial) }
     val state = rememberSaveableStateHolder()
     val index = history.lastIndex
     val current = history[index]

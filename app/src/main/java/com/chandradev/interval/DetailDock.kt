@@ -13,7 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.geometry.Size
@@ -23,7 +23,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -44,7 +43,9 @@ private fun Modifier.dockSurface() = clip(pill).background(graphite)
 internal class DockScroll : NestedScrollConnection {
     val movement = Channel<Unit>(Channel.CONFLATED)
     var homeList: LazyListState? = null
-    var searchField: FocusRequester? = null
+    var editSearch: (() -> Unit)? = null
+    var searchActive by mutableStateOf(false)
+    var feature: Title? = null
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
         if (consumed != Offset.Zero) movement.trySend(Unit)
@@ -60,12 +61,9 @@ internal fun BoxScope.IntervalDock(
     section: Section? = null, showSearch: Boolean = true
 ) {
     val keyboardOpen = WindowInsets.ime.asPaddingValues().calculateBottomPadding() > 0.dp
-    val dismissKeyboard by rememberUpdatedState(keyboardOpen && section == Section.Search)
-    val focus = LocalFocusManager.current
     var compact by remember(scroll) { mutableStateOf(false) }
     LaunchedEffect(scroll) {
         for (event in scroll.movement) {
-            if (dismissKeyboard) focus.clearFocus()
             compact = true
             while (withTimeoutOrNull(480L) { scroll.movement.receive() } != null) {
                 // Keep the dock compact through the last frame of a fling.
@@ -73,7 +71,7 @@ internal fun BoxScope.IntervalDock(
             compact = false
         }
     }
-    if (keyboardOpen) return
+    if (keyboardOpen || (section == Section.Search && scroll.searchActive)) return
     val scope = rememberCoroutineScope()
     val home: () -> Unit = {
         val list = scroll.homeList
@@ -82,15 +80,15 @@ internal fun BoxScope.IntervalDock(
         } else navigate(Section.Home)
     }
     val search: () -> Unit = {
-        val field = scroll.searchField
-        if (section == Section.Search && field != null) field.requestFocus()
+        val edit = scroll.editSearch
+        if (section == Section.Search && edit != null) edit()
         else navigate(Section.Search)
     }
     var menu by remember { mutableStateOf(false) }
     var stats by remember { mutableStateOf(false) }
     val collapse by animateFloatAsState(
         if (compact && !menu) 1f else 0f,
-        animationSpec = tween(if (compact) 440 else 560),
+        animationSpec = tween(if (library.reduceMotion) 0 else if (compact) 440 else 560),
         label = "Compact navigation"
     )
     BoxWithConstraints(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 9.dp)
@@ -103,8 +101,9 @@ internal fun BoxScope.IntervalDock(
             contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(button * .42f).semantics { contentDescription = "Search" }) {
                 val w = size.width
-                drawCircle(Color.White, w * .305f, Offset(w * .37f, w * .37f), style = Stroke(w * .12f))
-                drawLine(Color.White, Offset(w * .59f, w * .59f), Offset(w * .93f, w * .93f), w * .12f, StrokeCap.Round)
+                val tint = if (section == Section.Search) sun else Color.White
+                drawCircle(tint, w * .305f, Offset(w * .37f, w * .37f), style = Stroke(w * .12f))
+                drawLine(tint, Offset(w * .59f, w * .59f), Offset(w * .93f, w * .93f), w * .12f, StrokeCap.Round)
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = if (showSearch) button + 11.dp else 0.dp),
@@ -120,7 +119,7 @@ internal fun BoxScope.IntervalDock(
                             Row { DockItem("Library") { menu = true } }
                             LibraryMenu(menu, { menu = false }, navigate)
                         }
-                        DockItem("Statistics", 1.12f) { stats = true }
+                        DockItem("Statistics", 1.22f) { stats = true }
                         DockItem("Profile", 1.04f) { navigate(Section.Profile) }
                     }
                 } else {
@@ -194,7 +193,7 @@ private fun RowScope.DockItem(label: String, weight: Float = 1f, action: () -> U
 
 @Composable
 private fun DockGlyph(label: String) {
-    Canvas(Modifier.size(29.dp)) {
+    Canvas(Modifier.size(29.dp).clipToBounds()) {
         val white = Color.White
         scale(size.width / 32f, pivot = Offset.Zero) {
             when (label) {
@@ -210,7 +209,7 @@ private fun DockGlyph(label: String) {
                 }
                 "Library" -> {
                     for (x in listOf(5f,16f,27f)) {
-                        drawLine(white, Offset(x, if (x == 16f) 2f else 4f),
+                        drawLine(white, Offset(x, if (x == 16f) 4f else 6f),
                             Offset(16f + (x-16f)*.72f,14f),7.5f,StrokeCap.Round)
                     }
                     drawRoundRect(graphite, Offset(0f,12f), Size(32f,19f), CornerRadius(4f))
@@ -219,12 +218,12 @@ private fun DockGlyph(label: String) {
                     drawCircle(graphite,2.6f,Offset(18f,23f)); drawCircle(white,1.8f,Offset(18f,23f))
                 }
                 "Statistics" -> {
-                    drawCircle(white,13f)
+                    drawCircle(white, 13f, Offset(16f, 16f))
                     drawLine(graphite,Offset(16f,2f),Offset(16f,30f),2f)
                     drawLine(graphite,Offset(16f,16f),Offset(30f,16f),2f)
                 }
                 "Profile" -> {
-                    drawCircle(white,11.8f,style = Stroke(2.2f))
+                    drawCircle(white, 11.8f, Offset(16f, 16f), style = Stroke(2.2f))
                     drawCircle(white,4.5f,Offset(16f,13f))
                     drawOval(white,Offset(8f,20f),Size(16f,8f))
                 }

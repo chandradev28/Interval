@@ -54,6 +54,17 @@ internal enum class PosterSize(val code: Int, val columns: Int) {
 }
 
 internal class Library(private val prefs: SharedPreferences) {
+    var recentSearches by mutableStateOf(runCatching {
+        val entries = org.json.JSONArray(prefs.getString("recent-searches", "[]") ?: "[]")
+        List(entries.length()) { entries.getString(it) }
+    }.getOrDefault(emptyList()))
+        private set
+
+    fun updateSearch(text: String, remove: Boolean = false) {
+        recentSearches = updatedSearches(recentSearches, text, remove)
+        prefs.edit().putString("recent-searches", org.json.JSONArray(recentSearches).toString()).apply()
+    }
+
     var liked by mutableStateOf(ids("liked"))
         private set
     var disliked by mutableStateOf(ids("disliked"))

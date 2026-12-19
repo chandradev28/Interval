@@ -1,0 +1,333 @@
+package com.chandradev.interval
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.*
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+
+private val panel = Color(0xff1e1e1e)
+private val grey = Color(0xff97979d)
+private val corner = RoundedCornerShape(12.dp)
+
+private fun Modifier.searchSurface() = clip(pill).background(Color(0xff212123))
+    .border(1.dp, Color.White.copy(.10f), pill)
+
+@Composable
+internal fun SearchPage(library: Library, artwork: Title?, back: () -> Unit, onOpen: OpenTitle,
+    detail: (DetailPage) -> Unit) {
+    var query by rememberSaveable { mutableStateOf("") }
+    var editing by rememberSaveable { mutableStateOf(true) }
+    val dock = LocalDockScroll.current
+    val focus = LocalFocusManager.current
+    val term = query.trim()
+    val duration = if (library.reduceMotion) 0 else 245
+    val entry = remember { MutableTransitionState(false) }
+    entry.targetState = editing
+    val finish: () -> Unit = {
+        focus.clearFocus()
+        if (term.isEmpty()) back() else {
+            library.updateSearch(term)
+            editing = false
+        }
+    }
+    DisposableEffect(dock) {
+        dock.editSearch = { editing = true }
+        onDispose { dock.editSearch = null }
+    }
+    SideEffect { dock.searchActive = editing }
+    BackHandler(enabled = editing) { if (term.isEmpty()) back() else finish() }
+    Box(Modifier.fillMaxSize().background(Color.Black).imePadding()) {
+        if (term.isEmpty()) {
+            val featured = artwork ?: rememberResults(Discover(shelf = HomeShelf.Films))?.titles?.firstOrNull()
+                ?: library.titles.firstOrNull { it.id in library.saved }
+            if (featured != null) FeatureArtwork(featured, Modifier.fillMaxSize(), search = true)
+            else Box(Modifier.fillMaxSize().topGlow())
+        } else {
+            SearchResults(term, library, editing, back, finish, { title, bounds ->
+                finish()
+                onOpen(title, bounds)
+            }, { page ->
+                finish()
+                detail(page)
+            })
+        }
+        AnimatedVisibility(visibleState = entry, modifier = Modifier.align(Alignment.BottomCenter),
+            enter = fadeIn(tween(duration)) + slideInVertically(tween(duration)) { it / 2 } +
+                scaleIn(tween(duration), initialScale = .86f, transformOrigin = TransformOrigin(.94f, .8f)),
+            exit = fadeOut(tween(duration / 2)) + slideOutVertically(tween(duration / 2)) { it / 3 }) {
+            Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)) {
+                AnimatedVisibility(term.isEmpty() && library.recentSearches.isNotEmpty(),
+                    enter = fadeIn(tween(duration, duration / 2)) + slideInVertically(tween(duration)) { it / 3 },
+                    exit = fadeOut(tween(duration / 2))) {
+                    LazyRow(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(library.recentSearches, key = { it }) { previous ->
+                            Row(Modifier.searchSurface(), verticalAlignment = Alignment.CenterVertically) {
+                                Row(Modifier.clickable {
+                                    query = previous
+                                    library.updateSearch(previous)
+                                    focus.clearFocus()
+                                    editing = false
+                                }.padding(start = 12.dp, top = 9.dp, bottom = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Rounded.History, null, Modifier.size(16.dp), tint = grey)
+                                    Text(previous, Modifier.padding(start = 6.dp).widthIn(max = 150.dp),
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+                                }
+                                Icon(Icons.Rounded.Close, "Remove $previous", Modifier.clickable {
+                                    library.updateSearch(previous, remove = true)
+                                }.padding(10.dp).size(16.dp), tint = muted)
+                            }
+                        }
+                    }
+                }
+                SearchEditor(query, { query = it }, finish, {
+                    focus.clearFocus()
+                    if (term.isEmpty()) back() else editing = false
+                })
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchEditor(query: String, change: (String) -> Unit, submit: () -> Unit, close: () -> Unit) {
+    val requester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) {
+        requester.requestFocus()
+        keyboard?.show()
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        BasicTextField(query, change, Modifier.weight(1f).focusRequester(requester).searchSurface()
+            .heightIn(min = 50.dp).padding(horizontal = 20.dp),
+            singleLine = true, cursorBrush = SolidColor(sun),
+            textStyle = TextStyle(color = Color.White, fontFamily = outfit, fontSize = 16.sp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { submit() }),
+            decorationBox = { input ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) Text("Search by title or actor", color = Color(0xff818187),
+                        fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    input()
+                }
+            })
+        SearchClose(Modifier.size(50.dp), Color.White, close)
+    }
+}
+
+@Composable
+private fun SearchClose(modifier: Modifier, tint: Color, close: () -> Unit) {
+    Box(modifier.searchSurface().clickable(role = Role.Button, onClick = close),
+        contentAlignment = Alignment.Center) {
+        Icon(Icons.Rounded.Close, "Close", Modifier.size(28.dp), tint = tint)
+    }
+}
+
+@Composable
+private fun SearchResults(term: String, library: Library, editing: Boolean, back: () -> Unit,
+    submit: () -> Unit, onOpen: OpenTitle, detail: (DetailPage) -> Unit) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val online = LocalConnections.current.enabled(Provider.TMDB)
+    val endpoint = when (tab) { 1 -> "movie"; 2 -> "tv"; else -> "multi" }
+    val people = if (online) searchPages<SearchPerson>("person", term, { it.searchPerson() }, { it.actor.id ?: it.actor.name }) else null
+    val franchises = if (online && tab != 2) searchPages<SearchCollection>("collection", term, { it.searchCollection() }, { it.collection.id }) else null
+    val titles = if (online) searchPages<SearchWork>(endpoint, term, {
+        it.searchWork(if (tab == 0) it.text("media_type") else endpoint)
+    }, { it.title.id }) else null
+    val works = if (titles == null || (titles.error != null && titles.items.isEmpty())) {
+        library.titles.filter { (it.id in library.saved || it.id in library.watched || it.id in library.favorites) &&
+            it.name.contains(term, true) && (tab == 0 || it.series == (tab == 2)) }
+            .map { SearchWork(it, null, 0) }
+    } else titles.items
+    val cast = people?.items.orEmpty().filter { person ->
+        tab == 0 || person.known.isEmpty() || person.known.any { it.title.series == (tab == 2) }
+    }
+    val exactMovie = titles?.items?.firstOrNull {
+        !it.title.series && it.title.name.equals(term, ignoreCase = true)
+    }?.title?.tmdbId
+    val related = matchedFranchise(exactMovie)
+    val collections = (franchises?.items.orEmpty() + listOfNotNull(related)).distinctBy { it.collection.id }
+    val matches = works.ifEmpty {
+        if (titles?.loading == true || titles?.more == true) emptyList()
+        else cast.firstOrNull()?.known.orEmpty().filter { tab == 0 || it.title.series == (tab == 2) }.distinctBy { it.title.id }
+    }
+    val batches = listOfNotNull(people, franchises, titles)
+    val list = key(term, tab) { rememberLazyListState() }
+    val scrolling = list.isScrollInProgress
+    LaunchedEffect(scrolling) { if (editing && scrolling) submit() }
+    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), state = list,
+        contentPadding = PaddingValues(top = 4.dp, bottom = if (editing) 94.dp else 178.dp)) {
+        item("controls") {
+            SearchClose(Modifier.padding(start = 16.dp).size(44.dp), sun, back)
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 13.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(3) { index ->
+                    val active = tab == index
+                    val tint = listOf(sun, movieBlue, showPink)[index]
+                    val background by animateColorAsState(if (active) tint.copy(.57f) else Color(0xff212123),
+                        tween(if (library.reduceMotion) 0 else 180), label = "Search type")
+                    Row(Modifier.clip(pill).background(background).border(1.dp, Color.White.copy(.13f), pill)
+                        .clickable(role = Role.Tab) { tab = index }.heightIn(min = 28.dp).padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(listOf(Icons.Rounded.GridView, Icons.Rounded.Theaters, Icons.Rounded.LiveTv)[index],
+                            null, Modifier.size(16.dp))
+                        Text(listOf("All", "Movies", "Shows")[index], fontSize = 13.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+                    }
+                }
+            }
+        }
+        if (cast.isNotEmpty()) item("people") {
+            ResultRail("Cast & Crew", term, cast, people, { "person-${it.actor.id}" }) { person ->
+                ResultHighlight(person.actor.photo, person.actor.role.orEmpty().uppercase(), person.actor.name,
+                    person.known.joinToString(", ") { it.title.name }, true) { detail(DetailPage.Person(person.actor)) }
+            }
+        }
+        if (collections.isNotEmpty()) item("collections") {
+            ResultRail("Franchises", term, collections, franchises, { "collection-${it.collection.id}" }) { hit ->
+                ResultHighlight(hit.collection.poster, "MOVIE FRANCHISE", hit.collection.name,
+                    hit.summary, false) { detail(DetailPage.Franchise(hit.collection)) }
+            }
+        }
+        if (!online) item { Text("Searching your library", Modifier.padding(16.dp), color = grey) }
+        items(matches, key = { "work-${it.title.id}" }) { result ->
+            WorkResult(result, library, onOpen) { library.updateSearch(term) }
+        }
+        if (titles != null && titles.more && titles.error == null && !titles.loading) item("next") { NextPage(titles) }
+        if (batches.any { it.loading }) item {
+            Box(Modifier.fillMaxWidth().padding(22.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(24.dp), color = sun, strokeWidth = 2.dp)
+            }
+        } else if (batches.any { it.error != null }) item {
+            Text("Some results couldn’t load. Tap to retry.", Modifier.clickable {
+                batches.filter { it.error != null }.forEach { it.attempt++ }
+            }.padding(16.dp), color = sun)
+        } else if (matches.isEmpty() && cast.isEmpty() && collections.isEmpty() && titles?.more != true) item {
+            Text("No matches for “$term”", Modifier.padding(20.dp), color = grey)
+        }
+    }
+}
+
+@Composable
+private fun NextPage(batch: SearchBatch<*>) {
+    LaunchedEffect(batch, batch.page) {
+        if (batch.more && batch.error == null && !batch.loading) {
+            batch.loading = true
+            batch.page++
+        }
+    }
+}
+
+@Composable
+private fun <T> ResultRail(label: String, term: String, entries: List<T>, batch: SearchBatch<T>?,
+    id: (T) -> String, card: @Composable (T) -> Unit) {
+    Text(label, Modifier.padding(start = 32.dp, top = 6.dp, bottom = 10.dp), fontSize = 22.sp,
+        fontWeight = FontWeight.SemiBold, lineHeight = 26.sp)
+    key(term) {
+        LazyRow(Modifier.padding(bottom = 10.dp), contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(entries, key = id) { entry -> card(entry) }
+            if (batch != null && batch.more && !batch.loading && batch.error == null)
+                item { NextPage(batch) }
+        }
+    }
+}
+
+@Composable
+private fun ResultHighlight(image: String?, type: String, name: String, description: String,
+    person: Boolean, action: () -> Unit) {
+    Row(Modifier.width(278.dp).heightIn(min = if (person) 108.dp else 130.dp).clip(corner)
+        .background(panel).clickable(onClick = action).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(if (person) 70.dp else 54.dp, if (person) 70.dp else 82.dp)
+            .clip(RoundedCornerShape(8.dp)).background(Color(0xff373739)), contentAlignment = Alignment.Center) {
+            Icon(if (person) Icons.Rounded.Person else Icons.Rounded.Theaters, null, tint = grey)
+            if (image != null) AsyncImage(image, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop,
+                alignment = if (person) androidx.compose.ui.BiasAlignment(0f, -.45f) else Alignment.Center)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(type, color = if (person) showPink else movieBlue, fontSize = 12.sp, lineHeight = 16.sp,
+                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(name, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
+                overflow = TextOverflow.Ellipsis)
+            if (description.isNotBlank()) Text(description, fontSize = 14.sp, lineHeight = 18.sp,
+                color = grey, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun WorkResult(result: SearchWork, library: Library, onOpen: OpenTitle, onSave: () -> Unit) {
+    val work = result.title
+    val bounds = remember(work.id) { mutableStateOf(Rect.Zero) }
+    val tint = work.accent()
+    val saved = work.id in library.saved
+    Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(corner)
+        .background(panel).clickable { onOpen(work, bounds.value) }.padding(16.dp),
+        verticalAlignment = Alignment.Bottom) {
+        Poster(work, Modifier.width(90.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(9.dp)).posterBounds(bounds))
+        Column(Modifier.weight(1f).padding(start = 10.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Icon(if (work.series) Icons.Rounded.LiveTv else Icons.Rounded.Theaters, null, Modifier.size(18.dp), tint = tint)
+                Text(if (work.series) "TV Show" else "Movie", color = tint, fontSize = 15.sp)
+            }
+            Text(work.name, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, lineHeight = 22.sp,
+                maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(work.releaseDay()?.shortDay() ?: work.year.takeIf { it > 0 }?.toString() ?: "Date TBA",
+                    color = grey, fontSize = 14.sp)
+                Spacer(Modifier.width(4.dp))
+                Icon(Icons.Rounded.Public, null, Modifier.size(12.dp), tint = grey)
+            }
+            if (library.showScores && result.score != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Star, null, Modifier.size(14.dp), tint = tint)
+                    Text(" ${result.score}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(" / 10 (${result.votes})", color = grey, fontSize = 13.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        Box(Modifier.size(39.dp).clip(CircleShape).background(tint).border(1.dp, Color.White.copy(.20f), CircleShape)
+            .clickable(role = Role.Button) {
+                onSave()
+                library.toggleBookmark(work)
+            }, contentAlignment = Alignment.Center) {
+            Icon(if (saved) Icons.Rounded.Check else Icons.Rounded.Add,
+                if (saved) "Remove ${work.name} from watchlist" else "Add ${work.name} to watchlist",
+                Modifier.size(20.dp))
+        }
+    }
+}

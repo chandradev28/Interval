@@ -7,8 +7,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -68,15 +67,16 @@ internal fun SpotlightHome(library: Library, lift: PosterLift, onOpen: OpenTitle
     }
     val rows = linkedMapOf<HomeShelf, Results>()
     for (shelf in HomeShelf.entries) {
-        val data = rememberResults(Discover(tv = shelf.shows, shelf = shelf, market = library.market))
+        val data = key(shelf.name) {
+            rememberResults(Discover(tv = shelf.shows, shelf = shelf, market = library.market))
+        }
         if (data != null) rows[shelf] = data
     }
     val films = rows[HomeShelf.Films]?.titles.orEmpty()
     val shows = rows[HomeShelf.Series]?.titles.orEmpty()
-    val features = remember(films, shows) {
-        (0..3).flatMap { listOfNotNull(films.getOrNull(it), shows.getOrNull(it)) }
-            .filter { it.poster.isNotEmpty() }.take(7)
-    }
+    val features = remember(films, shows) { spotlightTitles(films, shows) }
+    val shelves = rows.toList()
+    val artwork = rows.values.flatMap { it.titles.take(6) }.filter { it.poster.isNotEmpty() }.distinctBy { it.id }
     LazyColumn(Modifier.fillMaxSize().background(Color.Black), state = list,
         contentPadding = PaddingValues(bottom = 186.dp)) {
         item("feature") {
@@ -86,8 +86,7 @@ internal fun SpotlightHome(library: Library, lift: PosterLift, onOpen: OpenTitle
                 else GlassButton({ rows.values.forEach { it.retry() } }) { Text("Reload Home") }
             }
         }
-        items(rows.keys.toList(), key = { it.name }) { shelf ->
-            val data = rows.getValue(shelf)
+        items(shelves, key = { "shelf-${it.first.name}" }) { (shelf, data) ->
             Row(Modifier.padding(start = 16.dp).clickable { browse(shelf.name) }.heightIn(min = 44.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(shelf.label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
@@ -114,7 +113,7 @@ internal fun SpotlightHome(library: Library, lift: PosterLift, onOpen: OpenTitle
                         val bounds = remember(title.id) { mutableStateOf(Rect.Zero) }
                         val drag = if (library.reduceMotion) Modifier else Modifier.liftable("${shelf.name}-${title.id}", lift)
                         Box(Modifier.width(width).aspectRatio(2f / 3f).posterBounds(bounds).then(drag)
-                            .clip(RoundedCornerShape(library.posterRadius.coerceAtMost(10).dp))
+                            .clip(RoundedCornerShape(library.posterRadius.coerceIn(0, 10).dp))
                             .semantics { contentDescription = title.name }
                             .clickable { if (lift.card == null) onOpen(title, bounds.value) }) {
                             Poster(title, Modifier.fillMaxSize())
@@ -130,69 +129,90 @@ internal fun SpotlightHome(library: Library, lift: PosterLift, onOpen: OpenTitle
             }
             Spacer(Modifier.height(23.dp))
         }
-        items(Directory.entries.toList(), key = { it.name }) { kind ->
-            val posters = rows.values.flatMap { it.titles.take(6) }.filter { it.poster.isNotEmpty() }.distinctBy { it.id }
-            val images = List(4) { posters.getOrNull((kind.ordinal * 4 + it) % posters.size.coerceAtLeast(1))?.posterUrl }.filterNotNull()
+        items(Directory.entries.toList(), key = { "browse-${it.name}" }) { kind ->
+            val images = List(4) { artwork.getOrNull((kind.ordinal * 4 + it) % artwork.size.coerceAtLeast(1))?.posterUrl }.filterNotNull()
             BrowseCard(kind, images, library.reduceMotion) { browse(kind.name) }
         }
         item { GuideCard { navigate(Section.Guide) } }
     }
 }
 
+internal fun spotlightTitles(films: List<Title>, shows: List<Title>): List<Title> =
+    (0..3).flatMap { listOfNotNull(films.getOrNull(it), shows.getOrNull(it)) }
+        .filter { it.poster.isNotBlank() }.distinctBy { it.id }.take(7)
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Spotlight(titles: List<Title>, reduced: Boolean, onOpen: OpenTitle) {
-    val pager = rememberPagerState { titles.size }
-    val dragging by pager.interactionSource.collectIsDraggedAsState()
+    val list = rememberLazyListState()
+    val dock = LocalDockScroll.current
+    val dragging by list.interactionSource.collectIsDraggedAsState()
+    val activeIndex by remember(list) {
+        derivedStateOf {
+            val first = list.firstVisibleItemIndex
+            val size = list.layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: 0
+            if (size > 0 && list.firstVisibleItemScrollOffset > size / 2) first + 1 else first
+        }
+    }
+    SideEffect { dock.feature = titles.getOrNull(activeIndex) ?: titles.firstOrNull() }
     LaunchedEffect(titles, reduced, dragging) {
         if (reduced || dragging || titles.size < 2) return@LaunchedEffect
         while (isActive) {
             delay(7000)
-            if (!pager.isScrollInProgress) {
-                pager.animateScrollToPage((pager.currentPage + 1) % titles.size, animationSpec = tween(650))
-            }
+            if (!list.isScrollInProgress) list.animateScrollToItem((activeIndex + 1) % titles.size)
         }
     }
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
-        val width = maxWidth.coerceAtMost(480.dp)
-        HorizontalPager(pager, Modifier.fillMaxWidth().height(width * 1.39f),
-            contentPadding = PaddingValues(horizontal = maxWidth * .05f), pageSpacing = 2.dp,
-            key = { titles[it].id }) { page ->
-            val title = titles[page]
-            val connections = LocalConnections.current
-            var cover by remember(title.id) { mutableStateOf<String?>(null) }
-            var logo by remember(title.id) { mutableStateOf<String?>(null) }
-            LaunchedEffect(title.id, connections.revision) {
-                val type = if (title.series) "tv" else "movie"
-                try {
-                    val images = connections.query("$type/${title.tmdbId}/images?include_image_language=en,null")
-                    cover = images.rows("posters").firstOrNull { it.isNull("iso_639_1") }?.image("file_path", "w780")
-                    logo = images.rows("logos").firstOrNull { it.text("iso_639_1") == "en" &&
-                        it.text("file_path")?.endsWith(".png") == true }?.image("file_path", "w500")
-                } catch (e: CancellationException) { throw e } catch (_: Exception) { /* use title art */ }
-            }
-            val bounds = remember(title.id) { mutableStateOf(Rect.Zero) }
-            Box(Modifier.fillMaxSize().posterBounds(bounds).clickable { onOpen(title, bounds.value) }) {
-                AsyncImage(cover ?: title.posterUrl, title.name, Modifier.matchParentSize(),
-                    contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
-                    onError = { cover = null })
-                Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                    0f to Color.Black.copy(.35f), .24f to Color.Transparent, .47f to Color.Transparent,
-                    .76f to Color.Black.copy(.84f), .93f to Color.Black)))
-                Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 58.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    TitleLogo(title, width, logo)
-                    if (title.overview.isNotBlank()) Text(title.overview, Modifier.padding(top = 9.dp, start = 15.dp, end = 15.dp),
-                        fontSize = 15.sp, lineHeight = 18.sp, textAlign = TextAlign.Center, maxLines = 3,
-                        overflow = TextOverflow.Ellipsis)
-                }
+        val cardWidth = minOf(maxWidth * .90f, 432.dp)
+        LazyRow(Modifier.fillMaxWidth().height(cardWidth * 1.54f), state = list,
+            flingBehavior = rememberSnapFlingBehavior(list),
+            contentPadding = PaddingValues(horizontal = (maxWidth - cardWidth) / 2),
+            horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            items(titles, key = { it.id }) { title ->
+                val bounds = remember(title.id) { mutableStateOf(Rect.Zero) }
+                FeatureArtwork(title, Modifier.width(cardWidth).fillMaxHeight().posterBounds(bounds)
+                    .clickable { onOpen(title, bounds.value) })
             }
         }
         Row(Modifier.padding(bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             repeat(titles.size) { i ->
-                val active = i == pager.currentPage
+                val active = i == activeIndex
                 val size by animateDpAsState(if (active) 23.dp else 6.dp, tween(if (reduced) 0 else 220), label = "Feature dot")
                 Box(Modifier.size(size, 6.dp).background(if (active) Color.White else Color.DarkGray, pill))
             }
+        }
+    }
+}
+
+@Composable
+internal fun FeatureArtwork(title: Title, modifier: Modifier, search: Boolean = false) {
+    val connections = LocalConnections.current
+    var cover by remember(title.id) { mutableStateOf<String?>(null) }
+    var logo by remember(title.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(title.id, connections.revision) {
+        if (title.tmdbId == null || !connections.enabled(Provider.TMDB)) return@LaunchedEffect
+        val type = if (title.series) "tv" else "movie"
+        try {
+            val images = connections.query("$type/${title.tmdbId}/images?include_image_language=en,null")
+            cover = images.rows("posters").firstOrNull { it.isNull("iso_639_1") }?.image("file_path", "w780")
+            logo = images.rows("logos").firstOrNull { it.text("iso_639_1") == "en" &&
+                it.text("file_path")?.endsWith(".png") == true }?.image("file_path", "w500")
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { /* use title art */ }
+    }
+    BoxWithConstraints(modifier) {
+        val artWidth = maxWidth.coerceAtMost(480.dp)
+        AsyncImage(cover ?: title.posterUrl, title.name, Modifier.matchParentSize(),
+            contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
+            onError = { cover = null })
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+            0f to Color.Black.copy(.35f), .24f to Color.Transparent, .47f to Color.Transparent,
+            .76f to Color.Black.copy(if (search) .52f else .84f), 1f to Color.Black)))
+        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = if (search) 32.dp else 58.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            TitleLogo(title, artWidth, logo)
+            if (title.overview.isNotBlank()) Text(title.overview, Modifier.padding(top = 9.dp, start = 15.dp, end = 15.dp),
+                fontSize = if (search) 17.sp else 15.sp, lineHeight = if (search) 21.sp else 18.sp,
+                textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
     }
 }
