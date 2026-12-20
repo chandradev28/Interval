@@ -7,6 +7,8 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/episode_share_paths" />
         </provider>
         <activity android:name=".MainActivity" android:windowSoftInputMode="adjustResize" android:exported="true"/>
+        <activity android:name=".TrailerActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"/>
         <activity-alias android:name=".LauncherClassic" android:targetActivity=".MainActivity"
             android:icon="@drawable/interval" android:enabled="true" android:exported="true">
             <intent-filter>

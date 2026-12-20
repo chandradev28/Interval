@@ -5,7 +5,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.*
@@ -109,7 +109,8 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
     var tapNeeded by remember(trailers) { mutableStateOf(false) }
     var playerVisible by remember(trailers) { mutableStateOf(false) }
     var unavailable by remember(trailers) { mutableStateOf(false) }
-    var manual by remember(trailers) { mutableStateOf(false) }
+    var previewDismissed by rememberSaveable(base.id) { mutableStateOf(false) }
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val stopTrailer = {
         requested = false
@@ -142,16 +143,6 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
             val videoHeight = (maxWidth * .5625f).coerceAtMost(maxHeight - videoTop).coerceAtLeast(200.dp)
             val canPlay = maxWidth >= 200.dp && maxHeight >= videoTop + videoHeight
             val heroHeight = if (canPlay) maxOf(width * .86f, videoTop + videoHeight) else width * .86f
-            val playTrailer: (Int) -> Unit = { index ->
-                manual = true
-                stopTrailer()
-                scope.launch {
-                    if (library.reduceMotion) scroll.scrollTo(0) else scroll.animateScrollTo(0)
-                    attempt = index
-                    unavailable = false
-                    requested = true
-                }
-            }
             val density = LocalDensity.current
             val heroPx = with(density) { heroHeight.toPx() }
             val headerPx = with(density) { videoTop.toPx() }
@@ -161,12 +152,10 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
             LaunchedEffect(trailers, canPlay) {
                 if (canPlay && trailers.isNotEmpty() && library.autoTrailers && !library.reduceMotion) {
                     delay(900)
-                    if (!manual && visible) requested = true
+                    if (!previewDismissed && visible) requested = true
                 }
             }
             LaunchedEffect(visible, canPlay) { if (!visible || !canPlay) stopTrailer() }
-            val playing = playerVisible && requested && visible && canPlay
-            val posterAlpha by animateFloatAsState(if (playing) 0f else 1f, label = "Hero artwork")
             Box(Modifier.fillMaxSize().dockSource(dockArt)) {
                 AmbientArt(art)
                 val fadeHeader by remember(heroPx, headerPx, scroll) {
@@ -183,7 +172,7 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                         ), blendMode = BlendMode.DstIn)
                     }
                 }.verticalScroll(scroll), contentAlignment = Alignment.TopCenter) {
-                    Box(Modifier.fillMaxWidth().height(heroHeight).graphicsLayer { alpha = if (playing) posterAlpha else 1f }) {
+                    Box(Modifier.fillMaxWidth().height(heroHeight)) {
                         HeroArt(title, art, art == guide?.portrait) {
                             art = if (art != landscape) landscape else title.posterUrl
                         }
@@ -194,7 +183,7 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                                 HybridTrailer(trailer, onPlaying = { playerVisible = it }, onPrompt = { tapNeeded = it }, onFailure = {
                                     tapNeeded = false
                                     playerVisible = false
-                                    if (!manual && attempt < minOf(2, trailers.lastIndex)) attempt++ else {
+                                    if (!previewDismissed && attempt < minOf(2, trailers.lastIndex)) attempt++ else {
                                         unavailable = true
                                         stopTrailer()
                                     }
@@ -222,11 +211,11 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                             toggle = { record(progress.markAll(facts, !progress.watched, today())) },
                             rate = rate)
                         if (requested) {
-                            TextButton({ manual = true; stopTrailer() }) {
+                            TextButton({ previewDismissed = true; stopTrailer() }) {
                                 Text(if (playerVisible || tapNeeded) "Show poster" else "Cancel loading", color = Color.White)
                             }
                         }
-                        if (unavailable && !requested) Text("Trailer unavailable", color = muted, fontSize = 13.sp)
+                        if (unavailable && !requested) Text("Preview unavailable", color = muted, fontSize = 13.sp)
                         Column(Modifier.fillMaxWidth().padding(horizontal = 17.dp)) {
                             Spacer(Modifier.height(20.dp))
                             live.errors.values.distinct().forEach { reason ->
@@ -256,7 +245,12 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                                 if (guide != null) {
                                     ReviewRail(guide.reviews)
                                     PeopleRail(guide, person)
-                                    if (canPlay) TrailerRail(guide, playTrailer)
+                                    TrailerRail(guide) { video ->
+                                        previewDismissed = true
+                                        stopTrailer()
+                                        context.startActivity(TrailerActivity.intentFor(context, video,
+                                            guide.videoNames[video] ?: title.name))
+                                    }
                                     RelatedRail(guide.related, library, open)
                                     guide.collection?.let { FranchiseArt(it, title, library, franchise) }
                                 }

@@ -244,15 +244,14 @@ internal fun PeopleRail(guide: Guide, onPerson: (Actor) -> Unit) {
 }
 
 @Composable
-internal fun TrailerRail(guide: Guide, play: (Int) -> Unit) {
+internal fun TrailerRail(guide: Guide, play: (String) -> Unit) {
     if (guide.trailers.isEmpty()) return
     Heading("Trailers")
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val width = minOf(maxWidth * .86f, 410.dp)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(guide.trailers.size) { index ->
-                val video = guide.trailers[index]
-                Column(Modifier.width(width).clickable { play(index) }) {
+            items(guide.trailers, key = { it }) { video ->
+                Column(Modifier.width(width).clickable { play(video) }) {
                     Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp))
                         .background(ink), contentAlignment = Alignment.Center) {
                         AsyncImage("https://i.ytimg.com/vi/$video/hqdefault.jpg", null, Modifier.fillMaxSize(),
