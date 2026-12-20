@@ -52,13 +52,13 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
     Surface(Modifier.fillMaxSize(), color = pageColor, contentColor = pageText) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
             if (page != Panel.Networks) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(52.dp), contentAlignment = Alignment.CenterStart) {
-                Box(Modifier.size(44.dp).clip(pill).background(if (LocalNight.current) actionColor else Color.White)
+                Box(Modifier.size(44.dp).actionSurface(pill, if (LocalNight.current) actionColor else Color.White)
                     .border(1.dp, pageText.copy(.08f), pill).clickable(role = Role.Button, onClick = leave),
                     contentAlignment = Alignment.Center) {
-                    Icon(if (root) Icons.Rounded.Close else Icons.Rounded.ChevronLeft, if (root) "Close" else "Back",
+                    Icon(if (root || page == Panel.Misc) Icons.Rounded.Close else Icons.Rounded.ChevronLeft, if (root) "Close" else "Back",
                         Modifier.size(28.dp), tint = accentText)
                 }
-                Text(page.label, Modifier.align(Alignment.Center), fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                Text(if (page == Panel.Misc) "Settings" else page.label, Modifier.align(Alignment.Center), fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
             }
             AnimatedContent(page, modifier = Modifier.weight(1f), transitionSpec = {
                 val step = if (targetState == Panel.Root) -1 else 1
@@ -143,6 +143,7 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
                                 }
                             }
                             Panel.Misc -> {
+                                MiscellaneousSettings(library)
                                 SettingsGroup("General") {
                                     SettingsLink(Icons.Rounded.Person, "Profile", movieColor) { navigate(Section.Profile) }
                                     Preference("Reduce motion", library.reduceMotion, library::toggleMotion)
@@ -175,7 +176,7 @@ internal fun SettingsGroup(label: String, content: @Composable ColumnScope.() ->
     Text(label, Modifier.padding(start = 20.dp, top = 9.dp, bottom = 10.dp),
         fontWeight = FontWeight.SemiBold, color = if (LocalNight.current) Color(0xff818186) else pageMuted,
         fontSize = 17.sp, lineHeight = 21.sp)
-    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(26.dp)).background(cardColor),
+    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).actionSurface(RoundedCornerShape(26.dp), cardColor),
         content = content)
 }
 
@@ -249,8 +250,7 @@ private fun Preference(label: String, enabled: Boolean, toggle: () -> Unit) {
         .heightIn(min = 58.dp).padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(label, Modifier.weight(1f), fontSize = 16.sp)
-        Switch(enabled, onCheckedChange = null, colors = SwitchDefaults.colors(
-            checkedTrackColor = accentText, checkedThumbColor = if (LocalNight.current) Color.Black else Color.White))
+        PreferenceSwitch(enabled, 180)
     }
 }
 

@@ -18,6 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -77,7 +79,8 @@ private fun MovieCard(
             }
     ) {
         Box {
-            Poster(title, Modifier.fillMaxWidth().aspectRatio(2f / 3f).posterBounds(source))
+            Poster(title, Modifier.fillMaxWidth().aspectRatio(2f / 3f).posterBounds(source),
+                RoundedCornerShape(topStart = library.posterRadius.dp, topEnd = library.posterRadius.dp))
             if (library.posterSize == PosterSize.Small) {
                 Bookmark(title, saved, library, lift, Modifier.align(Alignment.TopEnd).padding(5.dp)
                     .size(32.dp).glass(pill, Color.Black.copy(.45f)))
@@ -97,10 +100,20 @@ private fun MovieCard(
                 }
             }
             Spacer(Modifier.height(6.dp))
+            val date = if (progress.watched) library.shelfDate(tracked) else null
+            val separateDate = date != null && library.posterSize == PosterSize.Small && library.showScores && title.facts.score != null
+            if (separateDate) Text(date.orEmpty(), fontSize = 12.sp, lineHeight = 16.sp)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (library.posterSize != PosterSize.Small || !library.showScores || title.facts.score == null) Text(tracked.caption(progress), color = if (title.listing?.upcoming == true) lavender else if (LocalContentColor.current == Color.White) muted else pageMuted,
-                    fontSize = 12.5.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f))
+                if (library.posterSize != PosterSize.Small || !library.showScores || title.facts.score == null) {
+                    val color = when {
+                        title.listing?.upcoming == true -> lavender
+                        LocalContentColor.current == Color.White -> muted
+                        else -> pageMuted
+                    }
+                    Text(date ?: tracked.caption(progress), color = color, fontSize = 12.5.sp,
+                        lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f))
+                }
                 if (library.showScores) title.facts.score?.let {
                     Icon(Icons.Rounded.Star, "Audience score", Modifier.size(13.dp), tint = Color(0xffffcc68))
                     Text(it, fontSize = 12.sp, color = LocalContentColor.current)
@@ -140,8 +153,8 @@ internal fun Title.caption(progress: Progress): String = when {
 }
 
 @Composable
-internal fun Poster(title: Title, modifier: Modifier) {
-    Box(modifier.background(Color(0xff25252a)), contentAlignment = Alignment.Center) {
+internal fun Poster(title: Title, modifier: Modifier, borderShape: Shape = RectangleShape) {
+    Box(modifier.coverBorder(borderShape).background(Color(0xff25252a)), contentAlignment = Alignment.Center) {
         Icon(Icons.Rounded.Theaters, null, tint = muted)
         AsyncImage(title.posterUrl, null, modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop)
     }

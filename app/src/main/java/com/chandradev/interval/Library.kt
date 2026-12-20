@@ -55,7 +55,60 @@ internal enum class PosterSize(val code: Int, val columns: Int) {
     }
 }
 
+internal data class MiscOptions(
+    val liquid: Boolean = false,
+    val coverBorders: Boolean = false,
+    val quickKeyboard: Boolean = false,
+    val recent: Boolean = true,
+    val keepTabs: Boolean = false,
+    val completionDates: Boolean = true,
+    val collectionProgress: Boolean = true,
+    val hideUnwatchedStills: Boolean = false
+) {
+    fun shelfLabel(year: Int, finishedOn: String?): String? =
+        finishedOn?.takeIf { completionDates && it.isNotBlank() } ?: year.takeIf { it > 0 }?.toString()
+
+    fun episodeStill(watched: Boolean, image: String?): String? =
+        image.takeUnless { hideUnwatchedStills && !watched }
+}
+
 internal class Library(private val prefs: SharedPreferences) {
+    var misc by mutableStateOf(MiscOptions(
+        liquid = prefs.getBoolean("liquid-glass", false),
+        coverBorders = prefs.getBoolean("cover-borders", false),
+        quickKeyboard = prefs.getBoolean("quick-keyboard", false),
+        recent = prefs.getBoolean("remember-searches", true),
+        keepTabs = prefs.getBoolean("keep-tabs", false),
+        completionDates = prefs.getBoolean("completion-dates", true),
+        collectionProgress = prefs.getBoolean("collection-progress", true),
+        hideUnwatchedStills = prefs.getBoolean("hide-unwatched-stills", false)
+    ))
+        private set
+
+    fun changeMisc(change: MiscOptions.() -> MiscOptions) {
+        val next = misc.change()
+        val edit = prefs.edit()
+            .putBoolean("liquid-glass", next.liquid)
+            .putBoolean("cover-borders", next.coverBorders)
+            .putBoolean("quick-keyboard", next.quickKeyboard)
+            .putBoolean("remember-searches", next.recent)
+            .putBoolean("keep-tabs", next.keepTabs)
+            .putBoolean("completion-dates", next.completionDates)
+            .putBoolean("collection-progress", next.collectionProgress)
+            .putBoolean("hide-unwatched-stills", next.hideUnwatchedStills)
+        if (!next.recent) {
+            recentSearches = emptyList()
+            edit.remove("recent-searches")
+        }
+        misc = next
+        edit.apply()
+    }
+
+    fun shelfDate(title: Title): String? {
+        val completion = if (misc.completionDates && title.id in watched) progress(title).date else null
+        return misc.shelfLabel(title.year, completion)
+    }
+
     var appearance by mutableStateOf(Appearance.entries.find { it.name == prefs.getString("appearance", null) } ?: Appearance.Dark)
         private set
     private fun color(key: String, default: Color) = Color(prefs.getInt(key, default.toArgb()))
@@ -120,13 +173,14 @@ internal class Library(private val prefs: SharedPreferences) {
         checkSpot(id)
     }
 
-    var recentSearches by mutableStateOf(runCatching {
+    var recentSearches by mutableStateOf(if (!misc.recent) emptyList() else runCatching {
         val entries = org.json.JSONArray(prefs.getString("recent-searches", "[]") ?: "[]")
         List(entries.length()) { entries.getString(it) }
     }.getOrDefault(emptyList()))
         private set
 
     fun updateSearch(text: String, remove: Boolean = false) {
+        if (!misc.recent) return
         recentSearches = updatedSearches(recentSearches, text, remove)
         prefs.edit().putString("recent-searches", org.json.JSONArray(recentSearches).toString()).apply()
     }

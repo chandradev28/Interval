@@ -98,7 +98,7 @@ internal fun CollectionDetail(source: CollectionSource, library: Library, lift: 
                         horizontalArrangement = Arrangement.SpaceBetween) {
                         CollectionBack(back)
                         if (titles.isNotEmpty()) {
-                            Box(Modifier.size(44.dp).clip(CircleShape).background(charcoal)
+                            Box(Modifier.size(44.dp).actionSurface(CircleShape, charcoal)
                                 .clickable(role = Role.Button, enabled = !complete) { library.addCollection(titles) },
                                 contentAlignment = Alignment.Center) {
                                 Icon(if (complete) Icons.Rounded.Check else Icons.Rounded.Add,
@@ -155,12 +155,13 @@ private fun CollectionRow(title: Title, library: Library, lift: PosterLift, onOp
             if (lift.card == null) onOpen(title, bounds.value)
         }, verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Poster(title, Modifier.width(coverWidth).aspectRatio(.69f).posterBounds(bounds)
-                .then(drag).clip(RoundedCornerShape(8.dp)))
+                .then(drag).clip(RoundedCornerShape(8.dp)), RoundedCornerShape(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(title.name, fontWeight = FontWeight.Medium, fontSize = 17.sp, color = Color.White,
                     lineHeight = 22.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (title.year > 0) Text(title.year.toString(), Modifier.padding(top = 2.dp),
-                    color = profileGrey, fontSize = 15.sp)
+                library.shelfDate(title)?.let {
+                    Text(it, Modifier.padding(top = 2.dp), color = profileGrey, fontSize = 15.sp)
+                }
             }
             Box(Modifier.size(39.dp).clip(CircleShape).background(title.accent())
                 .border(1.dp, Color.White.copy(.18f), CircleShape)

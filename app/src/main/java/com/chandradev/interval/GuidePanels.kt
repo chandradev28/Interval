@@ -268,26 +268,30 @@ internal fun RelatedRail(titles: List<Title>, library: Library, onRelated: (Titl
     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         items(titles, key = { it.id }) { title ->
             Column(Modifier.width(library.posterWidth).clickable { onRelated(title) }) {
-                Poster(title, Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(library.posterShape))
-                Caption(title.name, title.year.takeIf { it > 0 }?.toString())
+                Poster(title, Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(library.posterShape), library.posterShape)
+                Caption(title.name, library.shelfDate(title))
             }
         }
     }
 }
 
 @Composable
-internal fun FranchiseArt(collection: MovieCollection, current: Title, onOpen: (MovieCollection) -> Unit) {
+internal fun FranchiseArt(collection: MovieCollection, current: Title, library: Library, onOpen: (MovieCollection) -> Unit) {
     Heading("See Franchise Collection")
+    val info = if (library.misc.collectionProgress) rememberCollection(CollectionSource(movieId = collection.id)).info else null
     var failed by remember(collection.id) { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(17.dp))
-        .background(ink).clickable { onOpen(collection) }) {
+        .coverBorder(RoundedCornerShape(17.dp)).background(ink).clickable { onOpen(collection) }) {
         val image = if (failed) current.posterUrl else collection.poster ?: collection.backdrop ?: current.posterUrl
         AsyncImage(image, collection.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
             onError = { failed = true })
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(.84f))))
             .padding(start = 16.dp, end = 14.dp, top = 50.dp, bottom = 17.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(collection.name, Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(collection.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                if (info != null) CollectionProgress(info.titles, library, movieColor)
+            }
             Icon(Icons.Rounded.ChevronRight, "Open collection")
         }
     }

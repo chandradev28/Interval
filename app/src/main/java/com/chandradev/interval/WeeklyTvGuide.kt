@@ -145,7 +145,7 @@ private fun GuideDates(days: List<LocalDate>, selected: LocalDate, reduced: Bool
             val tint by animateColorAsState(if (chosen) lerp(Color(0xff212121), showColor, .56f) else base,
                 tween(if (reduced) 0 else 230), label = "Guide date")
             val shape = RoundedCornerShape(12.dp)
-            Column(Modifier.width(52.dp).heightIn(min = 60.dp).clip(shape).background(tint)
+            Column(Modifier.width(52.dp).heightIn(min = 60.dp).actionSurface(shape, tint)
                 .border(1.dp, pageText.copy(if (chosen) .20f else .10f), shape)
                 .selectable(chosen, role = Role.Tab) { pick(date) }
                 .semantics { contentDescription = date.format(guideDate) }
@@ -184,7 +184,7 @@ private fun GuideEpisode(event: Release, onOpen: OpenTitle) {
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(event.title, bounds.value) }
         .padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(event.airtime?.format(guideTime) ?: "TBA", Modifier.width(70.dp), color = pageMuted, fontSize = 15.sp)
-        Poster(event.title, Modifier.size(64.dp, 96.dp).posterBounds(bounds).clip(RoundedCornerShape(9.dp)))
+        Poster(event.title, Modifier.size(64.dp, 96.dp).posterBounds(bounds).clip(RoundedCornerShape(9.dp)), RoundedCornerShape(9.dp))
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(event.title.name, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 3, overflow = TextOverflow.Ellipsis)

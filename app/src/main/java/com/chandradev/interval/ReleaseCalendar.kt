@@ -268,7 +268,7 @@ internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle) {
             val bounds = remember(event) { mutableStateOf(Rect.Zero) }
             Row(Modifier.fillMaxWidth().glass().clickable { onOpen(event.title, bounds.value) }.padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Poster(event.title, Modifier.width(68.dp).aspectRatio(2f / 3f).clip(library.posterShape).posterBounds(bounds))
+                Poster(event.title, Modifier.width(68.dp).aspectRatio(2f / 3f).clip(library.posterShape).posterBounds(bounds), library.posterShape)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(when (event.kind) {
                         ReleaseKind.Movie -> "Movie release"

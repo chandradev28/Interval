@@ -6,6 +6,11 @@ import kotlinx.coroutines.delay
 import org.json.JSONObject
 import java.util.Locale
 
+internal fun matchingSearches(history: List<String>, query: String): List<String> {
+    val term = query.trim()
+    return history.filter { it.contains(term, ignoreCase = true) }
+}
+
 internal fun updatedSearches(previous: List<String>, raw: String, remove: Boolean): List<String> {
     val term = raw.trim()
     if (term.isEmpty()) return previous

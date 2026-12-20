@@ -98,7 +98,7 @@ internal fun EpisodeList(title: Title, progress: Progress, tvdb: Enrichment?, gu
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 var failed by remember(item.poster) { mutableStateOf(false) }
                 AsyncImage(if (failed) title.posterUrl else item.poster ?: title.posterUrl, item.name,
-                    Modifier.size(70.dp, 105.dp).clip(RoundedCornerShape(10.dp)).background(ink.copy(.35f)),
+                    Modifier.size(70.dp, 105.dp).clip(RoundedCornerShape(10.dp)).coverBorder(RoundedCornerShape(10.dp)).background(ink.copy(.35f)),
                     contentScale = ContentScale.Crop, onError = { failed = true })
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -120,7 +120,7 @@ internal fun EpisodeList(title: Title, progress: Progress, tvdb: Enrichment?, gu
                     val id = EpisodeId(item.number, number)
                     val first = primary?.optJSONObject(number.toString())
                     val second = fallback?.optJSONObject(number.toString())
-                    EpisodeRow(id, title, first, second, id.key in progress.episodes) { toggle(id.key) }
+                    EpisodeRow(id, title, first, second, id.key in progress.episodes, library.misc) { toggle(id.key) }
                     if (number < total) HorizontalDivider(Modifier.padding(start = 12.dp),
                         thickness = .5.dp, color = Color.White.copy(.10f))
                 }
@@ -136,9 +136,9 @@ internal fun EpisodeList(title: Title, progress: Progress, tvdb: Enrichment?, gu
 
 @Composable
 private fun EpisodeRow(id: EpisodeId, title: Title, first: JSONObject?, second: JSONObject?,
-    watched: Boolean, toggle: () -> Unit) {
+    watched: Boolean, options: MiscOptions, toggle: () -> Unit) {
     fun field(name: String) = first?.text(name) ?: second?.text(name)
-    val image = field("image")
+    val image = options.episodeStill(watched, field("image"))
     val name = field("name")
     val date = episodeDate(field("date"))
     val overview = field("overview")
@@ -147,10 +147,12 @@ private fun EpisodeRow(id: EpisodeId, title: Title, first: JSONObject?, second: 
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         var failed by remember(image) { mutableStateOf(false) }
         val fallback = title.facts.backdrop ?: title.posterUrl
-        Box(Modifier.fillMaxWidth(.395f).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp))
+        Box(Modifier.fillMaxWidth(.395f).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).coverBorder(RoundedCornerShape(6.dp))
             .background(ink.copy(.45f)).toggleable(watched, role = Role.Checkbox) { toggle() }) {
-            AsyncImage(if (failed) fallback else image ?: fallback, "Episode ${id.number} watched",
-                Modifier.matchParentSize(), contentScale = ContentScale.Crop, onError = { failed = true })
+            key(image) {
+                AsyncImage(if (failed) fallback else image ?: fallback, "Episode ${id.number} watched",
+                    Modifier.matchParentSize(), contentScale = ContentScale.Crop, onError = { failed = true })
+            }
             if (watched) Icon(Icons.Rounded.CheckCircle, null,
                 Modifier.align(Alignment.BottomEnd).padding(4.dp).size(21.dp).background(ink.copy(.78f), CircleShape),
                 tint = Color(0xff77e9bd))

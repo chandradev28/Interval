@@ -47,7 +47,7 @@ internal fun MovieHeader(
 
 @Composable
 internal fun FilterPill(label: String, active: Boolean, filters: Boolean = false, click: () -> Unit) {
-    Row(Modifier.clip(pill).background(if (active) Color(0xff504b13) else actionColor)
+    Row(Modifier.actionSurface(pill, if (active) Color(0xff504b13) else actionColor)
         .border(1.dp, Color.White.copy(.12f), pill).clickable(onClick = click)
         .heightIn(min = 37.dp).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {

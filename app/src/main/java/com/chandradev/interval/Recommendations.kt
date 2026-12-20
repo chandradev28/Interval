@@ -191,7 +191,8 @@ private fun PosterShelf(label: String, titles: List<Title>, library: Library, li
                 .then(if (library.reduceMotion) Modifier else Modifier.liftable("$label-${title.id}", lift))
                 .clickable { if (lift.card == null) onOpen(title, bounds.value) }) {
                 Box {
-                    Poster(title, Modifier.fillMaxWidth().aspectRatio(2f / 3f).posterBounds(bounds))
+                    Poster(title, Modifier.fillMaxWidth().aspectRatio(2f / 3f).posterBounds(bounds),
+                        androidx.compose.foundation.shape.RoundedCornerShape(topStart = library.posterRadius.dp, topEnd = library.posterRadius.dp))
                     if (numbered) Text("${index+1}", Modifier.padding(7.dp).glass(pill, Color.Black.copy(.68f))
                         .padding(horizontal = 10.dp, vertical = 4.dp), fontWeight = FontWeight.SemiBold)
                     val saved by remember(library, title.id) { derivedStateOf { title.id in library.saved } }

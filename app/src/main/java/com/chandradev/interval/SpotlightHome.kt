@@ -118,7 +118,7 @@ internal fun SpotlightHome(library: Library, lift: PosterLift, onOpen: OpenTitle
                             .clip(RoundedCornerShape(library.posterRadius.coerceIn(0, 10).dp))
                             .semantics { contentDescription = title.name }
                             .clickable { if (lift.card == null) onOpen(title, bounds.value) }) {
-                            Poster(title, Modifier.fillMaxSize())
+                            Poster(title, Modifier.fillMaxSize(), RoundedCornerShape(library.posterRadius.coerceIn(0, 10).dp))
                             if (title.poster.isBlank()) Text(title.name, Modifier.align(Alignment.BottomStart).padding(8.dp), fontSize = 13.sp)
                             if (shelf == HomeShelf.Films || shelf == HomeShelf.Series) {
                                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Black.copy(.48f), .25f to Color.Transparent)))

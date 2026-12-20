@@ -45,7 +45,7 @@ internal fun ShapedMe(library: Library, select: (Int) -> Unit) {
                 fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp)
             ShareArtwork(layer, "9 Movies That Shaped Me", "${library.displayName} · 9 Movies That Shaped Me",
                 slots.any { it != null }) { ready, share ->
-                Row(Modifier.clip(pill).background(charcoal).clickable(enabled = ready, role = Role.Button, onClick = share)
+                Row(Modifier.actionSurface(pill, charcoal).clickable(enabled = ready, role = Role.Button, onClick = share)
                     .padding(horizontal = 9.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     val tint = if (ready) sun else profileGrey
                     Icon(Icons.Rounded.Share, null, Modifier.size(14.dp), tint = tint)
@@ -67,7 +67,7 @@ internal fun ShapedMe(library: Library, select: (Int) -> Unit) {
                             Crossfade(targetState = title, animationSpec = tween(if (library.reduceMotion) 0 else 250),
                                 label = "Featured movie") { movie ->
                                 Box(Modifier.fillMaxWidth().aspectRatio(.71f).clip(spotShape)) {
-                                    if (movie == null) PlaceholderSpot() else Poster(movie, Modifier.fillMaxSize())
+                                    if (movie == null) PlaceholderSpot() else Poster(movie, Modifier.fillMaxSize(), spotShape)
                                     Box(Modifier.padding(6.dp).size(24.dp).background(
                                         if (movie == null) Color(0xff343437) else movieColor, CircleShape),
                                         contentAlignment = Alignment.Center) {
@@ -111,7 +111,7 @@ internal fun ProfileSheet(title: String, close: () -> Unit, actions: @Composable
         Column(Modifier.fillMaxWidth().fillMaxHeight(.955f).background(Brush.verticalGradient(
             listOf(Color(0xff173249), Color(0xff1b242d), charcoal))).navigationBarsPadding().imePadding()) {
             Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.align(Alignment.CenterStart).size(44.dp).clip(CircleShape).background(charcoal)
+                Box(Modifier.align(Alignment.CenterStart).size(44.dp).actionSurface(CircleShape, charcoal)
                     .clickable(role = Role.Button, onClick = close), contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Close, "Close", Modifier.size(28.dp), tint = movieColor)
                 }
@@ -138,7 +138,7 @@ internal fun SpotPicker(index: Int, library: Library, close: () -> Unit) {
     val state = rememberLazyGridState()
     LaunchedEffect(query, order) { state.scrollToItem(0) }
     ProfileSheet("Spot ${index + 1}", close, actions = {
-        IconButton({ menu = true }, Modifier.size(44.dp).background(charcoal, CircleShape)) {
+        IconButton({ menu = true }, Modifier.size(44.dp).actionSurface(CircleShape, charcoal)) {
             Icon(Icons.Rounded.Tune, "Sort movies", tint = movieColor)
         }
         ActionMenu(menu, { menu = false }) {
@@ -169,7 +169,7 @@ internal fun SpotPicker(index: Int, library: Library, close: () -> Unit) {
                     close()
                 }.graphicsLayer { alpha = if (assigned < 0) 1f else .30f }) {
                     Box(Modifier.fillMaxWidth().aspectRatio(.71f).clip(spotShape)) {
-                        Poster(movie, Modifier.fillMaxSize())
+                        Poster(movie, Modifier.fillMaxSize(), spotShape)
                         if (assigned >= 0) {
                             Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
                                 Color.Black.copy(.15f), Color.Black.copy(.82f)))))
@@ -183,7 +183,7 @@ internal fun SpotPicker(index: Int, library: Library, close: () -> Unit) {
             }
         }
         Box(Modifier.padding(horizontal = 28.dp, vertical = 10.dp)) {
-            GlassSearchField(query, "Search your library", Modifier.background(charcoal, pill)) { query = it }
+            GlassSearchField(query, "Search your library", Modifier) { query = it }
         }
     }
 }

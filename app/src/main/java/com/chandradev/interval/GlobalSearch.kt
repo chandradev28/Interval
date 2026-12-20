@@ -40,7 +40,8 @@ private val panel: Color @Composable get() = cardColor
 private val grey = Color(0xff97979d)
 private val corner = RoundedCornerShape(12.dp)
 
-private fun Modifier.searchSurface() = clip(pill).background(Color(0xff212123))
+@Composable
+private fun Modifier.searchSurface() = actionSurface(pill, Color(0xff212123))
     .border(1.dp, Color.White.copy(.10f), pill)
 
 @Composable
@@ -51,6 +52,7 @@ internal fun SearchPage(library: Library, artwork: Title?, back: () -> Unit, onO
     val dock = LocalDockScroll.current
     val focus = LocalFocusManager.current
     val term = query.trim()
+    val suggestions = matchingSearches(library.recentSearches, term)
     val duration = if (library.reduceMotion) 0 else 245
     val entry = remember { MutableTransitionState(false) }
     entry.targetState = editing
@@ -89,11 +91,11 @@ internal fun SearchPage(library: Library, artwork: Title?, back: () -> Unit, onO
                 scaleIn(tween(duration), initialScale = .86f, transformOrigin = TransformOrigin(.94f, .8f)),
             exit = fadeOut(tween(duration / 2)) + slideOutVertically(tween(duration / 2)) { it / 3 }) {
             Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)) {
-                AnimatedVisibility(term.isEmpty() && library.recentSearches.isNotEmpty(),
+                AnimatedVisibility(suggestions.isNotEmpty(),
                     enter = fadeIn(tween(duration, duration / 2)) + slideInVertically(tween(duration)) { it / 3 },
                     exit = fadeOut(tween(duration / 2))) {
                     LazyRow(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(library.recentSearches, key = { it }) { previous ->
+                        items(suggestions, key = { it }) { previous ->
                             Row(Modifier.searchSurface(), verticalAlignment = Alignment.CenterVertically) {
                                 Row(Modifier.clickable {
                                     query = previous
@@ -113,7 +115,7 @@ internal fun SearchPage(library: Library, artwork: Title?, back: () -> Unit, onO
                         }
                     }
                 }
-                SearchEditor(query, { query = it }, finish, {
+                SearchEditor(query, library.misc.quickKeyboard, { query = it }, finish, {
                     focus.clearFocus()
                     if (term.isEmpty()) back() else editing = false
                 })
@@ -123,10 +125,11 @@ internal fun SearchPage(library: Library, artwork: Title?, back: () -> Unit, onO
 }
 
 @Composable
-private fun SearchEditor(query: String, change: (String) -> Unit, submit: () -> Unit, close: () -> Unit) {
+private fun SearchEditor(query: String, autoFocus: Boolean, change: (String) -> Unit, submit: () -> Unit, close: () -> Unit) {
     val requester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(Unit) {
+    LaunchedEffect(autoFocus) {
+        if (!autoFocus) return@LaunchedEffect
         requester.requestFocus()
         keyboard?.show()
     }
@@ -200,7 +203,7 @@ private fun SearchResults(term: String, library: Library, editing: Boolean, back
                     val tint = listOf(sun, movieColor, showColor)[index]
                     val background by animateColorAsState(if (active) tint.copy(.57f) else cardColor,
                         tween(if (library.reduceMotion) 0 else 180), label = "Search type")
-                    Row(Modifier.clip(pill).background(background).border(1.dp, Color.White.copy(.13f), pill)
+                    Row(Modifier.actionSurface(pill, background).border(1.dp, Color.White.copy(.13f), pill)
                         .clickable(role = Role.Tab) { tab = index }.heightIn(min = 28.dp).padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(listOf(Icons.Rounded.GridView, Icons.Rounded.Theaters, Icons.Rounded.LiveTv)[index],
@@ -220,7 +223,12 @@ private fun SearchResults(term: String, library: Library, editing: Boolean, back
         if (collections.isNotEmpty()) item("collections") {
             ResultRail("Franchises", term, collections, franchises, { "collection-${it.collection.id}" }) { hit ->
                 ResultHighlight(hit.collection.poster, "MOVIE FRANCHISE", hit.collection.name,
-                    hit.summary, false) { detail(DetailPage.Franchise(hit.collection)) }
+                    hit.summary, false, footer = {
+                        if (library.misc.collectionProgress) {
+                            val source = CollectionSource(movieId = hit.collection.id)
+                            rememberCollection(source).info?.let { CollectionProgress(it.titles, library, movieColor) }
+                        }
+                    }) { detail(DetailPage.Franchise(hit.collection)) }
             }
         }
         if (!online) item { Text("Searching your library", Modifier.padding(16.dp), color = grey) }
@@ -269,12 +277,12 @@ private fun <T> ResultRail(label: String, term: String, entries: List<T>, batch:
 
 @Composable
 private fun ResultHighlight(image: String?, type: String, name: String, description: String,
-    person: Boolean, action: () -> Unit) {
-    Row(Modifier.width(278.dp).heightIn(min = if (person) 108.dp else 130.dp).clip(corner)
-        .background(panel).clickable(onClick = action).padding(16.dp),
+    person: Boolean, footer: @Composable () -> Unit = {}, action: () -> Unit) {
+    Row(Modifier.width(278.dp).heightIn(min = if (person) 108.dp else 130.dp).actionSurface(corner, panel).clickable(onClick = action).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(if (person) 70.dp else 54.dp, if (person) 70.dp else 82.dp)
-            .clip(RoundedCornerShape(8.dp)).background(Color(0xff373739)), contentAlignment = Alignment.Center) {
+            .clip(RoundedCornerShape(8.dp)).then(if (person) Modifier else Modifier.coverBorder(RoundedCornerShape(8.dp)))
+            .background(Color(0xff373739)), contentAlignment = Alignment.Center) {
             Icon(if (person) Icons.Rounded.Person else Icons.Rounded.Theaters, null, tint = grey)
             if (image != null) AsyncImage(image, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop,
                 alignment = if (person) androidx.compose.ui.BiasAlignment(0f, -.45f) else Alignment.Center)
@@ -286,6 +294,7 @@ private fun ResultHighlight(image: String?, type: String, name: String, descript
                 overflow = TextOverflow.Ellipsis)
             if (description.isNotBlank()) Text(description, fontSize = 14.sp, lineHeight = 18.sp,
                 color = grey, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            footer()
         }
     }
 }
@@ -296,10 +305,9 @@ private fun WorkResult(result: SearchWork, library: Library, onOpen: OpenTitle, 
     val bounds = remember(work.id) { mutableStateOf(Rect.Zero) }
     val tint = work.accent()
     val saved = work.id in library.saved
-    Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(corner)
-        .background(panel).clickable { onOpen(work, bounds.value) }.padding(16.dp),
+    Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().actionSurface(corner, panel).clickable { onOpen(work, bounds.value) }.padding(16.dp),
         verticalAlignment = Alignment.Bottom) {
-        Poster(work, Modifier.width(90.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(9.dp)).posterBounds(bounds))
+        Poster(work, Modifier.width(90.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(9.dp)).posterBounds(bounds), RoundedCornerShape(9.dp))
         Column(Modifier.weight(1f).padding(start = 10.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Icon(if (work.series) Icons.Rounded.LiveTv else Icons.Rounded.Theaters, null, Modifier.size(18.dp), tint = tint)

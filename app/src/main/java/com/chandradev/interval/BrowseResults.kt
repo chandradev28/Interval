@@ -104,7 +104,7 @@ internal fun BrowseResults(base: BrowseQuery, name: String, library: Library, li
                     CollectionBack(back)
                     if (brand) {
                         val pinned = brandKey in library.pinnedBrands
-                        IconButton({ library.pinBrand(brandKey, name) }, Modifier.size(44.dp).clip(pill).background(actionColor)) {
+                        IconButton({ library.pinBrand(brandKey, name) }, Modifier.size(44.dp).actionSurface(pill)) {
                             Icon(if (pinned) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                 if (pinned) "Remove from favorites" else "Add to favorites", tint = if (pinned) showColor else sun)
                         }
@@ -134,7 +134,7 @@ internal fun BrowseResults(base: BrowseQuery, name: String, library: Library, li
                         Poster(title, Modifier.weight(1f).aspectRatio(2f / 3f)
                             .posterBounds(bounds).then(if (library.reduceMotion) Modifier else Modifier.liftable(title.id, lift))
                             .clip(RoundedCornerShape(8.dp)).semantics { contentDescription = title.name }
-                            .clickable { if (lift.card == null) onOpen(title, bounds.value) })
+                            .clickable { if (lift.card == null) onOpen(title, bounds.value) }, RoundedCornerShape(8.dp))
                     }
                 }
                 repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }

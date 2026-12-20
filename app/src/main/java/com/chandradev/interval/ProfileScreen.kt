@@ -161,7 +161,7 @@ private fun ProfileIdentity(library: Library, summary: ProfileSummary, today: Lo
         Box(Modifier.fillMaxWidth().height(270.dp).background(Brush.verticalGradient(
             0f to sun.copy(.46f), .36f to sun.copy(.22f), 1f to pageColor)))
         Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 8.dp, end = 16.dp)) {
-            Box(Modifier.size(54.dp, 44.dp).clip(pill).background(charcoal).clickable { menu = true },
+            Box(Modifier.size(54.dp, 44.dp).actionSurface(pill, charcoal).clickable { menu = true },
                 contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.MoreHoriz, "Profile options", tint = sun)
             }
@@ -206,7 +206,7 @@ private fun ProfileIdentity(library: Library, summary: ProfileSummary, today: Lo
         ActionSheet({ edit = false }, { Text("Edit Profile") }, {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.size(64.dp).clip(CircleShape).background(charcoal).clickable(onClick = pick),
+                    Box(Modifier.size(64.dp).actionSurface(CircleShape, charcoal).clickable(onClick = pick),
                         contentAlignment = Alignment.Center) {
                         Icon(Icons.Rounded.Person, "Choose picture", tint = profileGrey)
                         library.photo?.let { AsyncImage(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
@@ -244,7 +244,7 @@ private fun ProfileLine(icon: ImageVector, label: String, tint: Color) {
 @Composable
 private fun CountBadge(count: Int, label: String, click: () -> Unit) {
     Text("$count $label" + if (count == 1) "" else "s",
-        Modifier.clip(pill).background(charcoal).clickable(enabled = count > 0, onClick = click)
+        Modifier.actionSurface(pill, charcoal).clickable(enabled = count > 0, onClick = click)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         color = profileGrey, fontSize = 13.sp)
 }
@@ -353,7 +353,7 @@ private fun ActivityCard(event: ProfileEvent, modifier: Modifier, onOpen: OpenTi
         Icon(if (work.series) Icons.Rounded.LiveTv else Icons.Rounded.Theaters, null,
             Modifier.align(Alignment.TopEnd).size(78.dp).graphicsLayer { rotationZ = -37f }, tint = Color.White.copy(.055f))
         Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Poster(work, Modifier.size(72.dp, 108.dp).clip(RoundedCornerShape(8.dp)).posterBounds(rect))
+            Poster(work, Modifier.size(72.dp, 108.dp).clip(RoundedCornerShape(8.dp)).posterBounds(rect), RoundedCornerShape(8.dp))
             Column {
                 Text(event.action, color = muted, fontSize = 12.sp)
                 Text(work.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 3,

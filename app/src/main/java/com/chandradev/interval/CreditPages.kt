@@ -112,6 +112,7 @@ private fun CreditsPage(profileId: String, name: String, image: String?, summary
     navigate: (Section) -> Unit, onWork: (Title) -> Unit, initialCrew: Boolean, loading: Boolean,
     studio: Boolean = false, pages: List<Results> = emptyList()) {
     val dock = remember { DockScroll() }
+    val dockArt = rememberDockBackdrop()
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var crew by rememberSaveable { mutableStateOf(initialCrew) }
@@ -159,7 +160,7 @@ private fun CreditsPage(profileId: String, name: String, image: String?, summary
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                 0f to Color.Black.copy(.36f), .38f to Color.Black.copy(.50f), .95f to Color.Black)))
         }
-        LazyColumn(Modifier.fillMaxSize(), state = list,
+        LazyColumn(Modifier.fillMaxSize().dockSource(dockArt), state = list,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = inset + 66.dp, bottom = 134.dp)) {
             if (!searching) {
                 item { ProfilePortrait(name, image, facts, summary, studio) }
@@ -168,11 +169,11 @@ private fun CreditsPage(profileId: String, name: String, image: String?, summary
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
                         items(known, key = { it.title.id }) { work ->
                             Column(Modifier.width(140.dp).clickable { onWork(work.title) }) {
-                                Poster(work.title, Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)))
+                                Poster(work.title, Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)), RoundedCornerShape(10.dp))
                                 Text(work.title.name, Modifier.padding(top = 5.dp), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 if (!studio) Text(if (work.acting.isNotBlank()) "as ${work.acting}" else work.crew,
                                     color = dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (work.title.year > 0) Text(work.title.year.toString(), color = dim, fontSize = 12.sp)
+                                library.shelfDate(work.title)?.let { Text(it, color = dim, fontSize = 12.sp) }
                             }
                         }
                     }
@@ -224,7 +225,7 @@ private fun CreditsPage(profileId: String, name: String, image: String?, summary
             else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(name, Modifier.weight(1f).clickable(onClickLabel = "Back", onClick = back),
                     fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Row(Modifier.background(control, pill).border(1.dp,Color.White.copy(.1f),pill)) {
+                Row(Modifier.actionSurface(pill, control).border(1.dp,Color.White.copy(.1f),pill)) {
                     IconButton({ library.toggleProfile(profileId) }, Modifier.size(55.dp,44.dp)) {
                         Icon(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                             if (liked) "Unlike" else "Like", Modifier.size(26.dp), tint = showColor)
@@ -236,7 +237,7 @@ private fun CreditsPage(profileId: String, name: String, image: String?, summary
             }
         }
         val pageScope = rememberCoroutineScope()
-        IntervalDock(dock, library, navigate, showSearch = false, pageLabel = "Profile",
+        IntervalDock(dock, library, navigate, backdrop = dockArt, showSearch = false, pageLabel = "Profile",
             pageAction = { pageScope.launch { list.animateScrollToItem(0) } })
     }
 }
@@ -294,7 +295,7 @@ private fun CreditRow(work: Credit, library: Library, studio: Boolean, crew: Boo
     val saved = title.id in library.saved
     Row(Modifier.fillMaxWidth().clickable { onWork(title) }.padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Poster(title, Modifier.width(80.dp).aspectRatio(2f/3f).clip(RoundedCornerShape(8.dp)))
+        Poster(title, Modifier.width(80.dp).aspectRatio(2f/3f).clip(RoundedCornerShape(8.dp)), RoundedCornerShape(8.dp))
         Column(Modifier.weight(1f)) {
             Text(if (title.series) "TV SHOW" else "MOVIE", color = title.accent(), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             Text(title.name, Modifier.padding(vertical = 3.dp), fontWeight = FontWeight.Medium, fontSize = 15.sp,
@@ -319,7 +320,7 @@ private fun CreditSearch(query: String, change: (String) -> Unit, close: () -> U
     val request = remember { FocusRequester() }
     LaunchedEffect(Unit) { request.requestFocus() }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        BasicTextField(query, change, Modifier.weight(1f).focusRequester(request).background(control, pill)
+        BasicTextField(query, change, Modifier.weight(1f).focusRequester(request).actionSurface(pill, control)
             .border(1.dp, Color.White.copy(.1f),pill).height(44.dp).padding(horizontal = 13.dp),
             singleLine = true, cursorBrush = SolidColor(sun),
             textStyle = TextStyle(fontFamily = outfit, color = Color.White, fontSize = 17.sp),
@@ -336,7 +337,7 @@ private fun CreditSearch(query: String, change: (String) -> Unit, close: () -> U
                     }
                 }
             })
-        IconButton(close, Modifier.size(44.dp).background(control, CircleShape)) {
+        IconButton(close, Modifier.size(44.dp).actionSurface(CircleShape, control)) {
             Icon(Icons.Rounded.Close, "Close search", Modifier.size(27.dp), tint = sun)
         }
     }
@@ -347,7 +348,7 @@ private fun CreditFilters(studio: Boolean, type: Int, order: Int, change: (Int,I
     var visible by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(top = 19.dp, bottom = 10.dp), horizontalArrangement = Arrangement.End) {
         Box {
-            Row(Modifier.background(control, pill).border(1.dp,Color.White.copy(.10f),pill).clickable { visible = true }
+            Row(Modifier.actionSurface(pill, control).border(1.dp,Color.White.copy(.10f),pill).clickable { visible = true }
                 .padding(horizontal = 11.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Tune, null, Modifier.size(15.dp), tint = sun)
                 Text(" Filter & Sort", color = sun, fontSize = 13.sp)

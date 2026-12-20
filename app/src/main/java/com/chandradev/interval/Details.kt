@@ -123,6 +123,7 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
     var episodes by rememberSaveable(title.id) { mutableStateOf(false) }
     val scroll = rememberScrollState()
     val dockScroll = remember { DockScroll() }
+    val dockArt = rememberDockBackdrop()
     val record: (Progress) -> Unit = {
         progress = it
         library.record(title.id, it)
@@ -164,7 +165,7 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
             LaunchedEffect(visible, canPlay) { if (!visible || !canPlay) stopTrailer() }
             val playing = playerVisible && requested && visible && canPlay
             val posterAlpha by animateFloatAsState(if (playing) 0f else 1f, label = "Hero artwork")
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().dockSource(dockArt)) {
                 AmbientArt(art)
                 val fadeHeader by remember(heroPx, headerPx, scroll) {
                     derivedStateOf { scroll.value > heroPx - headerPx }
@@ -255,7 +256,7 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                                     PeopleRail(guide, person)
                                     if (canPlay) TrailerRail(guide, playTrailer)
                                     RelatedRail(guide.related, library, open)
-                                    guide.collection?.let { FranchiseArt(it, title, franchise) }
+                                    guide.collection?.let { FranchiseArt(it, title, library, franchise) }
                                 }
                             }
                         }
@@ -281,7 +282,7 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                     if (favorite) "Remove from favorites" else "Add to favorites",
                     if (favorite) pink else Color.White) { library.favorite(title.id) }
             }
-            IntervalDock(dockScroll, library, navigate,
+            IntervalDock(dockScroll, library, navigate, backdrop = dockArt,
                 pageIcon = if (title.series) Icons.Rounded.LiveTv else Icons.Rounded.Theaters,
                 pageLabel = if (title.series) "TV show" else "Movie",
                 pageAction = { scope.launch { scroll.animateScrollTo(0) } })

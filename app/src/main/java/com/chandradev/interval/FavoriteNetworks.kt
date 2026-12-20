@@ -182,8 +182,7 @@ private fun NetworkChoice(item: BrowseOption, first: Boolean, last: Boolean, pic
 @Composable
 private fun NetworkSearch(value: String, modifier: Modifier, change: (String) -> Unit) {
     val focus = LocalFocusManager.current
-    BasicTextField(value, change, modifier.fillMaxWidth().clip(pill)
-        .background(if (LocalNight.current) Color(0xff212123) else Color.White)
+    BasicTextField(value, change, modifier.fillMaxWidth().actionSurface(pill, if (LocalNight.current) Color(0xff212123) else Color.White)
         .border(1.dp, pageText.copy(.13f), pill).heightIn(min = 48.dp),
         textStyle = TextStyle(fontFamily = outfit, fontSize = 17.sp, color = pageText),
         singleLine = true, cursorBrush = SolidColor(accentText),

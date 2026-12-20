@@ -106,7 +106,7 @@ private fun CollectionRails(library: Library, back: () -> Unit,
                     val active = tab == i
                     val background by animateColorAsState(if (active) tint.copy(.56f) else Color(0xff212123),
                         tween(if (library.reduceMotion) 0 else 190), label = "Collection filter")
-                    Row(Modifier.clip(pill).background(background).border(1.dp, Color.White.copy(.14f), pill)
+                    Row(Modifier.actionSurface(pill, background).border(1.dp, Color.White.copy(.14f), pill)
                         .semantics { selected = active }.clickable(role = Role.Tab) { tab = i }
                         .heightIn(min = 28.dp).padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -135,7 +135,7 @@ private fun CollectionRails(library: Library, back: () -> Unit,
                     LazyRow(state = if (tv) showList else filmList, contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(if (tv) tvSets else filmSets, key = { it.key }) { source ->
-                            CollectionCard(source, width, library.reduceMotion, choose)
+                            CollectionCard(source, width, library, choose)
                         }
                     }
                 }
@@ -166,7 +166,7 @@ private fun CollectionIndex(tv: Boolean, library: Library, back: () -> Unit, cho
                 contentPadding = PaddingValues(top = 6.dp, bottom = 186.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 items(entries, key = { it.key }) { source ->
-                    CollectionCard(source, width, library.reduceMotion, choose)
+                    CollectionCard(source, width, library, choose)
                 }
                 item {
                     when {
@@ -189,7 +189,8 @@ private fun CollectionIndex(tv: Boolean, library: Library, back: () -> Unit, cho
 }
 
 @Composable
-private fun CollectionCard(source: CollectionSource, width: Dp, reduced: Boolean, choose: (CollectionSource) -> Unit) {
+private fun CollectionCard(source: CollectionSource, width: Dp, library: Library, choose: (CollectionSource) -> Unit) {
+    val reduced = library.reduceMotion
     val state = rememberCollection(source)
     val tv = source.shows != null
     val tint = if (tv) showColor else movieColor
@@ -204,7 +205,7 @@ private fun CollectionCard(source: CollectionSource, width: Dp, reduced: Boolean
     Box(Modifier.size(width, height).graphicsLayer {
         scaleX = 1f - press * .025f
         scaleY = scaleX
-    }.clip(shape).background(Color(0xff202020))
+    }.actionSurface(shape, Color(0xff202020))
         .background(Brush.linearGradient(listOf(tint.copy(.15f), Color.Transparent, Color.Transparent)))
         .border(1.dp, Color.White.copy(.12f), shape)
         .clickable(interactionSource = input, indication = null, role = Role.Button, enabled = info != null) { choose(source) }) {
@@ -219,7 +220,8 @@ private fun CollectionCard(source: CollectionSource, width: Dp, reduced: Boolean
                 Text(info.name, Modifier.padding(top = 7.dp).weight(1f), color = Color.White,
                     fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 3, overflow = TextOverflow.Ellipsis)
-                Text(collectionCount(info.titles.size, tv), color = profileGrey, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                if (library.misc.collectionProgress) CollectionProgress(info.titles, library, tint)
+                else Text(collectionCount(info.titles.size, tv), color = profileGrey, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             }
             val posters = info.covers.ifEmpty { listOfNotNull(info.poster) }
             val posterWidth = height * .577f
@@ -238,7 +240,7 @@ private fun CollectionCard(source: CollectionSource, width: Dp, reduced: Boolean
                         shadowElevation = 8.dp.toPx()
                         this.shape = RoundedCornerShape(6.dp)
                         clip = true
-                    }.background(charcoal)) {
+                    }.coverBorder(RoundedCornerShape(6.dp)).background(charcoal)) {
                     val fallback = info.poster ?: info.backdrop
                     var failed by remember(url) { mutableStateOf(false) }
                     Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
@@ -249,5 +251,16 @@ private fun CollectionCard(source: CollectionSource, width: Dp, reduced: Boolean
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun CollectionProgress(titles: List<Title>, library: Library, tint: Color) {
+    if (titles.isEmpty()) return
+    val finished = titles.count { it.id in library.watched }
+    Text("$finished / ${titles.size} watched", color = Color.White.copy(.82f), fontSize = 12.sp,
+        lineHeight = 16.sp, fontWeight = FontWeight.Medium)
+    Box(Modifier.padding(top = 4.dp).fillMaxWidth().height(4.dp).clip(pill).background(Color.White.copy(.17f))) {
+        if (finished > 0) Box(Modifier.fillMaxHeight().fillMaxWidth(finished.toFloat() / titles.size).background(tint))
     }
 }

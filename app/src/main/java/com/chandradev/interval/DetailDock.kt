@@ -39,8 +39,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal val sun: Color @Composable get() = LocalAccent.current
 private val graphite = Color(0xff202020)
 
-private fun Modifier.dockSurface() = clip(pill).background(graphite)
-    .border(1.dp, Brush.verticalGradient(listOf(Color(0xff474747), Color(0xff292929), Color(0xff393939))), pill)
+@Composable
+private fun Modifier.dockSurface() = if (LocalLiquidGlass.current) clip(pill).border(1.dp, glassRim, pill)
+    else clip(pill).background(graphite)
+        .border(1.dp, Brush.verticalGradient(listOf(Color(0xff474747), Color(0xff292929), Color(0xff393939))), pill)
 
 // Observe consumed motion, including flings and horizontal rails, without taking any scroll distance.
 internal class DockScroll : NestedScrollConnection {
@@ -63,7 +65,8 @@ internal val LocalDockScroll = staticCompositionLocalOf { DockScroll() }
 internal fun BoxScope.IntervalDock(
     scroll: DockScroll, library: Library, navigate: (Section) -> Unit,
     section: Section? = null, showSearch: Boolean = true,
-    pageIcon: ImageVector? = null, pageLabel: String? = null, pageAction: (() -> Unit)? = null
+    pageIcon: ImageVector? = null, pageLabel: String? = null, pageAction: (() -> Unit)? = null,
+    backdrop: DockBackdrop? = null
 ) {
     val keyboardOpen = WindowInsets.ime.asPaddingValues().calculateBottomPadding() > 0.dp
     var compact by remember(scroll) { mutableStateOf(false) }
@@ -91,7 +94,7 @@ internal fun BoxScope.IntervalDock(
     }
     var menu by remember { mutableStateOf(false) }
     var stats by remember { mutableStateOf(false) }
-    val guide = section == Section.Guide
+    val guide = section == Section.Guide && !library.misc.keepTabs
     val compactLabel = pageLabel ?: when (section) {
         Section.Profile -> "Profile"
         Section.Settings -> "Settings"
@@ -125,7 +128,7 @@ internal fun BoxScope.IntervalDock(
         Unit
     }
     val animatedCollapse by animateFloatAsState(
-        if (compact && !menu) 1f else 0f,
+        if (compact && !menu && !library.misc.keepTabs) 1f else 0f,
         animationSpec = tween(if (library.reduceMotion) 0 else if (compact) 440 else 560),
         label = "Compact navigation"
     )
@@ -139,6 +142,7 @@ internal fun BoxScope.IntervalDock(
             .graphicsLayer { alpha = 1f - collapse * 2f }.padding(end = (diameter - button) / 2)
             .size(button).dockSurface().clickable(role = Role.Button, onClick = search),
             contentAlignment = Alignment.Center) {
+            DockGlass(backdrop)
             val tint = if (section == Section.Search) sun else Color.White
             Canvas(Modifier.size(button * .42f).semantics { contentDescription = "Search" }) {
                 val w = size.width
@@ -150,6 +154,7 @@ internal fun BoxScope.IntervalDock(
             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(lerp(fullWidth, diameter, collapse)).height(diameter).dockSurface(),
                 contentAlignment = Alignment.CenterStart) {
+                DockGlass(backdrop)
                 if (collapse < .5f) {
                     Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true).width(fullWidth)
                         .graphicsLayer { alpha = 1f - collapse * 2f }
@@ -176,6 +181,7 @@ internal fun BoxScope.IntervalDock(
                 if (section == Section.Spotlight && list != null) scope.launch { list.animateScrollToItem(0) }
                 else navigate(Section.Spotlight)
             }.semantics { contentDescription = "Discover" }, contentAlignment = Alignment.Center) {
+                DockGlass(backdrop)
                 val goggles = if (collapse >= .5f && section != Section.Spotlight && !guide) Color.White else sun
                 Canvas(Modifier.size(diameter * if (guide) .60f else .48f)) {
                     scale(size.width / 32f, pivot = Offset.Zero) {

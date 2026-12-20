@@ -22,8 +22,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.geometry.Offset
@@ -68,12 +66,7 @@ internal fun ColorPreferences(library: Library) {
         }.heightIn(min = 72.dp).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Use Separate Light and Dark Colors", Modifier.weight(1f).padding(end = 26.dp),
                 fontSize = 17.sp, lineHeight = 22.sp, fontFamily = outfit)
-            val shift by animateDpAsState(if (colors.separate) 22.dp else 0.dp,
-                tween(if (library.reduceMotion) 0 else 180), label = "Separate colors")
-            Box(Modifier.size(62.dp, 28.dp).background(if (colors.separate) accentText else Color(0xff58585d), pill)
-                .padding(2.dp)) {
-                Box(Modifier.offset(x = shift).size(36.dp, 24.dp).background(Color.White, pill))
-            }
+            PreferenceSwitch(colors.separate, if (library.reduceMotion) 0 else 180)
         }
         for (dark in if (colors.separate) listOf(false, true) else listOf(night)) {
             HorizontalDivider(color = pageText.copy(.12f))

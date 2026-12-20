@@ -103,7 +103,7 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
                     val icons = listOf(Icons.Rounded.GridView, Icons.Rounded.Theaters, Icons.Rounded.LiveTv)
                     listOf("All","Movies","Shows").forEachIndexed { i, label ->
                         val tint = when (i) { 1 -> movieColor; 2 -> showColor; else -> pageText }
-                        Row(Modifier.clip(pill).background(if (type == i) tint.copy(if (i == 0) .25f else .58f) else cardColor)
+                        Row(Modifier.actionSurface(pill, if (type == i) tint.copy(if (i == 0) .25f else .58f) else cardColor)
                             .border(1.dp, Color.White.copy(.14f), pill).clickable { type = i }
                             .padding(horizontal = 13.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -151,12 +151,12 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
                 HomeHeading("Recently Watched") { navigate(Section.Watched) }
                 if (recent.isEmpty()) Text("No watch history yet.", Modifier.padding(start = 8.dp), color = pageMuted)
                 else LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(horizontal = 6.dp)) {
-                    items(recent, key = { it.id }) { work -> LandscapeCard(work, Modifier.width(171.dp), onOpen) }
+                    items(recent, key = { it.id }) { work -> LandscapeCard(work, Modifier.width(171.dp), onOpen, library.shelfDate(work)) }
                 }
             }
         }
         IconButton({ navigate(Section.Settings) }, Modifier.statusBarsPadding().padding(start = 17.dp, top = 8.dp)
-            .size(48.dp).background(Color(0xff202022), CircleShape)) {
+            .size(48.dp).actionSurface(CircleShape)) {
             Icon(Icons.Rounded.Settings, "Settings", Modifier.size(25.dp), tint = sun)
         }
     }
@@ -207,7 +207,8 @@ internal fun HomeHero(title: Title, onOpen: OpenTitle) {
 private fun LandscapeCard(title: Title, modifier: Modifier, onOpen: OpenTitle, subtitle: String? = null,
     complete: (() -> Unit)? = null) {
     val bounds = remember(title.id) { mutableStateOf(Rect.Zero) }
-    Box(modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(ink)
+    Box(modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))
+        .coverBorder(RoundedCornerShape(12.dp)).background(ink)
         .posterBounds(bounds).clickable { onOpen(title, bounds.value) }, contentAlignment = Alignment.BottomStart) {
         AsyncImage(title.facts.backdrop ?: title.posterUrl, title.name, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
         if (subtitle != null || complete != null) Row(Modifier.fillMaxWidth()

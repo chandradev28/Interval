@@ -140,11 +140,12 @@ private fun Interval(
         }
     }
     val lift = rememberPosterLift()
+    val dockArt = rememberDockBackdrop()
     Surface(modifier = if (selected != null) Modifier.clearAndSetSemantics {} else Modifier,
         color = ink, contentColor = Color.White) {
         Box(Modifier.fillMaxSize().liftOverlay(lift)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
-            Box(Modifier.fillMaxSize().nestedScroll(dockScroll)) {
+            Box(Modifier.fillMaxSize().dockSource(dockArt).nestedScroll(dockScroll)) {
                 CompositionLocalProvider(LocalDockScroll provides dockScroll) {
                     CompositionLocalProvider(LocalContentColor provides if (themed) pageText else Color.White) {
                         Box(if (settings) Modifier.clearAndSetSemantics {} else Modifier) {
@@ -180,7 +181,7 @@ private fun Interval(
                 DetailStack(initial, library, { searchDetail = null }, navigate)
             }
             if (!settings && selected == null && searchDetail == null) {
-                IntervalDock(dockScroll, library, navigate, section = section)
+                IntervalDock(dockScroll, library, navigate, section = section, backdrop = dockArt)
             }
         }
     }

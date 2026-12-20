@@ -27,6 +27,8 @@ internal data class ColorChoices(
     }
 }
 
+internal val LocalLiquidGlass = compositionLocalOf { false }
+internal val LocalCoverBorders = compositionLocalOf { false }
 internal val LocalMediaColors = compositionLocalOf { ColorChoices() }
 internal val LocalAccent = compositionLocalOf { Color(0xffffed00) }
 internal val LocalNight = staticCompositionLocalOf { true }
@@ -49,7 +51,8 @@ internal fun IntervalTheme(library: Library, content: @Composable () -> Unit) {
     val deep = if (accent.luminance() > .24f) lerp(accent, Color.Black, .58f) else accent
     val colors = if (night) darkColorScheme(primary = bright, background = ink, surface = ink, onSurface = Color.White)
         else lightColorScheme(primary = deep, background = Color(0xfff3f3f8), surface = Color.White)
-    CompositionLocalProvider(LocalNight provides night, LocalAccent provides bright, LocalMediaColors provides selection) {
+    CompositionLocalProvider(LocalLiquidGlass provides library.misc.liquid,
+        LocalCoverBorders provides library.misc.coverBorders, LocalNight provides night, LocalAccent provides bright, LocalMediaColors provides selection) {
         MaterialTheme(colorScheme = colors, content = content)
     }
 }

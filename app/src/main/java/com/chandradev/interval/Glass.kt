@@ -2,11 +2,9 @@ package com.chandradev.interval
 
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.DpOffset
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -23,20 +21,33 @@ import androidx.compose.ui.unit.sp
 
 private val actionShape = RoundedCornerShape(30.dp)
 internal val actionColor = Color(0xff212121)
-internal fun Modifier.actionSurface(shape: Shape = RoundedCornerShape(22.dp)) =
-    clip(shape).background(actionColor)
-
 private val inActionSheet = staticCompositionLocalOf { false }
-private val reflection = Brush.linearGradient(listOf(Color.White.copy(.43f), Color.White.copy(.08f),
-    Color.White.copy(.04f), Color.White.copy(.23f)))
-private val light = Brush.linearGradient(listOf(Color.White.copy(.18f), Color.White.copy(.078f),
-    Color.White.copy(.115f)))
+internal val glassRim = Brush.linearGradient(listOf(
+    Color.White.copy(.52f), Color.White.copy(.10f), Color.White.copy(.06f), Color.White.copy(.29f)))
+internal val glassSheen = Brush.verticalGradient(
+    0f to Color.White.copy(.20f), .16f to Color.White.copy(.09f),
+    .66f to Color.White.copy(.025f), 1f to Color.White.copy(.10f))
 
-internal fun Modifier.glass(shape: Shape = RoundedCornerShape(18.dp), tint: Color = Color.Transparent) =
-    clip(shape)
-        .background(light, shape)
-        .then(if (tint == Color.Transparent) Modifier else Modifier.background(tint, shape))
-        .border(1.dp, reflection, shape)
+@Composable
+internal fun Modifier.actionSurface(shape: Shape = RoundedCornerShape(22.dp), base: Color = actionColor): Modifier =
+    if (LocalLiquidGlass.current) clip(shape).background(base.copy(alpha = base.alpha * .72f), shape)
+        .background(glassSheen, shape).border(1.dp, glassRim, shape)
+    else clip(shape).background(base, shape)
+
+@Composable
+internal fun Modifier.glass(shape: Shape = RoundedCornerShape(18.dp), tint: Color = Color.Transparent): Modifier {
+    val dark = LocalNight.current || LocalContentColor.current.luminance() > .5f
+    val liquid = LocalLiquidGlass.current
+    val base = if (dark) Color(0xff252529) else Color(0xfffdfdff)
+    val surface = clip(shape).background(if (liquid) base.copy(if (dark) .36f else .66f) else base, shape)
+        .background(tint, shape)
+    return if (liquid) surface.background(glassSheen, shape).border(1.dp, glassRim, shape)
+        else surface.border(1.dp, (if (dark) Color.White else Color.Black).copy(.10f), shape)
+}
+
+@Composable
+internal fun Modifier.coverBorder(shape: Shape = RectangleShape): Modifier =
+    if (LocalCoverBorders.current) border(.75.dp, Color.White.copy(.44f), shape) else this
 
 // Short choices stay attached to the control that opened them. Forms and longer
 // content get a scrollable sheet with space for the keyboard and system insets.
@@ -47,10 +58,11 @@ internal fun ActionMenu(
 ) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest,
         offset = DpOffset(0.dp, if (overlap) (-44).dp else 4.dp),
-        shape = actionShape, containerColor = actionColor,
+        shape = actionShape, containerColor = if (LocalLiquidGlass.current) actionColor.copy(.91f) else actionColor,
         tonalElevation = 0.dp, shadowElevation = 12.dp,
         border = BorderStroke(1.dp, Color.White.copy(.10f))) {
-        Column(Modifier.width(250.dp).padding(vertical = 1.dp), content = content)
+        val sheen = if (LocalLiquidGlass.current) Modifier.background(glassSheen, actionShape) else Modifier
+        Column(Modifier.width(250.dp).then(sheen).padding(vertical = 1.dp), content = content)
     }
 }
 
@@ -78,7 +90,7 @@ internal fun ActionSheet(
     ModalBottomSheet(onDismissRequest = onDismissRequest,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
-        containerColor = actionColor, contentColor = Color.White, tonalElevation = 0.dp,
+        containerColor = if (LocalLiquidGlass.current) actionColor.copy(.87f) else actionColor, contentColor = Color.White, tonalElevation = 0.dp,
         dragHandle = null, scrimColor = Color.Black.copy(.48f)) {
         CompositionLocalProvider(inActionSheet provides true) {
             Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp, vertical = 18.dp)) {
@@ -108,7 +120,7 @@ internal fun ActionSheet(
 internal fun GlassButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
     content: @Composable () -> Unit) {
     val sheet = inActionSheet.current
-    val surface = if (sheet) modifier.clip(pill).background(Color(0xff343436)) else modifier.glass(pill)
+    val surface = if (sheet) modifier.actionSurface(pill, Color(0xff343436)) else modifier.glass(pill)
     Box(surface.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .heightIn(min = 42.dp).padding(horizontal = 15.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center) {
@@ -125,11 +137,7 @@ internal fun GlassButton(onClick: () -> Unit, modifier: Modifier = Modifier, ena
 
 @Composable
 internal fun GlassSwitch(active: Boolean, change: ((Boolean) -> Unit)? = null, enabled: Boolean = true) {
-    val offset by animateDpAsState(if (active) 19.dp else 0.dp, label = "Toggle position")
-    val tint by animateColorAsState(if (active) sun else Color(0xff424245), label = "Toggle color")
-    Box(Modifier.then(if (change != null) Modifier.clip(pill).clickable(enabled = enabled,
-        role = Role.Switch) { change(!active) } else Modifier)
-        .size(49.dp, 30.dp).background(tint, pill).padding(4.dp)) {
-        Box(Modifier.offset(x = offset).size(22.dp).background(Color.White, CircleShape))
-    }
+    val interaction = if (change == null) Modifier else Modifier.toggleable(
+        value = active, enabled = enabled, role = Role.Switch, onValueChange = change)
+    Box(interaction.padding(vertical = 8.dp)) { PreferenceSwitch(active, 180) }
 }

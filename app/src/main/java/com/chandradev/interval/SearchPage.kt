@@ -60,7 +60,7 @@ internal fun GlassSearchField(query: String, hint: String, modifier: Modifier, c
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
         modifier = modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
-            .clip(pill).background(tint).border(1.dp, Color.White.copy(.10f), pill).heightIn(min = 46.dp),
+            .actionSurface(pill, tint).border(1.dp, Color.White.copy(.10f), pill).heightIn(min = 46.dp),
         decorationBox = { input ->
             Row(Modifier.padding(start = 13.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Search, null, Modifier.size(21.dp), tint = accent)
