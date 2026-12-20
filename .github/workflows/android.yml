@@ -95,6 +95,7 @@ jobs:
           target: google_apis
           script: |
             adb install --no-streaming Interval-Preview.apk
-            adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p com.chandradev.interval.preview
+            adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n com.chandradev.interval.preview/com.chandradev.interval.LauncherClassic | tee launch.txt
+            grep -q '^Status: ok' launch.txt
             sleep 5
             adb shell pidof com.chandradev.interval.preview
