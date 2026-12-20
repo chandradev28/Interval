@@ -187,11 +187,32 @@ internal class Library(private val prefs: SharedPreferences) {
         edit.putString("title-${title.id}", title.snapshot())
     }
 
+    var guideMonday by mutableStateOf(prefs.getBoolean("guide-monday", false))
+        private set
+
+    fun chooseGuideMonday(monday: Boolean) {
+        guideMonday = monday
+        prefs.edit().putBoolean("guide-monday", monday).apply()
+    }
+
+    // The movie and show filters are stored separately when Explore switches tabs.
+    val guideProviders: List<Int>
+        get() = if (homeShows) providers else savedShowProviders
+
+    fun chooseGuideProviders(chosen: List<Int>) {
+        if (homeShows) chooseServices(chosen)
+        else {
+            savedShowProviders = chosen.distinct()
+            prefs.edit().putStringSet("services-$market-true", savedShowProviders.map { it.toString() }.toSet()).apply()
+        }
+    }
+
     var homeShows by mutableStateOf(prefs.getBoolean("homeShows", false))
         private set
 
     fun chooseHomeShows(shows: Boolean) {
         if (homeShows == shows) return
+        if (homeShows) savedShowProviders = providers
         prefs.edit().putStringSet("services-$market-$homeShows", providers.map { it.toString() }.toSet()).apply()
         chooseServices(ids("services-$market-$shows").mapNotNull { it.toIntOrNull() })
         homeShows = shows
@@ -202,8 +223,11 @@ internal class Library(private val prefs: SharedPreferences) {
         private set
     var market by mutableStateOf(prefs.getString("market", null)?.takeIf { it in regions } ?: "IN")
         private set
+    private var savedShowProviders by mutableStateOf(ids("services-$market-true").mapNotNull { it.toIntOrNull() })
+
     fun chooseServices(chosen: List<Int>, region: String = market) {
         if (region != market) {
+            savedShowProviders = emptyList()
             prefs.edit().remove("services-$region-true").remove("services-$region-false").apply()
         }
         market = region

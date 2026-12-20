@@ -115,7 +115,7 @@ internal fun FavoriteNetworks(library: Library, back: () -> Unit) {
                     fontFamily = outfit, fontSize = 33.sp, lineHeight = 38.sp, letterSpacing = (-.8).sp,
                     fontWeight = FontWeight.Bold)
                 if (term.isEmpty()) {
-                    Text("Networks originally aired or commissioned a show. Streaming availability can change over time. Pick your favorites to find them at the top of Browse by TV Network in Discover. Your region appears first among the countries.",
+                    Text("Networks originally aired or commissioned a show. Streaming availability can change over time. Your favorites appear in TV Guide and at the top of Browse by TV Network in Discover. Your region appears first among the countries.",
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(cardColor)
                             .padding(horizontal = 20.dp, vertical = 14.dp),
                         fontFamily = outfit, fontSize = 13.sp, lineHeight = 18.sp, color = pageMuted)

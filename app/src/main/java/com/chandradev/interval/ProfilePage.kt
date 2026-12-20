@@ -30,7 +30,7 @@ private enum class Panel(val label: String, val icon: Int = 0) {
     IconsPage("App Icons", R.drawable.setting_icons), Details("Details Screen", R.drawable.setting_details),
     Languages("Languages", R.drawable.setting_languages), Providers("Watch Providers", R.drawable.setting_providers),
     Networks("TV Networks", R.drawable.setting_network), Region("Region", R.drawable.setting_region),
-    Integrations("Integrations"), Misc("Miscellaneous")
+    Guide("TV Guide"), GuideProviders("Watch Providers"), Integrations("Integrations"), Misc("Miscellaneous")
 }
 
 @Composable
@@ -39,7 +39,13 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
     var posters by rememberSaveable { mutableStateOf(false) }
     var credits by rememberSaveable { mutableStateOf(false) }
     val root = page == Panel.Root
-    val leave: () -> Unit = { if (root) back() else page = Panel.Root }
+    val leave: () -> Unit = {
+        when (page) {
+            Panel.Root -> back()
+            Panel.GuideProviders -> page = Panel.Guide
+            else -> page = Panel.Root
+        }
+    }
     BackHandler(!root, leave)
     val holder = rememberSaveableStateHolder()
     val connections = LocalConnections.current
@@ -75,6 +81,7 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
                                             Image(painterResource(entry.icon), null, Modifier.size(32.dp))
                                         }) { page = entry }
                                     }
+                                    SettingsLink(Icons.Rounded.CalendarMonth, "TV Guide", showColor) { page = Panel.Guide }
                                     AppearancePicker(library)
                                 }
                                 SettingsGroup("More") {
@@ -109,6 +116,21 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
                                 }
                             }
                             Panel.Providers -> ProviderPreferences(library) { page = Panel.Integrations }
+                            Panel.Guide -> {
+                                SettingsGroup("Days to show") {
+                                    SettingsOption("Sunday to Saturday", !library.guideMonday) { library.chooseGuideMonday(false) }
+                                    SettingsOption("Monday to Saturday", library.guideMonday) { library.chooseGuideMonday(true) }
+                                }
+                                SettingsHint("The guide shows today’s schedule first. If you hide Sundays, it opens on Monday instead.")
+                                SettingsGroup("Schedules") {
+                                    SettingsLink(Icons.Rounded.LiveTv, "Favorite Networks", showColor) { page = Panel.Networks }
+                                    SettingsLink(Icons.Rounded.PlayArrow, "Watch Providers", movieColor, last = true) {
+                                        page = Panel.GuideProviders
+                                    }
+                                }
+                                SettingsHint("The guide includes your favorite networks and services selected under Shows. Times are local. TBA means the air time is unknown. Streaming availability may differ from the original air date.")
+                            }
+                            Panel.GuideProviders -> ProviderPreferences(library, guideOnly = true) { page = Panel.Integrations }
                             Panel.Networks -> Unit
                             Panel.Region -> {
                                 SettingsHint("Your region determines streaming availability, release listings and age ratings. Changing it clears your provider filters.")

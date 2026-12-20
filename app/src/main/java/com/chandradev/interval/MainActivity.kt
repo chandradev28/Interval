@@ -159,6 +159,8 @@ private fun Interval(
                                     key(destination) {
                                         HomeDirectory(destination, library, lift, open, back, !settings && selected == null)
                                     }
+                                } else if (section == Section.Guide) {
+                                    WeeklyTvGuide(library, open) { navigate(Section.Settings) }
                                 } else if (section == Section.Search) {
                                     SearchPage(library, searchArtwork, back, open) { searchDetail = it }
                                 } else {
@@ -202,9 +204,9 @@ private fun Browse(
     }
     Column(Modifier.fillMaxSize().background(pageColor)) {
         MovieHeader(section, library.photo, onProfile, back)
-        if (section in listOf(Section.Explore, Section.Upcoming, Section.Calendar, Section.Guide)) {
+        if (section in listOf(Section.Explore, Section.Upcoming, Section.Calendar)) {
             if (LocalConnections.current.enabled(Provider.TMDB)) {
-                if (section == Section.Calendar || section == Section.Guide) ReleaseCalendar(library, open, section == Section.Guide)
+                if (section == Section.Calendar) ReleaseCalendar(library, open)
                 else GuideBrowser(section, library, lift, open)
             } else {
                 GlassButton(onSettings, Modifier.padding(16.dp)) { Text("Connect TMDB in Settings to browse") }

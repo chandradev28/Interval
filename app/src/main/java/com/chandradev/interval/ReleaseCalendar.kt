@@ -41,7 +41,8 @@ internal enum class ReleaseKind(val label: String) {
 
 internal data class Release(
     val title: Title, val day: LocalDate, val kind: ReleaseKind, val info: String,
-    val airtime: ZonedDateTime? = null, val network: String? = null
+    val airtime: ZonedDateTime? = null, val network: String? = null,
+    val season: Int? = null, val episode: Int? = null, val episodeName: String? = null
 )
 
 private val dateLabel = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
@@ -66,11 +67,11 @@ internal fun seasonReleases(
         } ?: return@mapNotNull null
         val kind = if (number == 1) ReleaseKind.Premiere else ReleaseKind.Episode
         val info = "S${season}E$number" + (ep.text("name")?.let { " · $it" } ?: "")
-        Release(show, date, kind, info, airtime)
+        Release(show, date, kind, info, airtime, season = season, episode = number, episodeName = ep.text("name"))
     }
 }
 
-private suspend fun Connections.showDates(title: Title, from: LocalDate, to: LocalDate): List<Release> {
+internal suspend fun Connections.showDates(title: Title, from: LocalDate, to: LocalDate): List<Release> {
     val id = title.tmdbId ?: return emptyList()
     val margin = if (enabled(Provider.MDBLIST)) 1L else 0L
     val show = query("tv/$id")
@@ -101,7 +102,7 @@ private fun movieDate(title: Title, row: JSONObject): Release? {
 }
 
 @Composable
-internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle, tvOnly: Boolean = false) {
+internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle) {
     var epoch by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
     val day = LocalDate.ofEpochDay(epoch)
     val month = day.withDayOfMonth(1)
@@ -111,7 +112,7 @@ internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle, tvOnly: Boolea
     val connections = LocalConnections.current
     var revision by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(600000); revision++ } }
-    val tracked = if (mine) library.titles.filter { (!tvOnly || it.series) && it.tmdbId != null && (it.id in library.saved ||
+    val tracked = if (mine) library.titles.filter { it.tmdbId != null && (it.id in library.saved ||
         it.id in library.favorites || it.id in library.liked || (it.series && (it.id in library.watched ||
         library.progress(it).episodes.isNotEmpty()))) } else emptyList()
     val start = if (mine) month else day
@@ -143,7 +144,7 @@ internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle, tvOnly: Boolea
                 }
             } else {
                 if (page > 1) found.addAll(events)
-                for (tv in if (tvOnly) listOf(true) else listOf(false, true)) {
+                for (tv in listOf(false, true)) {
                     val type = if (tv) "tv" else "movie"
                     val field = if (tv) "air_date" else "primary_release_date"
                     try {
@@ -247,7 +248,7 @@ internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle, tvOnly: Boolea
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 FilterPill("All", !mine && filter == null) { mine = false; filter = null }
                 FilterPill("My library", mine) { mine = !mine }
-                ReleaseKind.entries.filter { !tvOnly || it != ReleaseKind.Movie }.forEach { kind ->
+                ReleaseKind.entries.forEach { kind ->
                     FilterPill(kind.label, filter == kind) { filter = if (filter == kind) null else kind }
                 }
             }
@@ -260,8 +261,7 @@ internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle, tvOnly: Boolea
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = pink)
             if (issue) Text("Some dates could not load. Tap refresh to retry.", color = pageMuted)
             if (!busy && !issue && selected.isEmpty())
-                Text(if (mine && tracked.isEmpty() && tvOnly) "Follow a show to see its air dates."
-                    else if (mine && tracked.isEmpty()) "Save movies or follow shows to see their releases here."
+                Text(if (mine && tracked.isEmpty()) "Save movies or follow shows to see their releases here."
                     else "No releases listed for this day in this selection.", color = pageMuted)
         }
         items(selected) { event ->

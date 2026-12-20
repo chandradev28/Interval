@@ -91,11 +91,13 @@ internal fun BoxScope.IntervalDock(
     }
     var menu by remember { mutableStateOf(false) }
     var stats by remember { mutableStateOf(false) }
+    val guide = section == Section.Guide
     val compactLabel = pageLabel ?: when (section) {
         Section.Profile -> "Profile"
         Section.Settings -> "Settings"
         Section.Search -> "Search"
-        Section.Calendar, Section.Guide -> "Calendar"
+        Section.Calendar -> "Calendar"
+        Section.Guide -> "Profile"
         Section.Watchlist, Section.Watched, Section.Favorites, Section.Explore, Section.Upcoming -> "Library"
         Section.Directory -> "Browse"
         else -> "Home"
@@ -111,6 +113,7 @@ internal fun BoxScope.IntervalDock(
         val list = scroll.homeList
         val settings = scroll.settingsScroll
         when {
+            guide -> navigate(Section.Profile)
             compactLabel == "Search" -> search()
             compactLabel == "Settings" && settings != null -> { scope.launch { settings.animateScrollTo(0) } }
             compactLabel == "Library" -> menu = true
@@ -121,14 +124,15 @@ internal fun BoxScope.IntervalDock(
         }
         Unit
     }
-    val collapse by animateFloatAsState(
+    val animatedCollapse by animateFloatAsState(
         if (compact && !menu) 1f else 0f,
         animationSpec = tween(if (library.reduceMotion) 0 else if (compact) 440 else 560),
         label = "Compact navigation"
     )
+    val collapse = if (guide) 1f else animatedCollapse
     BoxWithConstraints(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 9.dp)
-        .widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
-        val diameter = (maxWidth * .194f).coerceIn(54.dp, 72.dp)
+        .widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = if (guide) 28.dp else 20.dp)) {
+        val diameter = if (guide) 48.dp else (maxWidth * .194f).coerceIn(54.dp, 72.dp)
         val fullWidth = maxWidth - diameter - 8.dp
         val button = diameter * .79f
         if (showSearch && collapse < .5f) Box(Modifier.align(Alignment.TopEnd)
@@ -142,7 +146,7 @@ internal fun BoxScope.IntervalDock(
                 drawLine(tint, Offset(w * .59f, w * .59f), Offset(w * .93f, w * .93f), w * .12f, StrokeCap.Round)
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = if (showSearch) button + 11.dp else 0.dp),
+        Row(Modifier.fillMaxWidth().padding(top = if (showSearch && !guide) button + 11.dp else 0.dp),
             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(lerp(fullWidth, diameter, collapse)).height(diameter).dockSurface(),
                 contentAlignment = Alignment.CenterStart) {
@@ -163,7 +167,7 @@ internal fun BoxScope.IntervalDock(
                         .semantics { contentDescription = compactLabel }.graphicsLayer { alpha = collapse * 2f - 1f },
                         contentAlignment = Alignment.Center) {
                         if (compactIcon != null) Icon(compactIcon, null, Modifier.size(28.dp), tint = sun)
-                        else DockGlyph(compactLabel, sun)
+                        else DockGlyph(compactLabel, if (guide) Color.White else sun)
                     }
                 }
             }
@@ -172,8 +176,8 @@ internal fun BoxScope.IntervalDock(
                 if (section == Section.Spotlight && list != null) scope.launch { list.animateScrollToItem(0) }
                 else navigate(Section.Spotlight)
             }.semantics { contentDescription = "Discover" }, contentAlignment = Alignment.Center) {
-                val goggles = if (collapse >= .5f && section != Section.Spotlight) Color.White else sun
-                Canvas(Modifier.size(diameter * .48f)) {
+                val goggles = if (collapse >= .5f && section != Section.Spotlight && !guide) Color.White else sun
+                Canvas(Modifier.size(diameter * if (guide) .60f else .48f)) {
                     scale(size.width / 32f, pivot = Offset.Zero) {
                         for (x in listOf(7.5f, 24.5f)) {
                             val inner = if (x < 16f) x + 1f else x - 1f

@@ -37,15 +37,18 @@ internal fun regionalServices(services: List<Service>, market: String): List<Ser
     (shortlist(services, market) + services.map { it.copy(market = market) }).distinctBy { it.id }.take(20)
 
 @Composable
-internal fun ProviderPreferences(library: Library, integrations: () -> Unit) {
+internal fun ProviderPreferences(library: Library, guideOnly: Boolean = false, integrations: () -> Unit) {
     val api = LocalConnections.current
     val region = library.market
-    val shows = library.homeShows
+    val shows = guideOnly || library.homeShows
+    val chosen = if (guideOnly) library.guideProviders else library.providers
+    val choose: (List<Int>) -> Unit = { if (guideOnly) library.chooseGuideProviders(it) else library.chooseServices(it) }
     var choices by remember(region, shows) { mutableStateOf(emptyList<Service>()) }
     var retry by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var issue by remember { mutableStateOf(false) }
-    SettingsHint("Choose services to filter Explore in ${regions[region]}. Select All services to clear the filter.")
+    if (guideOnly) SettingsHint("Select services for TV Guide in ${regions[region]}. These choices are shared with the Shows filter in Explore.")
+    else SettingsHint("Choose services to filter Explore in ${regions[region]}. Services selected under Shows also appear in TV Guide. Select All services to clear the filter.")
     if (!api.enabled(Provider.TMDB)) {
         SettingsGroup("Connect a source") {
             SettingsLink(Icons.Rounded.Extension, "Integrations", accentText, true, integrations)
@@ -63,18 +66,18 @@ internal fun ProviderPreferences(library: Library, integrations: () -> Unit) {
             issue = true
         } finally { loading = false }
     }
-    SettingsGroup("Explore") {
+    if (!guideOnly) SettingsGroup("Explore") {
         SettingsOption("Movies", !shows) { library.chooseHomeShows(false) }
         SettingsOption("Shows", shows) { library.chooseHomeShows(true) }
     }
     SettingsGroup("Services") {
-        SettingsOption("All services", library.providers.isEmpty()) { library.chooseServices(emptyList()) }
+        SettingsOption(if (guideOnly) "No extra services" else "All services", chosen.isEmpty()) { choose(emptyList()) }
         choices.forEach { item ->
-            val selected = item.id in library.providers
+            val selected = item.id in chosen
             SettingsOption(item.name, selected, {
                 AsyncImage(item.logo, null, Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)))
             }) {
-                library.chooseServices(if (selected) library.providers - item.id else library.providers + item.id)
+                choose(if (selected) chosen - item.id else chosen + item.id)
             }
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = accentText)
