@@ -10,6 +10,12 @@ import kotlinx.coroutines.sync.withLock
 internal val LocalConnections = staticCompositionLocalOf<Connections> { error("Missing connections") }
 
 internal class Connections(context: Context) {
+    val releaseCache = ReleaseCache()
+    fun refreshDates() {
+        cache.keys.removeAll { it.first == Provider.TMDB }
+        releaseCache.clear()
+    }
+
     internal val firstPages = mutableMapOf<Discover, CachedShelf>()
     internal val collections = CollectionCache()
     internal val directoryIndex = DirectoryIndex(context.cacheDir)
@@ -57,6 +63,7 @@ internal class Connections(context: Context) {
     }
 
     private fun invalidateBrowseCache() {
+        releaseCache.clear()
         graphs.clear()
         firstPages.clear()
         directoryCache.clear()
@@ -173,7 +180,7 @@ internal class LiveDetails {
 @Composable
 internal fun rememberEnrichment(title: Title, market: String, language: String = "en-US"): LiveDetails {
     val connections = LocalConnections.current
-    val live = remember(title.id, market, language, connections.revision) { LiveDetails() }
+    val live = remember(title.id, market, language, connections.revision, connections.releaseCache.revision) { LiveDetails() }
     val resolved = live.data[Provider.TMDB]?.title ?: title
     Provider.entries.forEach { provider ->
         if (provider != Provider.SERIESGRAPH && connections.enabled(provider) &&

@@ -108,14 +108,15 @@ internal fun creditSections(credits: List<Credit>, query: String, type: Int, ord
 
 @Composable
 private fun CreditsPage(profileId: String, name: String, image: String?, summary: String?,
-    facts: List<Pair<String,String>>, credits: List<Credit>, library: Library, back: () -> Unit,
+    facts: List<Pair<String,String>>, allCredits: List<Credit>, library: Library, back: () -> Unit,
     navigate: (Section) -> Unit, onWork: (Title) -> Unit, initialCrew: Boolean, loading: Boolean,
     studio: Boolean = false, pages: List<Results> = emptyList()) {
+    val credits = allCredits.filter { it.title.series in library.content.kinds }
     val dock = remember { DockScroll() }
     val dockArt = rememberDockBackdrop()
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
-    var crew by rememberSaveable { mutableStateOf(initialCrew) }
+    var crew by rememberSaveable { mutableStateOf(if (studio) library.content.kinds.singleOrNull() ?: initialCrew else initialCrew) }
     var type by rememberSaveable { mutableIntStateOf(0) }
     var order by rememberSaveable { mutableIntStateOf(0) }
     val tabs = if (studio) listOf("Movies","Shows") else listOf("Cast","Crew")
@@ -180,7 +181,8 @@ private fun CreditsPage(profileId: String, name: String, image: String?, summary
                 }
                 item {
                     Row(Modifier.fillMaxWidth().padding(top = 27.dp).glass(pill).padding(2.dp)) {
-                        tabs.forEachIndexed { i, label ->
+                        (if (studio) library.content.kinds.map { if (it) 1 else 0 } else listOf(0, 1)).forEach { i ->
+                            val label = tabs[i]
                             val active = crew == (i == 1)
                             Box(Modifier.weight(1f).clip(pill).background(if (active) Color.White.copy(.29f) else Color.Transparent)
                                 .clickable { crew = i == 1 }.height(30.dp), contentAlignment = Alignment.Center) {
@@ -188,7 +190,7 @@ private fun CreditsPage(profileId: String, name: String, image: String?, summary
                             }
                         }
                     }
-                    CreditFilters(studio, type, order) { t, o -> type = t; order = o }
+                    CreditFilters(library.content.tabs, studio, type, order) { t, o -> type = t; order = o }
                 }
             }
             if (groups.isEmpty() && !loading) item {
@@ -344,7 +346,7 @@ private fun CreditSearch(query: String, change: (String) -> Unit, close: () -> U
 }
 
 @Composable
-private fun CreditFilters(studio: Boolean, type: Int, order: Int, change: (Int,Int) -> Unit) {
+private fun CreditFilters(tabs: List<Int>, studio: Boolean, type: Int, order: Int, change: (Int,Int) -> Unit) {
     var visible by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(top = 19.dp, bottom = 10.dp), horizontalArrangement = Arrangement.End) {
         Box {
@@ -354,7 +356,8 @@ private fun CreditFilters(studio: Boolean, type: Int, order: Int, change: (Int,I
                 Text(" Filter & Sort", color = sun, fontSize = 13.sp)
             }
             ActionMenu(visible, { visible = false }) {
-                if (!studio) listOf("All titles","Movies","TV shows").forEachIndexed { i, text ->
+                if (!studio) tabs.forEach { i ->
+                    val text = listOf("All titles","Movies","TV shows")[i]
                     ActionItem(listOf(Icons.Rounded.GridView, Icons.Rounded.Theaters, Icons.Rounded.LiveTv)[i],
                         text, selected = type == i) { change(i,order); visible = false }
                 }

@@ -62,17 +62,18 @@ private suspend fun Connections.featuredOptions(kind: Directory, pins: List<Int>
 internal suspend fun Connections.platforms(shows: Boolean, preview: Boolean, market: String = "IN"): List<BrowseOption> {
     val type = if (shows) "tv" else "movie"
     val data = query("watch/providers/$type?watch_region=$market&language=en-US")
-    return regionalServices(data.rows("results").mapNotNull { it.service() }, market)
-        .take(if (preview) 4 else 20)
+    val all = data.rows("results").mapNotNull { it.service() }
+    return (regionalServices(all, market) + all).distinctBy { it.id }
+        .take(if (preview) 4 else Int.MAX_VALUE)
         .map { BrowseOption(it.id, it.name, it.logo, market) }
 }
 
 @Composable
-internal fun previewImages(kind: Directory, market: String = "IN", pins: List<Int> = emptyList()): List<String> {
+internal fun previewImages(kind: Directory, market: String = "IN", pins: List<Int> = emptyList(), shows: Boolean = false): List<String> {
     val connections = LocalConnections.current
-    val images by produceState(emptyList<String>(), kind, connections.revision, market, pins) {
+    val images by produceState(emptyList<String>(), kind, connections.revision, market, pins, shows) {
         try {
-            val options = if (kind == Directory.Platform) connections.platforms(false, true, market)
+            val options = if (kind == Directory.Platform) connections.platforms(shows, true, market)
                 else connections.featuredOptions(kind, pins)
             value = options.mapNotNull { it.image }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { /* retain artwork */ }
@@ -106,7 +107,7 @@ internal fun HomeDirectory(destination: String, library: Library, lift: PosterLi
     if (shelf != null) Column(Modifier.fillMaxSize().background(pageColor)) {
         PageHeader(shelf.label, back)
         if (LocalConnections.current.enabled(Provider.TMDB)) {
-            DirectoryGrid(Discover(tv = shelf.shows, market = library.market, shelf = shelf), library, lift, onOpen)
+            DirectoryGrid(Discover(tv = shelf.shows, market = library.releaseRegion, shelf = shelf), library, lift, onOpen)
         } else Text("Connect TMDB in Settings to browse.", Modifier.padding(18.dp))
     }
 }
@@ -114,7 +115,7 @@ internal fun HomeDirectory(destination: String, library: Library, lift: PosterLi
 @Composable
 private fun DirectoryGrid(request: Discover, library: Library, lift: PosterLift, onOpen: OpenTitle) {
     val results = rememberResults(request) ?: return
-    MovieGrid(results.titles, library, lift, onOpen, footer = {
+    MovieGrid(results.titles.filterNot { library.hideWatched && it.id in library.watched }, library, lift, onOpen, footer = {
         if (results.titles.isEmpty() && !results.loading && results.message == null && !results.more)
             Text("No titles listed.", color = muted)
         AutoResultsFooter(results)

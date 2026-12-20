@@ -91,7 +91,8 @@ private fun CollectionHeader(title: String, back: () -> Unit) {
 @Composable
 private fun CollectionRails(library: Library, back: () -> Unit,
     expand: (Boolean) -> Unit, choose: (CollectionSource) -> Unit) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var picked by rememberSaveable { mutableIntStateOf(0) }
+    val tab = picked.takeIf { it in library.content.tabs } ?: 0
     val list = rememberLazyListState()
     val filmList = rememberLazyListState()
     val showList = rememberLazyListState()
@@ -101,13 +102,13 @@ private fun CollectionRails(library: Library, back: () -> Unit,
             CollectionHeader("Browse Collections", back)
             LazyRow(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(3) { i ->
+                items(library.content.tabs) { i ->
                     val tint = listOf(sun, movieColor, showColor)[i]
                     val active = tab == i
                     val background by animateColorAsState(if (active) tint.copy(.56f) else Color(0xff212123),
                         tween(if (library.reduceMotion) 0 else 190), label = "Collection filter")
                     Row(Modifier.actionSurface(pill, background).border(1.dp, Color.White.copy(.14f), pill)
-                        .semantics { selected = active }.clickable(role = Role.Tab) { tab = i }
+                        .semantics { selected = active }.clickable(role = Role.Tab) { picked = i }
                         .heightIn(min = 28.dp).padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         Icon(listOf(Icons.Rounded.GridView, Icons.Rounded.Theaters, Icons.Rounded.LiveTv)[i],
@@ -118,7 +119,7 @@ private fun CollectionRails(library: Library, back: () -> Unit,
                 }
             }
         }
-        for (tv in listOf(false, true)) {
+        for (tv in library.content.kinds) {
             if (tab != 0 && tv != (tab == 2)) continue
             item(if (tv) "shows" else "movies") {
                 val tint = if (tv) showColor else movieColor

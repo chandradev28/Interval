@@ -71,7 +71,9 @@ internal fun SearchPage(library: Library, artwork: Title?, back: () -> Unit, onO
     BackHandler(enabled = editing) { if (term.isEmpty()) back() else finish() }
     Box(Modifier.fillMaxSize().background(pageColor).imePadding()) {
         if (term.isEmpty()) {
-            val featured = artwork ?: rememberResults(Discover(shelf = HomeShelf.Films))?.titles?.firstOrNull()
+            val firstShows = library.content.kinds.firstOrNull() == true
+            val featured = artwork?.takeIf { it.series in library.content.kinds }
+                ?: rememberResults(Discover(tv = firstShows, shelf = if (firstShows) HomeShelf.Series else HomeShelf.Films))?.titles?.firstOrNull()
                 ?: library.titles.firstOrNull { it.id in library.saved }
             if (featured != null) CompositionLocalProvider(LocalContentColor provides Color.White) {
                 FeatureArtwork(featured, Modifier.fillMaxSize(), search = true)
@@ -163,13 +165,16 @@ private fun SearchClose(modifier: Modifier, tint: Color, close: () -> Unit) {
 @Composable
 private fun SearchResults(term: String, library: Library, editing: Boolean, back: () -> Unit,
     submit: () -> Unit, onOpen: OpenTitle, detail: (DetailPage) -> Unit) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var picked by rememberSaveable { mutableIntStateOf(0) }
+    val tabs = library.content.tabs
+    val tab = picked.takeIf { it in tabs } ?: 0
+    val scope = if (tab == 0 && tabs.size == 2) tabs.last() else tab
     val online = LocalConnections.current.enabled(Provider.TMDB)
-    val endpoint = when (tab) { 1 -> "movie"; 2 -> "tv"; else -> "multi" }
+    val endpoint = when (scope) { 1 -> "movie"; 2 -> "tv"; else -> "multi" }
     val people = if (online) searchPages<SearchPerson>("person", term, { it.searchPerson() }, { it.actor.id ?: it.actor.name }) else null
-    val franchises = if (online && tab != 2) searchPages<SearchCollection>("collection", term, { it.searchCollection() }, { it.collection.id }) else null
+    val franchises = if (online && scope != 2) searchPages<SearchCollection>("collection", term, { it.searchCollection() }, { it.collection.id }) else null
     val titles = if (online) searchPages<SearchWork>(endpoint, term, {
-        it.searchWork(if (tab == 0) it.text("media_type") else endpoint)
+        it.searchWork(if (scope == 0) it.text("media_type") else endpoint)
     }, { it.title.id }) else null
     val works = if (titles == null || (titles.error != null && titles.items.isEmpty())) {
         library.titles.filter { (it.id in library.saved || it.id in library.watched || it.id in library.favorites) &&
@@ -177,16 +182,16 @@ private fun SearchResults(term: String, library: Library, editing: Boolean, back
             .map { SearchWork(it, null, 0) }
     } else titles.items
     val cast = people?.items.orEmpty().filter { person ->
-        tab == 0 || person.known.isEmpty() || person.known.any { it.title.series == (tab == 2) }
+        scope == 0 || person.known.isEmpty() || person.known.any { it.title.series == (scope == 2) }
     }
     val exactMovie = titles?.items?.firstOrNull {
         !it.title.series && it.title.name.equals(term, ignoreCase = true)
     }?.title?.tmdbId
     val related = matchedFranchise(exactMovie)
     val collections = (franchises?.items.orEmpty() + listOfNotNull(related)).distinctBy { it.collection.id }
-    val matches = works.ifEmpty {
+    val matches = works.filter { it.title.series in library.content.kinds }.ifEmpty {
         if (titles?.loading == true || titles?.more == true) emptyList()
-        else cast.firstOrNull()?.known.orEmpty().filter { tab == 0 || it.title.series == (tab == 2) }.distinctBy { it.title.id }
+        else cast.firstOrNull()?.known.orEmpty().filter { scope == 0 || it.title.series == (scope == 2) }.distinctBy { it.title.id }
     }
     val batches = listOfNotNull(people, franchises, titles)
     val list = key(term, tab) { rememberLazyListState() }
@@ -198,13 +203,13 @@ private fun SearchResults(term: String, library: Library, editing: Boolean, back
             SearchClose(Modifier.padding(start = 16.dp).size(44.dp), sun, back)
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 13.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(3) { index ->
+                items(tabs) { index ->
                     val active = tab == index
                     val tint = listOf(sun, movieColor, showColor)[index]
                     val background by animateColorAsState(if (active) tint.copy(.57f) else cardColor,
                         tween(if (library.reduceMotion) 0 else 180), label = "Search type")
                     Row(Modifier.actionSurface(pill, background).border(1.dp, Color.White.copy(.13f), pill)
-                        .clickable(role = Role.Tab) { tab = index }.heightIn(min = 28.dp).padding(horizontal = 14.dp),
+                        .clickable(role = Role.Tab) { picked = index }.heightIn(min = 28.dp).padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(listOf(Icons.Rounded.GridView, Icons.Rounded.Theaters, Icons.Rounded.LiveTv)[index],
                             null, Modifier.size(16.dp))
@@ -217,7 +222,7 @@ private fun SearchResults(term: String, library: Library, editing: Boolean, back
         if (cast.isNotEmpty()) item("people") {
             ResultRail("Cast & Crew", term, cast, people, { "person-${it.actor.id}" }) { person ->
                 ResultHighlight(person.actor.photo, person.actor.role.orEmpty().uppercase(), person.actor.name,
-                    person.known.joinToString(", ") { it.title.name }, true) { detail(DetailPage.Person(person.actor)) }
+                    person.known.filter { it.title.series in library.content.kinds }.joinToString(", ") { it.title.name }, true) { detail(DetailPage.Person(person.actor)) }
             }
         }
         if (collections.isNotEmpty()) item("collections") {

@@ -211,7 +211,21 @@ internal class Library(private val prefs: SharedPreferences) {
                 .getOrNull()?.let { put(id, it) }
         }
     }
-    val titles: List<Title> get() = known.values.toList()
+    var content by mutableStateOf(ContentChoices(
+        restoreOrder(prefs.getString("media-order", null), mediaTiles),
+        restoreOrder(prefs.getString("discover-order", null), discoverTiles),
+        Tile.entries.filter { it.name in ids("hidden-tiles") }.toSet()
+    ))
+        private set
+    fun setContentChoices(value: ContentChoices) {
+        content = value
+        prefs.edit().putString("media-order", value.media.joinToString(",") { it.name })
+            .putString("discover-order", value.tiles.joinToString(",") { it.name })
+            .putStringSet("hidden-tiles", value.hidden.map { it.name }.toSet()).apply()
+        if (homeShows !in value.kinds) value.kinds.firstOrNull()?.let(::chooseHomeShows)
+    }
+
+    val titles: List<Title> get() = known.values.filter { it.series in content.kinds }
     fun find(id: String?): Title? = id?.let { known[it] }
     fun rememberTitle(title: Title) {
         if (!needsSnapshot(title)) return
@@ -249,44 +263,62 @@ internal class Library(private val prefs: SharedPreferences) {
         prefs.edit().putBoolean("guide-monday", monday).apply()
     }
 
-    // The movie and show filters are stored separately when Explore switches tabs.
-    val guideProviders: List<Int>
-        get() = if (homeShows) providers else savedShowProviders
+    var releaseOverride by mutableStateOf(prefs.getString("release-region", null))
+        private set
+    var digitalFallback by mutableStateOf(prefs.getString("digital-region", null))
+        private set
+    val releaseRegion get() = releaseOverride ?: deviceCountry()
+    val releasePolicy get() = ReleasePolicy(releaseRegion, digitalFallback)
 
-    fun chooseGuideProviders(chosen: List<Int>) {
-        if (homeShows) chooseServices(chosen)
-        else {
-            savedShowProviders = chosen.distinct()
-            prefs.edit().putStringSet("services-$market-true", savedShowProviders.map { it.toString() }.toSet()).apply()
-        }
+    fun chooseReleaseRegion(code: String?, digital: Boolean) {
+        if (digital) digitalFallback = code else releaseOverride = code
+        prefs.edit().putString(if (digital) "digital-region" else "release-region", code).apply()
     }
 
+    private val legacyMarket = prefs.getString("market", null)?.takeIf { it in countries }
+    var favoriteCountries by mutableStateOf(
+        prefs.getString("watch-countries", null)?.split(",")?.filter { it in countries }?.distinct()
+            ?: listOfNotNull(legacyMarket))
+        private set
+    val watchMarkets get() = favoriteCountries.ifEmpty { listOf(deviceCountry()) }
+    var market by mutableStateOf(prefs.getString("active-market", null)?.takeIf { it in watchMarkets } ?: watchMarkets.first())
+        private set
     var homeShows by mutableStateOf(prefs.getBoolean("homeShows", false))
         private set
+    private val serviceChoices = mutableStateMapOf<Pair<String,Boolean>,List<Int>>()
+    init {
+        val old = ids("curated-services")
+        if (!prefs.contains("country-services-v2") && old.isNotEmpty()) {
+            prefs.edit().putBoolean("country-services-v2", true)
+                .putStringSet("services-${legacyMarket ?: "IN"}-$homeShows", old).apply()
+        }
+    }
+    fun servicesFor(code: String, shows: Boolean): List<Int> =
+        serviceChoices[code to shows] ?: ids("services-$code-$shows").mapNotNull { it.toIntOrNull() }
+    val guideProviders get() = servicesFor(market, true)
+
+    fun selectMarket(code: String) {
+        if (code !in watchMarkets) return
+        market = code
+        prefs.edit().putString("active-market", code).apply()
+    }
+
+    fun toggleCountry(code: String) {
+        if (code !in countries) return
+        favoriteCountries = if (code in favoriteCountries) favoriteCountries - code else favoriteCountries + code
+        prefs.edit().putString("watch-countries", favoriteCountries.joinToString(",")).apply()
+        if (market !in watchMarkets) selectMarket(watchMarkets.first())
+    }
 
     fun chooseHomeShows(shows: Boolean) {
-        if (homeShows == shows) return
-        if (homeShows) savedShowProviders = providers
-        prefs.edit().putStringSet("services-$market-$homeShows", providers.map { it.toString() }.toSet()).apply()
-        chooseServices(ids("services-$market-$shows").mapNotNull { it.toIntOrNull() })
         homeShows = shows
         prefs.edit().putBoolean("homeShows", shows).apply()
     }
 
-    var providers by mutableStateOf(ids("curated-services").mapNotNull { it.toIntOrNull() })
-        private set
-    var market by mutableStateOf(prefs.getString("market", null)?.takeIf { it in regions } ?: "IN")
-        private set
-    private var savedShowProviders by mutableStateOf(ids("services-$market-true").mapNotNull { it.toIntOrNull() })
-
-    fun chooseServices(chosen: List<Int>, region: String = market) {
-        if (region != market) {
-            savedShowProviders = emptyList()
-            prefs.edit().remove("services-$region-true").remove("services-$region-false").apply()
-        }
-        market = region
-        providers = chosen.distinct()
-        prefs.edit().putString("market", market).putStringSet("curated-services", providers.map { it.toString() }.toSet()).apply()
+    fun chooseServices(chosen: List<Int>, region: String = market, shows: Boolean = homeShows) {
+        val result = chosen.distinct()
+        serviceChoices[region to shows] = result
+        prefs.edit().putStringSet("services-$region-$shows", result.map { it.toString() }.toSet()).apply()
     }
 
     var posterSize by mutableStateOf(PosterSize.fromCode(prefs.getInt("posterColumns", 2)))

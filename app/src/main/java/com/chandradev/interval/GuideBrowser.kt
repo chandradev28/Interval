@@ -43,13 +43,13 @@ internal fun shortlist(available: List<Service>, market: String): List<Service> 
 
 @Composable
 internal fun GuideBrowser(section: Section, library: Library, lift: PosterLift, open: OpenTitle) {
-    val tv = section == Section.Explore && library.homeShows
+    val tv = library.content.kinds.singleOrNull() ?: (section == Section.Explore && library.homeShows)
     // Keep requests, scroll position and type-specific filters scoped to this feed.
     key(tv) { BrowseFeed(section, tv, library, lift, open) }
 }
 
 @Composable
-private fun HomeTypeMenu(tv: Boolean, choose: (Boolean) -> Unit) {
+private fun HomeTypeMenu(tv: Boolean, kinds: List<Boolean>, choose: (Boolean) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box(Modifier.padding(top = 12.dp)) {
         Row(Modifier.clickable(role = Role.Button, onClickLabel = "Switch between movies and TV shows") {
@@ -61,7 +61,7 @@ private fun HomeTypeMenu(tv: Boolean, choose: (Boolean) -> Unit) {
                 null, Modifier.size(22.dp), tint = muted)
         }
         ActionMenu(expanded, { expanded = false }) {
-            listOf(false, true).forEach { shows ->
+            kinds.forEach { shows ->
                 ActionItem(if (shows) Icons.Rounded.LiveTv else Icons.Rounded.Theaters,
                     if (shows) "TV Shows" else "Movies", selected = tv == shows) {
                     expanded = false
@@ -76,7 +76,9 @@ private fun HomeTypeMenu(tv: Boolean, choose: (Boolean) -> Unit) {
 private fun BrowseFeed(section: Section, tv: Boolean, library: Library, lift: PosterLift, open: OpenTitle) {
     val connections = LocalConnections.current
     var feed by rememberSaveable { mutableStateOf(if (section == Section.Upcoming) Feed.Upcoming else Feed.Popular) }
-    val services = library.providers
+    val favorites = library.servicesFor(library.market, tv)
+    // A temporary Explore filter should never delete a saved provider or change TV Guide.
+    var services by remember(tv, library.market, favorites) { mutableStateOf(favorites) }
     val serviceRow = rememberLazyListState()
     var genre by rememberSaveable { mutableIntStateOf(0) }
     var year by rememberSaveable { mutableIntStateOf(0) }
@@ -88,19 +90,22 @@ private fun BrowseFeed(section: Section, tv: Boolean, library: Library, lift: Po
     var award by rememberSaveable { mutableStateOf("") }
     var personal by rememberSaveable { mutableStateOf(false) }
     val taste = rememberTaste(library, tv)
-    var providers by remember { mutableStateOf(emptyList<Service>()) }
+    var available by remember(tv, library.market) { mutableStateOf(emptyList<Service>()) }
+    val providers = remember(available, favorites, services, library.market) {
+        (available.filter { it.id in services || it.id in favorites } + regionalServices(available, library.market))
+            .distinctBy { it.id }
+    }
     var serviceError by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     LaunchedEffect(tv, connections.revision, retry, library.market) {
         serviceError = null
         val type = if (tv) "tv" else "movie"
-        providers = emptyList()
+        available = emptyList()
         val market = library.market
         try {
-            val available = connections.query("watch/providers/$type?watch_region=$market&language=en-US")
-                .rows("results").mapNotNull { it.service() }
-            providers = regionalServices(available, market)
-            if (providers.isEmpty()) serviceError = "Services unavailable"
+            available = connections.query("watch/providers/$type?watch_region=$market&language=en-US")
+                .rows("results").mapNotNull { it.service()?.copy(market = market) }
+            if (available.isEmpty()) serviceError = "Services unavailable"
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -112,7 +117,7 @@ private fun BrowseFeed(section: Section, tv: Boolean, library: Library, lift: Po
     val results = rememberResults(request) ?: return
     val active = personal || award.isNotBlank() || mood.isNotBlank() || genre > 0 || year > 0 || score > 0 || language.isNotBlank() || access.isNotBlank()
     val reset = {
-        library.chooseServices(emptyList())
+        services = emptyList()
         feed = Feed.Popular
         mood = ""
         award = ""
@@ -159,18 +164,21 @@ private fun BrowseFeed(section: Section, tv: Boolean, library: Library, lift: Po
     }
     key(request, personal) {
         MovieGrid(titles, library, lift, open, header = {
+            if (library.watchMarkets.size > 1) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(library.watchMarkets) { code ->
+                    FilterPill(countries.getValue(code), code == library.market) { library.selectMarket(code) }
+                }
+            }
             if (providers.isNotEmpty()) {
                 LazyRow(state = serviceRow, horizontalArrangement = Arrangement.spacedBy(9.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    item { FilterPill("All services", services.isEmpty()) { library.chooseServices(emptyList()) } }
+                    item { FilterPill("All services", services.isEmpty()) { services = emptyList() } }
                     items(providers, key = { it.id }) { provider ->
                         val selected = provider.id in services
                         Row(Modifier.glass(pill, if (selected) pink.copy(.36f) else Color.Transparent)
-                            .clickable { library.chooseServices(when {
-                                selected -> services - provider.id
-                                library.market != provider.market -> listOf(provider.id)
-                                else -> services + provider.id
-                            }, provider.market) }
+                            .clickable {
+                                services = if (selected) services - provider.id else services + provider.id
+                            }
                             .padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                             AsyncImage(provider.logo, provider.name, Modifier.size(35.dp).clip(pill))
                             if (selected || provider.logo == null || provider.market == "US")
@@ -180,7 +188,7 @@ private fun BrowseFeed(section: Section, tv: Boolean, library: Library, lift: Po
                 }
             }
             serviceError?.let { GlassButton({ retry++ }) { Text("Reload streaming services") } }
-            if (section == Section.Explore) HomeTypeMenu(tv, library::chooseHomeShows)
+            if (section == Section.Explore) HomeTypeMenu(tv, library.content.kinds, library::chooseHomeShows)
             if (settling) {
                 if (!results.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 16.dp), color = pink)
                 return@MovieGrid

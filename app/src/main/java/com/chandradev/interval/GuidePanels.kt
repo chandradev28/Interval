@@ -73,12 +73,15 @@ private fun BrandLine(label: String, companies: List<Studio>, onClick: ((Studio)
 
 @Composable
 internal fun FactPanel(title: Title, originalTitle: String?, guide: Guide?,
-    scores: Map<String, String>, market: String, onStudio: (Studio) -> Unit) {
+    scores: Map<String, String>, library: Library, regional: FilmDates?, onStudio: (Studio) -> Unit) {
     val facts = title.facts
     val info = guide?.info.orEmpty().toMap()
     Heading("Details")
     Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(15.dp)).padding(vertical = 5.dp)) {
         ValueLine(Icons.Rounded.DateRange, if (title.series) "First Air Date" else "Release Date", facts.date)
+        regional?.digital?.let {
+            ValueLine(Icons.Rounded.LiveTv, "Digital Release · ${regional.digitalCountry}", it.shortDay())
+        }
         if (title.series) {
             val count = guide?.seasons?.size?.takeIf { it > 0 } ?: facts.seasons.size
             val total = facts.episodes.size
@@ -112,12 +115,16 @@ internal fun FactPanel(title: Title, originalTitle: String?, guide: Guide?,
         }
         ValueLine(Icons.Rounded.Category, "Genres", title.genre)
         ValueLine(Icons.Rounded.Public, "Country", info["Country"])
-        if (guide != null && guide.offers.isNotEmpty()) Availability(guide, market)
+        if (guide != null) for (market in library.watchMarkets) {
+            val favorites = library.servicesFor(market, title.series)
+            val available = guide.availability[market].orEmpty().sortedByDescending { it.service.id in favorites }
+            if (available.isNotEmpty()) Availability(available, guide.watchLinks[market], market)
+        }
     }
 }
 
 @Composable
-private fun Availability(guide: Guide, market: String) {
+private fun Availability(offers: List<Offer>, link: String?, market: String) {
     var sources by remember { mutableStateOf(false) }
     val uri = LocalUriHandler.current
     if (sources) ActionSheet({ sources = false }, title = { Text("Streaming sources") },
@@ -126,8 +133,7 @@ private fun Availability(guide: Guide, market: String) {
     DetailLine(Icons.Rounded.LiveTv, "Where to Watch · $market") {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(guide.offers) { offer ->
-                    val link = guide.watchUrl
+                items(offers) { offer ->
                     Row(Modifier.then(if (link == null) Modifier else Modifier.clickable { uri.openUri(link) })
                         .padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)) {

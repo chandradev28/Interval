@@ -43,7 +43,7 @@ private val groupShape = RoundedCornerShape(26.dp)
 
 @Composable
 internal fun PreferenceHeading(label: String) {
-    Text(label, Modifier.padding(start = 20.dp, top = 14.dp, bottom = 10.dp), fontFamily = outfit,
+    Text(label, Modifier.padding(start = 20.dp, top = 14.dp, bottom = 10.dp), fontFamily = LocalTextStyle.current.fontFamily,
         fontWeight = FontWeight.SemiBold, fontSize = 17.sp, lineHeight = 21.sp,
         color = if (LocalNight.current) Color(0xff818186) else pageMuted)
 }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -95,9 +96,9 @@ private fun Option(title: String, active: Boolean, duration: Int, subtitle: Stri
 }
 
 @Composable
-internal fun PreferenceSwitch(active: Boolean, duration: Int) {
+internal fun PreferenceSwitch(active: Boolean, duration: Int, activeTint: Color = sun) {
     val shift by animateDpAsState(if (active) 22.dp else 0.dp, tween(duration), label = "Switch position")
-    val tint by animateColorAsState(if (active) sun else Color(0xff58585d), tween(duration), label = "Switch color")
+    val tint by animateColorAsState(if (active) activeTint else Color(0xff58585d), tween(duration), label = "Switch color")
     Box(Modifier.size(63.dp, 28.dp).background(tint, pill).padding(2.dp)) {
         Box(Modifier.offset(x = shift).size(37.dp, 24.dp).background(Color.White, pill))
     }

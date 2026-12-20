@@ -96,11 +96,6 @@ internal suspend fun Connections.showDates(title: Title, from: LocalDate, to: Lo
     return events.map { it.copy(network = network) }
 }
 
-private fun movieDate(title: Title, row: JSONObject): Release? {
-    val day = runCatching { LocalDate.parse(row.text("release_date").orEmpty()) }.getOrNull() ?: return null
-    return Release(title, day, ReleaseKind.Movie, "")
-}
-
 @Composable
 internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle) {
     var epoch by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
@@ -108,17 +103,19 @@ internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle) {
     val month = day.withDayOfMonth(1)
     var expanded by rememberSaveable { mutableStateOf(false) }
     var mine by rememberSaveable { mutableStateOf(false) }
-    var filter by rememberSaveable { mutableStateOf<ReleaseKind?>(null) }
+    val policy = library.releasePolicy
+    val kinds = library.content.kinds
+    var filter by rememberSaveable(kinds) { mutableStateOf<ReleaseKind?>(null) }
     val connections = LocalConnections.current
     var revision by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(600000); revision++ } }
     val tracked = if (mine) library.titles.filter { it.tmdbId != null && (it.id in library.saved ||
-        it.id in library.favorites || it.id in library.liked || (it.series && (it.id in library.watched ||
-        library.progress(it).episodes.isNotEmpty()))) } else emptyList()
+        it.id in library.favorites || it.id in library.liked || it.id in library.watched ||
+        (it.series && library.progress(it).episodes.isNotEmpty())) } else emptyList()
     val start = if (mine) month else day
     val end = if (mine) month.plusMonths(1).minusDays(1) else day
     val zone = ZoneId.systemDefault()
-    val source = listOf(zone, start, mine, tracked.map { it.id }.sorted(), connections.revision)
+    val source = listOf(zone, start, mine, policy, kinds, connections.releaseCache.revision, tracked.map { it.id }.sorted(), connections.revision)
     var page by remember(source) { mutableIntStateOf(1) }
     var events by remember(source) { mutableStateOf(emptyList<Release>()) }
     var busy by remember(source) { mutableStateOf(true) }
@@ -137,25 +134,26 @@ internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle) {
                 shows.addAll(tracked.filter { it.series })
                 for (film in tracked.filterNot { it.series }) {
                     try {
-                        movieDate(film, connections.query("movie/${film.tmdbId}"))?.let {
+                        connections.releaseInfo(film, policy).events(film).forEach {
                             if (it.day in start..end) found.add(it)
                         }
                     } catch (e: CancellationException) { throw e } catch (_: Exception) { issue = true }
                 }
             } else {
                 if (page > 1) found.addAll(events)
-                for (tv in listOf(false, true)) {
+                for (tv in kinds) {
                     val type = if (tv) "tv" else "movie"
-                    val field = if (tv) "air_date" else "primary_release_date"
+                    val field = if (tv) "air_date" else "release_date"
+                    val area = if (tv) "" else "&region=${policy.region}&with_release_type=3|2|1"
                     try {
                         val margin = if (tv && connections.enabled(Provider.MDBLIST)) 1L else 0L
                         val data = connections.query("discover/$type?$field.gte=${day.minusDays(margin)}" +
-                            "&$field.lte=${day.plusDays(margin)}&sort_by=popularity.desc&include_adult=false&page=$page")
+                            "&$field.lte=${day.plusDays(margin)}$area&sort_by=popularity.desc&include_adult=false&page=$page")
                         more = more || page < minOf(500, data.optInt("total_pages"))
                         for (row in data.rows("results")) {
                             val title = row.asTitle(tv) ?: continue
                             if (tv) shows.add(title)
-                            else movieDate(title, row)?.let { if (it.day == day) found.add(it) }
+                            else found.add(Release(title, day, ReleaseKind.Movie, policy.region))
                         }
                         publish()
                     } catch (e: CancellationException) { throw e } catch (_: Exception) { issue = true }
@@ -248,7 +246,7 @@ internal fun ReleaseCalendar(library: Library, onOpen: OpenTitle) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 FilterPill("All", !mine && filter == null) { mine = false; filter = null }
                 FilterPill("My library", mine) { mine = !mine }
-                ReleaseKind.entries.forEach { kind ->
+                kinds.flatMap { if (it) listOf(ReleaseKind.Premiere, ReleaseKind.Episode) else listOf(ReleaseKind.Movie) }.forEach { kind ->
                     FilterPill(kind.label, filter == kind) { filter = if (filter == kind) null else kind }
                 }
             }

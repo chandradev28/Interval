@@ -13,10 +13,10 @@ internal fun guideWeek(today: LocalDate, monday: Boolean): List<LocalDate> {
 }
 
 // A network is a broadcaster. A service is a regional catalog. The two ID spaces overlap.
-internal data class GuideSource(val id: Int, val name: String, val logo: String?, val provider: Boolean) {
+internal data class GuideSource(val id: Int, val name: String, val logo: String?, val provider: Boolean, val country: String? = null) {
     fun path(day: LocalDate, market: String, timed: Boolean, page: Int): String {
         val margin = if (timed) 1L else 0L
-        val filter = if (provider) "with_watch_providers=$id&watch_region=$market" else "with_networks=$id"
+        val filter = if (provider) "with_watch_providers=$id&watch_region=${country ?: market}" else "with_networks=$id"
         return "discover/tv?air_date.gte=${day.minusDays(margin)}&air_date.lte=${day.plusDays(margin)}" +
             "&include_adult=false&$filter&sort_by=popularity.desc&page=$page"
     }
@@ -68,23 +68,32 @@ internal class GuideSchedule(
     private val market: String,
     private val timed: Boolean,
     private val query: suspend (String) -> JSONObject,
+    private val additional: Map<String, List<Int>> = emptyMap(),
     private val episodes: suspend (Title) -> List<Release>
 ) {
     private val releases = mutableMapOf<String, List<Release>>()
     private val days = mutableMapOf<LocalDate, GuideDay>()
     private var services: List<Service>? = null
+    private val selections = (additional + (market to providers)).filterValues { it.isNotEmpty() }
 
     suspend fun load(day: LocalDate, publish: (GuideDay) -> Unit): GuideDay = coroutineScope {
         days[day]?.let { return@coroutineScope it }
-        if (providers.isNotEmpty() && services == null) {
-            services = tryGuideRequest {
-                query("watch/providers/tv?watch_region=$market&language=en-US").rows("results")
-                    .mapNotNull { it.service() }.filter { it.id in providers }.distinctBy { it.id }
+        if (services == null) {
+            services = selections.flatMap { (code, selected) ->
+                tryGuideRequest {
+                    query("watch/providers/tv?watch_region=$code&language=en-US").rows("results")
+                        .mapNotNull { it.service() }.filter { it.id in selected }.distinctBy { it.id }
+                        .map { it.copy(market = code) }
+                }.orEmpty()
             }
         }
-        val providerError = services.orEmpty().size != providers.size
+        val providerError = services.orEmpty().size != selections.values.sumOf { it.size }
         val sources = networks.map { GuideSource(it.id, it.label.ifBlank { "Network #${it.id}" }, it.image, false) } +
-            services.orEmpty().map { GuideSource(it.id, it.name, it.logo, true) }
+            services.orEmpty().map {
+                val name = if (selections.size > 1) "${it.name} · ${it.market}" else it.name
+                GuideSource(it.id, name, it.logo, true, it.market)
+            }
+        if (providerError) services = null
         val failed = mutableSetOf<GuideSource>()
         val shows = mutableMapOf<GuideSource, Set<String>>()
         val titles = linkedMapOf<String, Title>()

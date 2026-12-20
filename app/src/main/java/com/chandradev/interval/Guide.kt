@@ -28,7 +28,10 @@ internal data class Guide(
     val networks: List<Studio>,
     val videoNames: Map<String, String>,
     val specials: SeasonArt?,
-    val portrait: String?
+    val portrait: String?,
+    val releases: ReleaseData? = null,
+    val availability: Map<String, List<Offer>> = emptyMap(),
+    val watchLinks: Map<String, String> = emptyMap()
 ) {
     val trailer get() = trailers.firstOrNull()
 }
@@ -93,10 +96,17 @@ internal fun parseGuide(json: JSONObject, original: Title, market: String = "IN"
         SeasonArt(number, it.text("name") ?: "Season $number", it.image("poster_path", "w500"),
             it.text("air_date")?.take(4))
     }.distinctBy { it.number }.sortedBy { it.number }
-    val region = json.optJSONObject("watch/providers")?.optJSONObject("results")?.optJSONObject(market)
-    val offers = offerKinds.flatMap { (field, kind) ->
-        region?.rows(field).orEmpty().mapNotNull { it.service()?.let { service -> Offer(kind, service) } }
-    }.distinctBy { it.kind to it.service.id }
+    val markets = json.optJSONObject("watch/providers")?.optJSONObject("results")
+    val availability = mutableMapOf<String, List<Offer>>()
+    val links = mutableMapOf<String, String>()
+    if (markets != null) for (code in markets.keys()) {
+        val region = markets.optJSONObject(code) ?: continue
+        availability[code] = offerKinds.flatMap { (field, kind) ->
+            region.rows(field).mapNotNull { it.service()?.let { service -> Offer(kind, service.copy(market = code)) } }
+        }.distinctBy { it.kind to it.service.id }
+        region.text("link")?.takeIf { it.startsWith("https://www.themoviedb.org/") }?.let { links[code] = it }
+    }
+    val offers = availability[market].orEmpty()
     val videos = json.optJSONObject("videos")?.rows("results").orEmpty()
     val trailers = videos.filter {
         it.text("site") == "YouTube" && it.text("type") in listOf("Trailer", "Teaser") && videoId.matches(it.optString("key"))
@@ -180,10 +190,10 @@ internal fun parseGuide(json: JSONObject, original: Title, market: String = "IN"
             ?.let { path -> "https://image.tmdb.org/t/p/w185$path" }
         TitleReview(it.text("author") ?: "Reviewer", text.take(5000), avatar)
     }.take(10)
-    val link = region?.text("link")?.takeIf { it.startsWith("https://www.themoviedb.org/") }
+    val link = links[market]
     return Enrichment(title.overview, originalTitle, facts.backdropOverride, rating, title = title,
         guide = Guide(cast, offers, link, trailers, studios, logo, info, related, reviews, crew, seasonArt, collection,
-            networks, videoNames, specials, portrait))
+            networks, videoNames, specials, portrait, if (tv) null else json.releaseData(), availability, links))
 }
 
 internal fun fetchGuide(key: Credential, title: Title, market: String, language: String = "en-US"): Enrichment {

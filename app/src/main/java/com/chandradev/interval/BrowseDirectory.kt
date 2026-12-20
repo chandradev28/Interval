@@ -51,20 +51,23 @@ internal fun BrowseDirectory(kind: Directory, library: Library, lift: PosterLift
         } else if (id != 0) {
             BrowseResults(BrowseQuery(kind, id, market), name, library, lift, onOpen, active) { id = 0 }
         } else state.SaveableStateProvider("directory") {
-            if (kind == Directory.Year || kind == Directory.Genre) ArtDirectory(kind, back, choose)
+            if (kind == Directory.Year || kind == Directory.Genre) ArtDirectory(kind, library, back, choose)
             else BrandDirectory(kind, library, active, back, choose)
         }
     }
 }
 
 @Composable
-private fun ArtDirectory(kind: Directory, back: () -> Unit, choose: (BrowseOption) -> Unit) {
+private fun ArtDirectory(kind: Directory, library: Library, back: () -> Unit, choose: (BrowseOption) -> Unit) {
     val list = rememberLazyListState()
     BindCollectionScroll(list)
     val years = kind == Directory.Year
-    val rows = remember(kind) {
+    val rows = remember(kind, library.content.kinds) {
         (if (years) (LocalDate.now().year downTo 1888).map { BrowseOption(it, it.toString()) }
-        else browseGenres.map { BrowseOption(it.key, it.value) }).chunked(2)
+        else browseGenres.filterKeys { genre ->
+                (genre !in 10762..10767 || true in library.content.kinds) &&
+                    (genre != 10770 || false in library.content.kinds)
+            }.map { BrowseOption(it.key, it.value) }).chunked(2)
     }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(56.dp), contentAlignment = Alignment.CenterStart) {
@@ -160,6 +163,12 @@ private fun BrandDirectory(kind: Directory, library: Library, active: Boolean, b
                 }
             }
         }
+        if (platform && library.watchMarkets.size > 1) LazyRow(
+            contentPadding = PaddingValues(16.dp, 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(library.watchMarkets) { code ->
+                FilterPill(countries.getValue(code), library.market == code) { library.selectMarket(code) }
+            }
+        }
         if (alphabetical && term.isEmpty()) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(('A'..'Z').map { it.toString() } + "#") { item ->
@@ -177,7 +186,7 @@ private fun BrandDirectory(kind: Directory, library: Library, active: Boolean, b
         var issue by remember(term, letter, showIndex) { mutableStateOf(false) }
         var busy by remember { mutableStateOf(false) }
         var previous by rememberSaveable { mutableStateOf("$term/$letter/$showIndex") }
-        LaunchedEffect(term, letter, showIndex, page, retry, api.revision, library.market) {
+        LaunchedEffect(term, letter, showIndex, page, retry, api.revision, library.market, library.content.kinds, library.servicesFor(library.market, false), library.guideProviders) {
             val current = "$term/$letter/$showIndex"
             if (previous != current) { list.scrollToItem(0); previous = current }
             if (!platform && !showIndex) return@LaunchedEffect
@@ -186,8 +195,11 @@ private fun BrandDirectory(kind: Directory, library: Library, active: Boolean, b
             try {
                 if (term.isNotEmpty()) delay(260)
                 if (platform) {
-                    val brands = api.platforms(false, false, library.market) + api.platforms(true, false, library.market)
-                    options = brands.distinctBy { it.id }.take(20).filter { it.label.contains(term, true) }
+                    options = emptyList()
+                    val brands = library.content.kinds.flatMap { api.platforms(it, false, library.market) }
+                    val favorites = library.content.kinds.flatMap { library.servicesFor(library.market, it) }
+                    options = brands.distinctBy { it.id }.sortedByDescending { it.id in favorites }
+                        .filter { it.label.contains(term, true) }.take(20)
                 } else {
                     val batch = api.directoryIndex.page(kind, letter, term, page * 60)
                     options = if (page == 0) batch else options + batch

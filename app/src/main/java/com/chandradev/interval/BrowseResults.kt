@@ -57,14 +57,20 @@ private fun BrowseQuery.description(name: String): String {
 internal fun BrowseResults(base: BrowseQuery, name: String, library: Library, lift: PosterLift,
     onOpen: OpenTitle, active: Boolean, back: () -> Unit) {
     val api = LocalConnections.current
-    var type by rememberSaveable { mutableStateOf(base.types.first()) }
+    val types = library.content.tabs.map { BrowseType.entries[it] }.filter { it in base.types }
+        .filter { it != BrowseType.All || library.content.kinds.size > 1 }
+    if (types.isEmpty()) {
+        PageHeader(name, back)
+        return
+    }
+    var type by rememberSaveable(types) { mutableStateOf(types.first()) }
     var sort by rememberSaveable { mutableStateOf(BrowseSort.Popular) }
     var ascending by rememberSaveable { mutableStateOf(false) }
     var rating by rememberSaveable { mutableIntStateOf(0) }
     var mature by rememberSaveable { mutableStateOf(false) }
     var hideWatched by rememberSaveable { mutableStateOf(false) }
     var columns by rememberSaveable { mutableIntStateOf(3) }
-    val query = base.copy(type = type, sort = sort, ascending = ascending, rating = rating, mature = mature)
+    val query = base.copy(type = type.takeIf { it in types } ?: types.first(), sort = sort, ascending = ascending, rating = rating, mature = mature)
     val brandKey = "${base.kind}/${base.id}"
     val brand = base.kind == Directory.Network || base.kind == Directory.Studio
     val list = rememberLazyListState()
@@ -120,7 +126,7 @@ internal fun BrowseResults(base: BrowseQuery, name: String, library: Library, li
             }
         }
         item("controls") {
-            BrowseControls(query, columns, hideWatched, { type = it }, { order, direction ->
+            BrowseControls(query, types, columns, hideWatched, { type = it }, { order, direction ->
                 sort = order
                 ascending = direction
             }, { columns = it }, { rating = it }, { mature = it }, { hideWatched = it })
@@ -173,7 +179,7 @@ private enum class BrowseMenu { Type, Sort, Direction, Filters, Size }
 
 @Composable
 private fun BrowseControls(
-    query: BrowseQuery, columns: Int, hideWatched: Boolean, setType: (BrowseType) -> Unit,
+    query: BrowseQuery, types: List<BrowseType>, columns: Int, hideWatched: Boolean, setType: (BrowseType) -> Unit,
     setSort: (BrowseSort, Boolean) -> Unit, setSize: (Int) -> Unit, setRating: (Int) -> Unit,
     setMature: (Boolean) -> Unit, setUnseen: (Boolean) -> Unit
 ) {
@@ -182,12 +188,12 @@ private fun BrowseControls(
     val close = { menu = null }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        MenuAnchor(menu == BrowseMenu.Type, query.types.size, close, {
+        MenuAnchor(menu == BrowseMenu.Type, types.size, close, {
             ControlPill("Show ${query.type.label}", { menu = BrowseMenu.Type }) {
                 Icon(query.type.symbol(), null, Modifier.size(16.dp), tint = sun)
             }
         }) {
-            query.types.forEach { type ->
+            types.forEach { type ->
                 MenuChoice(type.label, query.type == type, type.symbol(), when (type) {
                     BrowseType.All -> sun
                     BrowseType.Movies -> movieColor

@@ -150,7 +150,11 @@ private fun Interval(
                     CompositionLocalProvider(LocalContentColor provides if (themed) pageText else Color.White) {
                         Box(if (settings) Modifier.clearAndSetSemantics {} else Modifier) {
                             holder.SaveableStateProvider(section.name) {
-                                if (section == Section.Home) {
+                                if (library.content.kinds.isEmpty() || (section == Section.Guide && true !in library.content.kinds)) {
+                                    Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                        GlassButton({ navigate(Section.Settings) }) { Text("Choose what you track in Content") }
+                                    }
+                                } else if (section == Section.Home) {
                                     TrackerHome(library, navigate, open, browse)
                                 } else if (section == Section.Profile) {
                                     ProfilePage(library, foreground, open)

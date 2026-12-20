@@ -36,7 +36,16 @@ internal fun LocalDate.shortDay(): String = format(DateTimeFormatter.ofPattern("
 
 @Composable
 internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: OpenTitle, browse: (String) -> Unit) {
-    var type by rememberSaveable { mutableIntStateOf(0) }
+    val kinds = library.content.kinds
+    if (kinds.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            GlassButton({ navigate(Section.Settings) }) { Text("Choose what you track in Content") }
+        }
+        return
+    }
+    var selectedType by rememberSaveable { mutableIntStateOf(0) }
+    val type = selectedType.takeIf { it in library.content.tabs } ?: 0
+    val preferShows = if (type == 0) kinds.first() else type == 2
     val connections = LocalConnections.current
     val list = rememberLazyListState()
     val dock = LocalDockScroll.current
@@ -54,12 +63,27 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
             runCatching { LocalDate.parse(date, DateTimeFormatter.ofPattern("MMM d, uuuu", Locale.ENGLISH)) }.getOrNull()
         } })
     val recommendation = rememberResults(if (tracked.isEmpty())
-        Discover(tv = type == 2, shelf = if (type == 2) HomeShelf.Series else HomeShelf.Films) else null)
+        Discover(tv = preferShows, shelf = if (preferShows) HomeShelf.Series else HomeShelf.Films) else null)
     val hero = queue.firstOrNull() ?: recent.firstOrNull() ?: recommendation?.titles?.firstOrNull()
     SideEffect { dock.feature = hero }
     val day = LocalDate.now()
-    val futureFilms = tracked.filter { !it.series && it.releaseDay()?.let { d -> d >= day } == true }
-        .map { it to it.releaseDay()!! }
+    val policy = library.releasePolicy
+    val films = tracked.filterNot { it.series }
+    var dates by remember(policy, connections.releaseCache.revision) { mutableStateOf(emptyMap<String, FilmDates>()) }
+    var checkingMovies by remember { mutableStateOf(false) }
+    var missingDates by remember { mutableStateOf(false) }
+    LaunchedEffect(films.map { it.id }, policy, connections.revision, connections.releaseCache.revision) {
+        checkingMovies = connections.enabled(Provider.TMDB) && films.isNotEmpty()
+        missingDates = false
+        if (checkingMovies) {
+            missingDates = connections.loadFilmDates(films, policy) { dates = dates + it } > 0
+            checkingMovies = false
+        }
+    }
+    val futureFilms = films.flatMap { film ->
+        val info = dates[film.id] ?: FilmDates(film.releaseDay(), null, null)
+        info.events(film).filter { it.day >= day }
+    }
     val shows = tracked.filter { it.series && it.tmdbId != null }
     var next by remember { mutableStateOf(emptyList<Pair<Title, LocalDate>>()) }
     var loading by remember { mutableStateOf(false) }
@@ -84,7 +108,9 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
         }
         loading = false
     }
-    val releases = (futureFilms + next.filter { it.first in shows }).sortedBy { it.second }
+    val releases = (futureFilms + next.filter { it.first in shows }.map {
+        Release(it.first, it.second, ReleaseKind.Episode, "")
+    }).sortedBy { it.day }
     Box(Modifier.fillMaxSize().background(pageColor)) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 190.dp)) {
             item {
@@ -101,10 +127,11 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
                 Row(Modifier.padding(start = 6.dp, top = 16.dp, bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     val icons = listOf(Icons.Rounded.GridView, Icons.Rounded.Theaters, Icons.Rounded.LiveTv)
-                    listOf("All","Movies","Shows").forEachIndexed { i, label ->
+                    library.content.tabs.forEach { i ->
+                        val label = listOf("All", "Movies", "Shows")[i]
                         val tint = when (i) { 1 -> movieColor; 2 -> showColor; else -> pageText }
                         Row(Modifier.actionSurface(pill, if (type == i) tint.copy(if (i == 0) .25f else .58f) else cardColor)
-                            .border(1.dp, Color.White.copy(.14f), pill).clickable { type = i }
+                            .border(1.dp, Color.White.copy(.14f), pill).clickable { selectedType = i }
                             .padding(horizontal = 13.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(icons[i], null, Modifier.size(17.dp))
@@ -113,7 +140,7 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
                     }
                 }
             }
-            for (tv in listOf(false, true)) {
+            for (tv in kinds) {
                 val group = queue.filter { it.series == tv }
                 if (type != 0 && tv != (type == 2)) continue
                 item(if (tv) "shows" else "movies") {
@@ -125,7 +152,7 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
                         val cardWidth = minOf(510.dp, maxWidth - 12.dp)
                         LazyRow(contentPadding = PaddingValues(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             items(group, key = { it.id }) { work ->
-                                LandscapeCard(work, Modifier.width(cardWidth), onOpen, work.year.takeIf { it > 0 }?.toString()) {
+                                LandscapeCard(work, Modifier.width(cardWidth), onOpen, dates[work.id]?.theatrical?.year?.toString() ?: work.year.takeIf { it > 0 }?.toString()) {
                                     library.record(work.id, library.progress(work).markAll(work.facts, true, today()))
                                 }
                             }
@@ -139,12 +166,15 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Rounded.EventBusy, null, Modifier.size(49.dp), tint = Color.Gray)
                     Spacer(Modifier.height(18.dp))
-                    Text(when { loading -> "Checking releases"; failed -> "Schedule unavailable"; else -> "Nothing Scheduled" },
+                    Text(when { loading || checkingMovies -> "Checking releases"; failed || missingDates -> "Schedule unavailable"; else -> "Nothing Scheduled" },
                         fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
-                    Text(when { loading -> "Checking your shows…"; failed -> "Open Calendar to retry."; else -> "No upcoming releases." },
+                    Text(when { loading || checkingMovies -> "Checking your library…"; failed || missingDates -> "Open Calendar to retry."; else -> "No upcoming releases." },
                         fontSize = 19.sp, color = Color.Gray)
                 } else LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 6.dp)) {
-                    items(releases) { (work, date) -> LandscapeCard(work, Modifier.width(210.dp), onOpen, date.shortDay()) }
+                    items(releases) { event ->
+                        val prefix = if (event.info.isBlank()) "" else "Digital · "
+                        LandscapeCard(event.title, Modifier.width(210.dp), onOpen, prefix + event.day.shortDay())
+                    }
                 }
             }
             item {

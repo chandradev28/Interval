@@ -18,12 +18,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 
-internal val regions = linkedMapOf(
-    "IN" to "India", "US" to "United States", "GB" to "United Kingdom", "AU" to "Australia",
-    "BR" to "Brazil", "CA" to "Canada", "FR" to "France", "DE" to "Germany", "ID" to "Indonesia",
-    "IT" to "Italy", "JP" to "Japan", "MX" to "Mexico", "NZ" to "New Zealand", "PH" to "Philippines",
-    "SG" to "Singapore", "ZA" to "South Africa", "KR" to "South Korea", "ES" to "Spain", "AE" to "United Arab Emirates"
-)
+internal val regions get() = countries
 
 internal val metadataLanguages = linkedMapOf(
     "en-US" to "English", "hi-IN" to "Hindi", "bn-IN" to "Bengali", "gu-IN" to "Gujarati",
@@ -35,56 +30,6 @@ internal val metadataLanguages = linkedMapOf(
 
 internal fun regionalServices(services: List<Service>, market: String): List<Service> =
     (shortlist(services, market) + services.map { it.copy(market = market) }).distinctBy { it.id }.take(20)
-
-@Composable
-internal fun ProviderPreferences(library: Library, guideOnly: Boolean = false, integrations: () -> Unit) {
-    val api = LocalConnections.current
-    val region = library.market
-    val shows = guideOnly || library.homeShows
-    val chosen = if (guideOnly) library.guideProviders else library.providers
-    val choose: (List<Int>) -> Unit = { if (guideOnly) library.chooseGuideProviders(it) else library.chooseServices(it) }
-    var choices by remember(region, shows) { mutableStateOf(emptyList<Service>()) }
-    var retry by remember { mutableIntStateOf(0) }
-    var loading by remember { mutableStateOf(true) }
-    var issue by remember { mutableStateOf(false) }
-    if (guideOnly) SettingsHint("Select services for TV Guide in ${regions[region]}. These choices are shared with the Shows filter in Explore.")
-    else SettingsHint("Choose services to filter Explore in ${regions[region]}. Services selected under Shows also appear in TV Guide. Select All services to clear the filter.")
-    if (!api.enabled(Provider.TMDB)) {
-        SettingsGroup("Connect a source") {
-            SettingsLink(Icons.Rounded.Extension, "Integrations", accentText, true, integrations)
-        }
-        return
-    }
-    LaunchedEffect(region, shows, retry, api.revision) {
-        loading = true
-        issue = false
-        try {
-            val type = if (shows) "tv" else "movie"
-            val res = api.query("watch/providers/$type?watch_region=$region&language=en-US")
-            choices = regionalServices(res.rows("results").mapNotNull { it.service() }, region)
-        } catch (e: CancellationException) { throw e } catch (_: Exception) {
-            issue = true
-        } finally { loading = false }
-    }
-    if (!guideOnly) SettingsGroup("Explore") {
-        SettingsOption("Movies", !shows) { library.chooseHomeShows(false) }
-        SettingsOption("Shows", shows) { library.chooseHomeShows(true) }
-    }
-    SettingsGroup("Services") {
-        SettingsOption(if (guideOnly) "No extra services" else "All services", chosen.isEmpty()) { choose(emptyList()) }
-        choices.forEach { item ->
-            val selected = item.id in chosen
-            SettingsOption(item.name, selected, {
-                AsyncImage(item.logo, null, Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)))
-            }) {
-                choose(if (selected) chosen - item.id else chosen + item.id)
-            }
-        }
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = accentText)
-        else if (issue) SettingsLink(Icons.Rounded.Refresh, "Retry", accentText, true) { retry++ }
-        else if (choices.isEmpty()) SettingsHint("No services listed for this region.")
-    }
-}
 
 private enum class Launcher(val drawable: Int) {
     Classic(R.drawable.interval), Solar(R.drawable.interval_solar),

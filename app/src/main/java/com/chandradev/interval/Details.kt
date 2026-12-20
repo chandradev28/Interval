@@ -89,15 +89,17 @@ internal fun DetailStack(initial: DetailPage, library: Library, dismiss: () -> U
 private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
     navigate: (Section) -> Unit, open: (Title) -> Unit, person: (Actor) -> Unit, studio: (Studio) -> Unit,
     franchise: (MovieCollection) -> Unit) {
-    val live = rememberEnrichment(base, library.market, library.contentLanguage)
+    val live = rememberEnrichment(base, library.releaseRegion, library.contentLanguage)
     val tmdb = live.data[Provider.TMDB]
     val tvdb = live.data[Provider.TVDB]
-    val title = tmdb?.title ?: base
+    val original = tmdb?.title ?: base
     val guide = tmdb?.guide
+    val regional = guide?.releases?.dates(library.releasePolicy)
+    val title = remember(original, regional) { original.regionalDate(regional?.theatrical) }
     val facts = title.facts
     LaunchedEffect(title) {
         withFrameNanos { }
-        library.rememberTitle(title)
+        library.rememberTitle(original)
     }
     val ratings = live.data[Provider.MDBLIST]?.ratings.orEmpty()
     val trailers = guide?.trailers.orEmpty()
@@ -249,7 +251,7 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                                         for ((source, value) in ratings) if (!containsKey(source)) put(source, value)
                                     }
                                 }
-                                FactPanel(title, tmdb?.originalTitle, guide, scores, library.market, studio)
+                                FactPanel(title, tmdb?.originalTitle, guide, scores, library, regional, studio)
                                 live.data[Provider.MDBLIST]?.awards?.let { Awards(it, facts.imdb) }
                                 if (guide != null) {
                                     ReviewRail(guide.reviews)

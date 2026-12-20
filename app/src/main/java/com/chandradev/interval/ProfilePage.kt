@@ -30,8 +30,13 @@ private enum class Panel(val label: String, val icon: Int = 0) {
     IconsPage("App Icons", R.drawable.setting_icons), Details("Details Screen", R.drawable.setting_details),
     Languages("Languages", R.drawable.setting_languages), Providers("Watch Providers", R.drawable.setting_providers),
     Networks("TV Networks", R.drawable.setting_network), Region("Region", R.drawable.setting_region),
+    Countries("Watch Provider Countries"), FavoriteServices("Favorite Watch Providers"),
+    ReleaseCountry("Release Date Region"), DigitalCountry("Digital Release Fallback"),
     Guide("TV Guide"), GuideProviders("Watch Providers"), Integrations("Integrations"), Misc("Miscellaneous")
 }
+
+private val Panel.largeHeading get() = this in setOf(Panel.Content, Panel.Region, Panel.Providers,
+    Panel.FavoriteServices, Panel.GuideProviders, Panel.ReleaseCountry, Panel.DigitalCountry, Panel.Countries)
 
 @Composable
 internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section) -> Unit) {
@@ -43,6 +48,8 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
         when (page) {
             Panel.Root -> back()
             Panel.GuideProviders -> page = Panel.Guide
+            Panel.Countries, Panel.FavoriteServices -> page = Panel.Providers
+            Panel.ReleaseCountry, Panel.DigitalCountry -> page = Panel.Region
             else -> page = Panel.Root
         }
     }
@@ -58,7 +65,7 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
                     Icon(if (root || page == Panel.Misc) Icons.Rounded.Close else Icons.Rounded.ChevronLeft, if (root) "Close" else "Back",
                         Modifier.size(28.dp), tint = accentText)
                 }
-                Text(if (page == Panel.Misc) "Settings" else page.label, Modifier.align(Alignment.Center), fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                if (!page.largeHeading) Text(if (page == Panel.Misc) "Settings" else page.label, Modifier.align(Alignment.Center), fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
             }
             AnimatedContent(page, modifier = Modifier.weight(1f), transitionSpec = {
                 val step = if (targetState == Panel.Root) -1 else 1
@@ -67,7 +74,24 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
                     (fadeOut(tween(ms)) + slideOutHorizontally(tween(ms)) { -step * it / 7 })
             }, label = "Settings panel") { panel ->
                 holder.SaveableStateProvider(panel.name) {
-                    if (panel == Panel.Networks) {
+                    if (panel.largeHeading) {
+                        ProvideTextStyle(LocalTextStyle.current.copy(fontFamily = outfit, letterSpacing = (-.15).sp)) {
+                            when (panel) {
+                                Panel.Content -> ContentPreferences(library, { posters = true }, navigate)
+                                Panel.Countries -> CountryPicker(library, MarketPage.Streaming, leave)
+                                Panel.ReleaseCountry -> CountryPicker(library, MarketPage.Release, leave)
+                                Panel.DigitalCountry -> CountryPicker(library, MarketPage.Digital, leave)
+                                Panel.FavoriteServices, Panel.GuideProviders ->
+                                    ProviderPreferences(library, panel == Panel.GuideProviders) { page = Panel.Integrations }
+                                else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                                    .padding(horizontal = 16.dp).padding(bottom = 28.dp)) {
+                                    if (panel == Panel.Region) RegionPreferences(library) {
+                                        page = if (it == MarketPage.Release) Panel.ReleaseCountry else Panel.DigitalCountry
+                                    } else WatchPreferences(library, { page = Panel.Countries }, { page = Panel.FavoriteServices })
+                                }
+                            }
+                        }
+                    } else if (panel == Panel.Networks) {
                         FavoriteNetworks(library, leave)
                     } else if (panel == Panel.Integrations) {
                         ProviderPage(connections)
@@ -89,17 +113,6 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
                                     SettingsLink(Icons.Rounded.MoreHoriz, "Miscellaneous", Color(0xff93949e), last = true) { page = Panel.Misc }
                                 }
                             }
-                            Panel.Content -> {
-                                SettingsGroup("Display") {
-                                    SettingsLink(Icons.Rounded.Movie, "Posters", movieColor) { posters = true }
-                                    Preference("Hide watched in discovery", library.hideWatched, library::toggleHideWatched)
-                                }
-                                SettingsGroup("Your library") {
-                                    SettingsLink(Icons.Rounded.Bookmark, "Watchlist", movieColor) { navigate(Section.Watchlist) }
-                                    SettingsLink(Icons.Rounded.CheckCircle, "Watched", Color(0xff1dbf8e)) { navigate(Section.Watched) }
-                                    SettingsLink(Icons.Rounded.Favorite, "Favorites", showColor, last = true) { navigate(Section.Favorites) }
-                                }
-                            }
                             Panel.Details -> SettingsGroup("Movies and shows") {
                                 Preference("Show audience scores", library.showScores, library::toggleScores)
                                 SettingsRule()
@@ -115,7 +128,6 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
                                     }
                                 }
                             }
-                            Panel.Providers -> ProviderPreferences(library) { page = Panel.Integrations }
                             Panel.Guide -> {
                                 SettingsGroup("Days to show") {
                                     SettingsOption("Sunday to Saturday", !library.guideMonday) { library.chooseGuideMonday(false) }
@@ -130,18 +142,6 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
                                 }
                                 SettingsHint("The guide includes your favorite networks and services selected under Shows. Times are local. TBA means the air time is unknown. Streaming availability may differ from the original air date.")
                             }
-                            Panel.GuideProviders -> ProviderPreferences(library, guideOnly = true) { page = Panel.Integrations }
-                            Panel.Networks -> Unit
-                            Panel.Region -> {
-                                SettingsHint("Your region determines streaming availability, release listings and age ratings. Changing it clears your provider filters.")
-                                SettingsGroup("Region") {
-                                    regions.forEach { (code, name) ->
-                                        SettingsOption(name, library.market == code) {
-                                            if (library.market != code) library.chooseServices(emptyList(), code)
-                                        }
-                                    }
-                                }
-                            }
                             Panel.Misc -> {
                                 MiscellaneousSettings(library)
                                 SettingsGroup("General") {
@@ -152,7 +152,7 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
                                 }
                                 SettingsHint("Interval 0.11.0  ·  Saved on this device")
                             }
-                            Panel.Integrations -> Unit
+                            else -> Unit
                         }
                     }
                 }
@@ -182,7 +182,7 @@ internal fun SettingsGroup(label: String, content: @Composable ColumnScope.() ->
 
 @Composable
 internal fun SettingsHint(message: String) {
-    Text(message, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), fontSize = 14.sp, lineHeight = 19.sp, color = pageMuted)
+    Text(message, Modifier.padding(horizontal = 20.dp, vertical = 9.dp), fontSize = 13.sp, lineHeight = 17.sp, color = pageMuted)
 }
 
 @Composable
@@ -245,7 +245,7 @@ private fun AppearancePicker(library: Library) {
 }
 
 @Composable
-private fun Preference(label: String, enabled: Boolean, toggle: () -> Unit) {
+internal fun Preference(label: String, enabled: Boolean, toggle: () -> Unit) {
     Row(Modifier.fillMaxWidth().toggleable(enabled, role = Role.Switch) { toggle() }
         .heightIn(min = 58.dp).padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

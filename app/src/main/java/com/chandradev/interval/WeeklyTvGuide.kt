@@ -45,7 +45,9 @@ internal fun WeeklyTvGuide(library: Library, onOpen: OpenTitle, settings: () -> 
         favoriteNetworkGroups(library.pinnedBrands, null, "Selected", library::networkLabel)["Selected"].orEmpty()
     }
     val providers = library.guideProviders
-    val configured = networks.isNotEmpty() || providers.isNotEmpty()
+    val otherMarkets = (library.watchMarkets - library.market).associateWith { library.servicesFor(it, true) }
+        .filterValues { it.isNotEmpty() }
+    val configured = networks.isNotEmpty() || providers.isNotEmpty() || otherMarkets.isNotEmpty()
     var today by remember { mutableStateOf(LocalDate.now()) }
     var refresh by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
@@ -61,12 +63,12 @@ internal fun WeeklyTvGuide(library: Library, onOpen: OpenTitle, settings: () -> 
     var epoch by rememberSaveable(today, library.guideMonday) { mutableLongStateOf(today.toEpochDay()) }
     val day = days.find { it.toEpochDay() == epoch } ?: days.first()
     val market = library.market
-    val schedule = remember(days, networks, providers, market, api.revision, ZoneId.systemDefault(), refresh) {
-        GuideSchedule(networks, providers, market, api.enabled(Provider.MDBLIST), api::query) {
+    val schedule = remember(days, networks, providers, otherMarkets, market, api.revision, ZoneId.systemDefault(), refresh) {
+        GuideSchedule(networks, providers, market, api.enabled(Provider.MDBLIST), api::query, otherMarkets) {
             api.showDates(it, days.first(), days.last())
         }
     }
-    var result by remember(day, networks, providers, market, api.revision) { mutableStateOf<GuideDay?>(null) }
+    var result by remember(day, networks, providers, otherMarkets, market, api.revision) { mutableStateOf<GuideDay?>(null) }
     var loading by remember(day, schedule) { mutableStateOf(connected && configured) }
     LaunchedEffect(schedule, day) {
         if (!connected || !configured) return@LaunchedEffect
@@ -109,7 +111,7 @@ internal fun WeeklyTvGuide(library: Library, onOpen: OpenTitle, settings: () -> 
                         }
                         data != null -> {
                             if (data.empty > 0) {
-                                val noun = if (providers.isEmpty()) "favorite network" else "selected service"
+                                val noun = if (providers.isEmpty() && otherMarkets.isEmpty()) "favorite network" else "selected service"
                                 val label = if (data.empty == 1) "$noun has" else "${noun}s have"
                                 Text("${data.empty} $label nothing on this day.", fontSize = 13.sp, color = pageMuted)
                             }

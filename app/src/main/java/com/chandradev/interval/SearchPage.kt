@@ -55,7 +55,7 @@ internal fun GlassSearchField(query: String, hint: String, modifier: Modifier, c
     val tint by animateColorAsState(if (focused) Color(0xff2b2b2d) else charcoal,
         label = "Search surface")
     BasicTextField(query, change, singleLine = true,
-        textStyle = TextStyle(fontSize = 15.sp, fontFamily = outfit, color = Color.White),
+        textStyle = TextStyle(fontSize = 15.sp, fontFamily = LocalTextStyle.current.fontFamily, color = Color.White),
         cursorBrush = SolidColor(sun),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),

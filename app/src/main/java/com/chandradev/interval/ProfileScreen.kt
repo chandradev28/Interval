@@ -80,11 +80,11 @@ internal fun ProfilePage(library: Library, clock: ForegroundClock, onOpen: OpenT
         }
         item("totals") {
             CompositionLocalProvider(LocalContentColor provides Color.White) {
-                ProfileStats(clock, if (yearly) summary.yearly else summary.overall, today.year,
+                ProfileStats(clock, library.content.kinds, if (yearly) summary.yearly else summary.overall, today.year,
                     yearly, library.reduceMotion) { yearly = it }
             }
         }
-        item("picks") {
+        if (false in library.content.kinds) item("picks") {
             ShapedMe(library) { spot = it }
         }
         item("recent") {
@@ -197,8 +197,8 @@ private fun ProfileIdentity(library: Library, summary: ProfileSummary, today: Lo
         }
     }
     Row(Modifier.padding(start = 16.dp, top = 16.dp, bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CountBadge(library.liked.size, "like") { activity("Likes") }
-        CountBadge(library.favorites.size, "favorite") { activity("Favorites") }
+        CountBadge(library.titles.count { it.id in library.liked }, "like") { activity("Likes") }
+        CountBadge(library.titles.count { it.id in library.favorites }, "favorite") { activity("Favorites") }
     }
     if (edit) {
         var draft by rememberSaveable { mutableStateOf(library.displayName) }
@@ -297,7 +297,7 @@ private fun ActivityCalendar(counts: Map<LocalDate, Int>, today: LocalDate, clos
 }
 
 @Composable
-private fun ProfileStats(clock: ForegroundClock, counts: WatchTotals, year: Int, yearly: Boolean,
+private fun ProfileStats(clock: ForegroundClock, kinds: List<Boolean>, counts: WatchTotals, year: Int, yearly: Boolean,
     reduced: Boolean, choose: (Boolean) -> Unit) {
     val period = year.takeIf { yearly }
     var time by remember(period) { mutableStateOf(durationText(clock.millis(period))) }
@@ -329,7 +329,7 @@ private fun ProfileStats(clock: ForegroundClock, counts: WatchTotals, year: Int,
                 fontWeight = FontWeight.SemiBold, lineHeight = 32.sp)
         }
         Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            listOf(false, true).forEach { tv ->
+            kinds.forEach { tv ->
                 Column(Modifier.weight(1f).background(androidx.compose.ui.graphics.lerp(Color.Black, if (tv) showColor else movieColor, .15f),
                     profileCorner).heightIn(min = 96.dp).padding(horizontal = 14.dp, vertical = 10.dp)) {
                     Icon(if (tv) Icons.Rounded.LiveTv else Icons.Rounded.Theaters, null,

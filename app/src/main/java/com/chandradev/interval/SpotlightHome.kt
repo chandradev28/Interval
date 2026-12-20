@@ -65,77 +65,98 @@ internal fun SpotlightHome(library: Library, lift: PosterLift, onOpen: OpenTitle
         dock.homeList = list
         onDispose { if (dock.homeList === list) dock.homeList = null }
     }
+    val enabled = library.content.visible
+    val kinds = library.content.kinds
+    val personal = Tile.Personal in enabled
     val rows = linkedMapOf<HomeShelf, Results>()
-    for (shelf in HomeShelf.entries) {
+    val requested = enabled.mapNotNull { it.shelf } + if (personal || enabled.any { it.directory != null })
+        kinds.map { if (it) HomeShelf.Series else HomeShelf.Films } else emptyList()
+    for (shelf in requested.distinct()) {
         val data = key(shelf.name) {
-            rememberResults(Discover(tv = shelf.shows, shelf = shelf, market = library.market))
+            rememberResults(Discover(tv = shelf.shows, shelf = shelf, market = library.releaseRegion))
         }
         if (data != null) rows[shelf] = data
     }
-    val films = rows[HomeShelf.Films]?.titles.orEmpty()
-    val shows = rows[HomeShelf.Series]?.titles.orEmpty()
-    val features = remember(films, shows) { spotlightTitles(films, shows) }
-    val shelves = rows.toList()
     val artwork = rows.values.flatMap { it.titles.take(6) }.filter { it.poster.isNotEmpty() }.distinctBy { it.id }
+    val picks = if (personal) kinds.map { tv ->
+        val taste = key(tv) { rememberTaste(library, tv) }
+        val candidates = rows[if (tv) HomeShelf.Series else HomeShelf.Films]?.titles.orEmpty()
+        rankedPicks(candidates, taste, library.watched + library.disliked)
+    } else emptyList()
+    val features = remember(picks) { spotlightTitles(picks.getOrNull(0).orEmpty(), picks.getOrNull(1).orEmpty()) }
     LazyColumn(Modifier.fillMaxSize().background(pageColor), state = list,
         contentPadding = PaddingValues(bottom = 186.dp)) {
-        item("feature") {
-            if (features.isNotEmpty()) CompositionLocalProvider(LocalContentColor provides Color.White) {
+        if (enabled.firstOrNull() != Tile.Personal) item("inset") { Spacer(Modifier.statusBarsPadding().height(16.dp)) }
+        if (enabled.isEmpty()) item {
+            GlassButton({ navigate(Section.Settings) }, Modifier.padding(16.dp)) { Text("Choose sections in Content") }
+        }
+        for (tile in enabled) item(tile.name) {
+            val shelf = tile.shelf
+            val kind = tile.directory
+            when {
+                tile == Tile.Personal -> {
+                    if (features.isNotEmpty()) CompositionLocalProvider(LocalContentColor provides Color.White) {
                 Spotlight(features, library.reduceMotion, onOpen)
             }
-            else Box(Modifier.fillMaxWidth().statusBarsPadding().height(160.dp), contentAlignment = Alignment.Center) {
-                if (rows.values.any { it.loading }) CircularProgressIndicator(color = sun)
-                else GlassButton({ rows.values.forEach { it.retry() } }) { Text("Reload Home") }
-            }
-        }
-        items(shelves, key = { "shelf-${it.first.name}" }) { (shelf, data) ->
-            Row(Modifier.padding(start = 16.dp).clickable { browse(shelf.name) }.heightIn(min = 44.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(shelf.label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                Icon(Icons.Rounded.ChevronRight, "View all", Modifier.size(20.dp), tint = Color.Gray)
-            }
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val fraction = when (library.posterSize) {
-                    PosterSize.Small -> .26f
-                    PosterSize.Medium -> .31f
-                    PosterSize.Large -> .345f
-                }
-                val width = minOf(maxWidth, 530.dp) * fraction
-                if (data.titles.isEmpty()) {
-                    Box(Modifier.fillMaxWidth().height(width * 1.5f), contentAlignment = Alignment.Center) {
+                    else Box(Modifier.fillMaxWidth().statusBarsPadding().height(160.dp), contentAlignment = Alignment.Center) {
                         when {
-                            data.loading -> CircularProgressIndicator(Modifier.size(24.dp), color = sun)
-                            data.message != null -> GlassButton(data::retry) { Text("Retry · ${shelf.label}") }
-                            else -> Text("No titles listed", color = pageMuted)
+                            rows.values.any { it.loading } -> CircularProgressIndicator(color = sun)
+                            rows.values.any { it.message != null } -> GlassButton({ rows.values.forEach { it.retry() } }) { Text("Reload Home") }
+                            else -> Text("No new picks today", color = pageMuted)
                         }
                     }
-                } else LazyRow(contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    itemsIndexed(data.titles, key = { _, t -> t.id }) { i, title ->
-                        val bounds = remember(title.id) { mutableStateOf(Rect.Zero) }
-                        val drag = if (library.reduceMotion) Modifier else Modifier.liftable("${shelf.name}-${title.id}", lift)
-                        Box(Modifier.width(width).aspectRatio(2f / 3f).posterBounds(bounds).then(drag)
-                            .clip(RoundedCornerShape(library.posterRadius.coerceIn(0, 10).dp))
-                            .semantics { contentDescription = title.name }
-                            .clickable { if (lift.card == null) onOpen(title, bounds.value) }) {
-                            Poster(title, Modifier.fillMaxSize(), RoundedCornerShape(library.posterRadius.coerceIn(0, 10).dp))
-                            if (title.poster.isBlank()) Text(title.name, Modifier.align(Alignment.BottomStart).padding(8.dp), fontSize = 13.sp)
-                            if (shelf == HomeShelf.Films || shelf == HomeShelf.Series) {
-                                Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Black.copy(.48f), .25f to Color.Transparent)))
-                                Text("${i+1}", Modifier.padding(start = 8.dp, top = 3.dp), fontWeight = FontWeight.Bold,
-                                    color = Color(0xffffcd7b), fontSize = 21.sp)
+                }
+                shelf != null -> rows[shelf]?.let { data ->
+                    Row(Modifier.padding(start = 16.dp).clickable { browse(shelf.name) }.heightIn(min = 44.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(shelf.label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        Icon(Icons.Rounded.ChevronRight, "View all", Modifier.size(20.dp), tint = Color.Gray)
+                    }
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val titles = data.titles.filterNot { library.hideWatched && it.id in library.watched }
+                        val fraction = when (library.posterSize) {
+                            PosterSize.Small -> .26f
+                            PosterSize.Medium -> .31f
+                            PosterSize.Large -> .345f
+                        }
+                        val width = minOf(maxWidth, 530.dp) * fraction
+                        if (titles.isEmpty()) {
+                            Box(Modifier.fillMaxWidth().height(width * 1.5f), contentAlignment = Alignment.Center) {
+                                when {
+                                    data.loading -> CircularProgressIndicator(Modifier.size(24.dp), color = sun)
+                                    data.message != null -> GlassButton(data::retry) { Text("Retry · ${shelf.label}") }
+                                    else -> Text(if (data.titles.isEmpty()) "No titles listed" else "All titles watched", color = pageMuted)
+                                }
+                            }
+                        } else LazyRow(contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            itemsIndexed(titles, key = { _, t -> t.id }) { i, title ->
+                                val bounds = remember(title.id) { mutableStateOf(Rect.Zero) }
+                                val drag = if (library.reduceMotion) Modifier else Modifier.liftable("${shelf.name}-${title.id}", lift)
+                                Box(Modifier.width(width).aspectRatio(2f / 3f).posterBounds(bounds).then(drag)
+                                    .clip(RoundedCornerShape(library.posterRadius.coerceIn(0, 10).dp))
+                                    .semantics { contentDescription = title.name }
+                                    .clickable { if (lift.card == null) onOpen(title, bounds.value) }) {
+                                    Poster(title, Modifier.fillMaxSize(), RoundedCornerShape(library.posterRadius.coerceIn(0, 10).dp))
+                                    if (title.poster.isBlank()) Text(title.name, Modifier.align(Alignment.BottomStart).padding(8.dp), fontSize = 13.sp)
+                                    if (shelf == HomeShelf.Films || shelf == HomeShelf.Series) {
+                                        Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Black.copy(.48f), .25f to Color.Transparent)))
+                                        Text("${i+1}", Modifier.padding(start = 8.dp, top = 3.dp), fontWeight = FontWeight.Bold,
+                                            color = Color(0xffffcd7b), fontSize = 21.sp)
+                                    }
+                                }
                             }
                         }
                     }
+                    Spacer(Modifier.height(23.dp))
                 }
+                kind != null -> {
+                    val images = List(4) { artwork.getOrNull((kind.ordinal * 4 + it) % artwork.size.coerceAtLeast(1))?.posterUrl }.filterNotNull()
+                    BrowseCard(kind, images, library, library.reduceMotion) { browse(kind.name) }
+                }
+                tile == Tile.Guide -> GuideCard { navigate(Section.Guide) }
             }
-            Spacer(Modifier.height(23.dp))
         }
-        items(Directory.entries.toList(), key = { "browse-${it.name}" }) { kind ->
-            val images = List(4) { artwork.getOrNull((kind.ordinal * 4 + it) % artwork.size.coerceAtLeast(1))?.posterUrl }.filterNotNull()
-            BrowseCard(kind, images, library, library.reduceMotion) { browse(kind.name) }
-        }
-        item { GuideCard { navigate(Section.Guide) } }
     }
 }
 
@@ -230,7 +251,8 @@ private fun BrowseCard(kind: Directory, posters: List<String>, library: Library,
             if (it.startsWith("Network/")) it.substringAfter('/').toIntOrNull() else null
         } else emptyList()
     }
-    val logos = if (branding || kind == Directory.Collection) previewImages(kind, library.market, pins) else emptyList()
+    val movieCollection = kind == Directory.Collection && false in library.content.kinds
+    val logos = if (branding || movieCollection) previewImages(kind, library.market, pins, library.content.kinds.firstOrNull() == true) else emptyList()
     val images = if (logos.size >= 3) logos.take(4) else posters
     Row(Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().height(96.dp)
         .clip(RoundedCornerShape(17.dp)).background(cardColor)
