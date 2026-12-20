@@ -48,7 +48,9 @@ jobs:
           "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/signature.txt"
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
           grep -E '^(package:|sdkVersion:|targetSdkVersion:|launchable-activity:)' "$RUNNER_TEMP/badging.txt"
-          grep -q '^launchable-activity:' "$RUNNER_TEMP/badging.txt"
+          # aapt badging can omit launcher aliases. Inspect the packaged manifest.
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$apk" > "$RUNNER_TEMP/manifest.xml"
+          python3 .github/scripts/check_launcher.py "$RUNNER_TEMP/manifest.xml"
           if [[ -n "${INTERVAL_PREVIEW_KEYSTORE:-}" ]]; then
             grep -Fq "package: name='com.chandradev.interval.preview'" "$RUNNER_TEMP/badging.txt"
             # apksigner labels certificates "Signer #1" or "V2 Signer:" depending on SDK version.
@@ -93,6 +95,6 @@ jobs:
           target: google_apis
           script: |
             adb install --no-streaming Interval-Preview.apk
-            adb shell am start -W -n com.chandradev.interval.preview/com.chandradev.interval.MainActivity
+            adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p com.chandradev.interval.preview
             sleep 5
             adb shell pidof com.chandradev.interval.preview
