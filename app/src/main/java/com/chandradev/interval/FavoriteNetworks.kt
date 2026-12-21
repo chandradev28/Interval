@@ -97,8 +97,9 @@ internal fun FavoriteNetworks(library: Library, back: () -> Unit) {
             (local + hits).distinctBy { it.id }
         }
     }
+    val networks = rememberDockBackdrop()
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 90.dp)) {
+        LazyColumn(Modifier.fillMaxSize().dockSource(networks), state = list, contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 90.dp)) {
             item("intro") {
                 Row(Modifier.fillMaxWidth().height(52.dp), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) {
@@ -145,8 +146,10 @@ internal fun FavoriteNetworks(library: Library, back: () -> Unit) {
                 }
             }
         }
-        NetworkSearch(query, Modifier.align(Alignment.BottomCenter).padding(horizontal = 28.dp, vertical = 12.dp)) {
-            query = it
+        CompositionLocalProvider(LocalGlassSource provides networks) {
+            NetworkSearch(query, Modifier.align(Alignment.BottomCenter).padding(horizontal = 28.dp, vertical = 12.dp)) {
+                query = it
+            }
         }
     }
 }

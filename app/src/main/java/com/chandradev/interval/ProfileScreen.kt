@@ -157,11 +157,12 @@ private fun ProfileIdentity(library: Library, summary: ProfileSummary, today: Lo
         }
     }
     val pick = { picker.launch(arrayOf("image/*")) }
+    val profileArt = rememberDockBackdrop()
     Box(Modifier.fillMaxWidth().height(316.dp)) {
-        Box(Modifier.fillMaxWidth().height(270.dp).background(Brush.verticalGradient(
+        Box(Modifier.fillMaxWidth().height(270.dp).dockSource(profileArt).background(Brush.verticalGradient(
             0f to sun.copy(.46f), .36f to sun.copy(.22f), 1f to pageColor)))
         Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 8.dp, end = 16.dp)) {
-            Box(Modifier.size(54.dp, 44.dp).actionSurface(pill, charcoal).clickable { menu = true },
+            Box(Modifier.size(54.dp, 44.dp).actionSurface(pill, charcoal, profileArt).clickable { menu = true },
                 contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.MoreHoriz, "Profile options", tint = sun)
             }

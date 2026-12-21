@@ -18,6 +18,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -39,6 +41,28 @@ private val Panel.largeHeading get() = this in setOf(Panel.Content, Panel.Region
     Panel.FavoriteServices, Panel.GuideProviders, Panel.ReleaseCountry, Panel.DigitalCountry, Panel.Countries)
 
 @Composable
+private fun SettingsSurface(content: @Composable () -> Unit) {
+    val light = !LocalNight.current
+    val backdrop = rememberDockBackdrop()
+    val movie = movieColor
+    val show = showColor
+    Surface(Modifier.fillMaxSize(), color = pageColor, contentColor = pageText) {
+        if (backdrop != null) {
+            val base = pageColor
+            Canvas(Modifier.fillMaxSize().dockSource(backdrop)) {
+                drawRect(base)
+                val intensity = if (light) .18f else .26f
+                drawRect(Brush.radialGradient(listOf(movie.copy(intensity), Color.Transparent),
+                    center = Offset(size.width * .94f, size.height * .19f), radius = size.width * .94f))
+                drawRect(Brush.radialGradient(listOf(show.copy(intensity * .8f), Color.Transparent),
+                    center = Offset(0f, size.height * .76f), radius = size.width * .86f))
+            }
+        }
+        CompositionLocalProvider(LocalGlassSource provides backdrop) { content() }
+    }
+}
+
+@Composable
 internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section) -> Unit) {
     var page by rememberSaveable { mutableStateOf(Panel.Root) }
     var posters by rememberSaveable { mutableStateOf(false) }
@@ -56,7 +80,7 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
     BackHandler(!root, leave)
     val holder = rememberSaveableStateHolder()
     val connections = LocalConnections.current
-    Surface(Modifier.fillMaxSize(), color = pageColor, contentColor = pageText) {
+    SettingsSurface {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
             if (page != Panel.Networks) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(52.dp), contentAlignment = Alignment.CenterStart) {
                 Box(Modifier.size(44.dp).actionSurface(pill, if (LocalNight.current) actionColor else Color.White)

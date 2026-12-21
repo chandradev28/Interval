@@ -70,57 +70,62 @@ internal fun SearchPage(library: Library, artwork: Title?, back: () -> Unit, onO
     SideEffect { dock.searchActive = editing }
     BackHandler(enabled = editing) { if (term.isEmpty()) back() else finish() }
     Box(Modifier.fillMaxSize().background(pageColor).imePadding()) {
-        if (term.isEmpty()) {
-            val firstShows = library.content.kinds.firstOrNull() == true
-            val featured = artwork?.takeIf { it.series in library.content.kinds }
-                ?: rememberResults(Discover(tv = firstShows, shelf = if (firstShows) HomeShelf.Series else HomeShelf.Films))?.titles?.firstOrNull()
-                ?: library.titles.firstOrNull { it.id in library.saved }
-            if (featured != null) CompositionLocalProvider(LocalContentColor provides Color.White) {
-                FeatureArtwork(featured, Modifier.fillMaxSize(), search = true)
+        val searchArt = rememberDockBackdrop()
+        Box(Modifier.fillMaxSize().dockSource(searchArt)) {
+            if (term.isEmpty()) {
+                val firstShows = library.content.kinds.firstOrNull() == true
+                val featured = artwork?.takeIf { it.series in library.content.kinds }
+                    ?: rememberResults(Discover(tv = firstShows, shelf = if (firstShows) HomeShelf.Series else HomeShelf.Films))?.titles?.firstOrNull()
+                    ?: library.titles.firstOrNull { it.id in library.saved }
+                if (featured != null) CompositionLocalProvider(LocalContentColor provides Color.White) {
+                    FeatureArtwork(featured, Modifier.fillMaxSize(), search = true)
+                }
+                else Box(Modifier.fillMaxSize().topGlow())
+            } else {
+                SearchResults(term, library, editing, back, finish, { title, bounds ->
+                    finish()
+                    onOpen(title, bounds)
+                }, { page ->
+                    finish()
+                    detail(page)
+                })
             }
-            else Box(Modifier.fillMaxSize().topGlow())
-        } else {
-            SearchResults(term, library, editing, back, finish, { title, bounds ->
-                finish()
-                onOpen(title, bounds)
-            }, { page ->
-                finish()
-                detail(page)
-            })
         }
         AnimatedVisibility(visibleState = entry, modifier = Modifier.align(Alignment.BottomCenter),
             enter = fadeIn(tween(duration)) + slideInVertically(tween(duration)) { it / 2 } +
                 scaleIn(tween(duration), initialScale = .86f, transformOrigin = TransformOrigin(.94f, .8f)),
             exit = fadeOut(tween(duration / 2)) + slideOutVertically(tween(duration / 2)) { it / 3 }) {
-            Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)) {
-                AnimatedVisibility(suggestions.isNotEmpty(),
-                    enter = fadeIn(tween(duration, duration / 2)) + slideInVertically(tween(duration)) { it / 3 },
-                    exit = fadeOut(tween(duration / 2))) {
-                    LazyRow(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(suggestions, key = { it }) { previous ->
-                            Row(Modifier.searchSurface(), verticalAlignment = Alignment.CenterVertically) {
-                                Row(Modifier.clickable {
-                                    query = previous
-                                    library.updateSearch(previous)
-                                    focus.clearFocus()
-                                    editing = false
-                                }.padding(start = 12.dp, top = 9.dp, bottom = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Rounded.History, null, Modifier.size(16.dp), tint = grey)
-                                    Text(previous, Modifier.padding(start = 6.dp).widthIn(max = 150.dp), color = Color.White,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+            CompositionLocalProvider(LocalGlassSource provides searchArt) {
+                Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)) {
+                    AnimatedVisibility(suggestions.isNotEmpty(),
+                        enter = fadeIn(tween(duration, duration / 2)) + slideInVertically(tween(duration)) { it / 3 },
+                        exit = fadeOut(tween(duration / 2))) {
+                        LazyRow(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(suggestions, key = { it }) { previous ->
+                                Row(Modifier.searchSurface(), verticalAlignment = Alignment.CenterVertically) {
+                                    Row(Modifier.clickable {
+                                        query = previous
+                                        library.updateSearch(previous)
+                                        focus.clearFocus()
+                                        editing = false
+                                    }.padding(start = 12.dp, top = 9.dp, bottom = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Rounded.History, null, Modifier.size(16.dp), tint = grey)
+                                        Text(previous, Modifier.padding(start = 6.dp).widthIn(max = 150.dp), color = Color.White,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+                                    }
+                                    Icon(Icons.Rounded.Close, "Remove $previous", Modifier.clickable {
+                                        library.updateSearch(previous, remove = true)
+                                    }.padding(10.dp).size(16.dp), tint = muted)
                                 }
-                                Icon(Icons.Rounded.Close, "Remove $previous", Modifier.clickable {
-                                    library.updateSearch(previous, remove = true)
-                                }.padding(10.dp).size(16.dp), tint = muted)
                             }
                         }
                     }
+                    SearchEditor(query, library.misc.quickKeyboard, { query = it }, finish, {
+                        focus.clearFocus()
+                        if (term.isEmpty()) back() else editing = false
+                    })
                 }
-                SearchEditor(query, library.misc.quickKeyboard, { query = it }, finish, {
-                    focus.clearFocus()
-                    if (term.isEmpty()) back() else editing = false
-                })
             }
         }
     }

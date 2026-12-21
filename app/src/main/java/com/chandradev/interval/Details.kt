@@ -157,126 +157,131 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
             }
             LaunchedEffect(visible, canPlay) { if (!visible || !canPlay) stopTrailer() }
             Box(Modifier.fillMaxSize().dockSource(dockArt)) {
-                AmbientArt(art)
-                val fadeHeader by remember(heroPx, headerPx, scroll) {
-                    derivedStateOf { scroll.value > heroPx - headerPx }
-                }
-                Box(Modifier.fillMaxSize().graphicsLayer {
-                    compositingStrategy = if (fadeHeader) CompositingStrategy.Offscreen else CompositingStrategy.Auto
-                }.drawWithContent {
-                    drawContent()
-                    if (fadeHeader) {
-                        drawRect(Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, Color.Black),
-                            startY = headerPx - 15.dp.toPx(), endY = headerPx + 18.dp.toPx()
-                        ), blendMode = BlendMode.DstIn)
+                val ambient = rememberDockBackdrop()
+                Box(Modifier.fillMaxSize().dockSource(ambient)) { AmbientArt(art) }
+                CompositionLocalProvider(LocalGlassSource provides ambient) {
+                    val fadeHeader by remember(heroPx, headerPx, scroll) {
+                        derivedStateOf { scroll.value > heroPx - headerPx }
                     }
-                }.verticalScroll(scroll), contentAlignment = Alignment.TopCenter) {
-                    Box(Modifier.fillMaxWidth().height(heroHeight)) {
-                        HeroArt(title, art, art == guide?.portrait) {
-                            art = if (art != landscape) landscape else title.posterUrl
+                    Box(Modifier.fillMaxSize().graphicsLayer {
+                        compositingStrategy = if (fadeHeader) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+                    }.drawWithContent {
+                        drawContent()
+                        if (fadeHeader) {
+                            drawRect(Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, Color.Black),
+                                startY = headerPx - 15.dp.toPx(), endY = headerPx + 18.dp.toPx()
+                            ), blendMode = BlendMode.DstIn)
                         }
-                    }
-                    if (requested && visible && canPlay && trailer != null) {
-                        key(trailer) {
-                            Box(Modifier.fillMaxWidth().padding(top = videoTop).height(videoHeight)) {
-                                HybridTrailer(trailer, onPlaying = { playerVisible = it }, onPrompt = { tapNeeded = it }, onFailure = {
-                                    tapNeeded = false
-                                    playerVisible = false
-                                    if (!previewDismissed && attempt < minOf(2, trailers.lastIndex)) attempt++ else {
-                                        unavailable = true
-                                        stopTrailer()
-                                    }
-                                }, close = stopTrailer)
-                                if (!playerVisible && !tapNeeded) {
-                                    CircularProgressIndicator(Modifier.align(Alignment.Center).size(36.dp)
-                                        .glass(CircleShape, Color.Black.copy(.45f)).padding(7.dp),
-                                        color = Color.White, strokeWidth = 2.dp)
-                                }
+                    }.verticalScroll(scroll), contentAlignment = Alignment.TopCenter) {
+                        Box(Modifier.fillMaxWidth().height(heroHeight)) {
+                            HeroArt(title, art, art == guide?.portrait) {
+                                art = if (art != landscape) landscape else title.posterUrl
                             }
                         }
-                    }
-                    Column(Modifier.width(width).navigationBarsPadding().padding(bottom = 166.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally) {
-                        Spacer(Modifier.height(heroHeight))
-                        Box(Modifier.onSizeChanged { logoHeight = it.height }.graphicsLayer {
-                            val distance = heroPx + logoHeight / 2f - scroll.value - headerPx
-                            alpha = (distance / 32.dp.toPx()).coerceIn(0f, 1f)
-                        }) {
-                            TitleLogo(title, width, guide?.logo)
-                        }
-                        Metadata(title, progress, library.showScores, tmdb?.tmdbScore)
-                        Spacer(Modifier.height(16.dp))
-                        TrackingActions(title, library, progress, rating,
-                            toggle = { record(progress.markAll(facts, !progress.watched, today())) },
-                            rate = rate)
-                        if (requested) {
-                            TextButton({ previewDismissed = true; stopTrailer() }) {
-                                Text(if (playerVisible || tapNeeded) "Show poster" else "Cancel loading", color = Color.White)
-                            }
-                        }
-                        if (unavailable && !requested) Text("Preview unavailable", color = muted, fontSize = 13.sp)
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 17.dp)) {
-                            Spacer(Modifier.height(20.dp))
-                            live.errors.values.distinct().forEach { reason ->
-                                GlassButton({ live.retry++ }, Modifier.padding(bottom = 10.dp)) {
-                                    Text("$reason  Retry", fontSize = 13.sp)
-                                }
-                            }
-                            if (title.series) {
-                                EpisodeTabs(episodes) { episodes = it }
-                                Spacer(Modifier.height(19.dp))
-                            }
-                            if (episodes) {
-                                EpisodeList(title, progress, tvdb, guide, library) { key ->
-                                    record(progress.toggleEpisode(facts, key, today()))
-                                }
-                            } else {
-                                val synopsis = tmdb?.overview?.takeIf { it.isNotBlank() } ?: tvdb?.overview ?: title.overview
-                                if (synopsis.isNotBlank()) Synopsis(synopsis)
-                                val scores = buildMap<String, String> {
-                                    if (library.showScores) {
-                                        (tmdb?.tmdbScore ?: facts.score)?.let { put("TMDB", "$it/5") }
-                                        for ((source, value) in ratings) if (!containsKey(source)) put(source, value)
+                        if (requested && visible && canPlay && trailer != null) {
+                            key(trailer) {
+                                Box(Modifier.fillMaxWidth().padding(top = videoTop).height(videoHeight)) {
+                                    HybridTrailer(trailer, onPlaying = { playerVisible = it }, onPrompt = { tapNeeded = it }, onFailure = {
+                                        tapNeeded = false
+                                        playerVisible = false
+                                        if (!previewDismissed && attempt < minOf(2, trailers.lastIndex)) attempt++ else {
+                                            unavailable = true
+                                            stopTrailer()
+                                        }
+                                    }, close = stopTrailer)
+                                    if (!playerVisible && !tapNeeded) {
+                                        CircularProgressIndicator(Modifier.align(Alignment.Center).size(36.dp)
+                                            .glass(CircleShape, Color.Black.copy(.45f)).padding(7.dp),
+                                            color = Color.White, strokeWidth = 2.dp)
                                     }
                                 }
-                                FactPanel(title, tmdb?.originalTitle, guide, scores, library, regional, studio)
-                                live.data[Provider.MDBLIST]?.awards?.let { Awards(it, facts.imdb) }
-                                if (guide != null) {
-                                    ReviewRail(guide.reviews)
-                                    PeopleRail(guide, person)
-                                    TrailerRail(guide) { video ->
-                                        previewDismissed = true
-                                        stopTrailer()
-                                        context.startActivity(TrailerActivity.intentFor(context, video,
-                                            guide.videoNames[video] ?: title.name))
+                            }
+                        }
+                        Column(Modifier.width(width).navigationBarsPadding().padding(bottom = 166.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            Spacer(Modifier.height(heroHeight))
+                            Box(Modifier.onSizeChanged { logoHeight = it.height }.graphicsLayer {
+                                val distance = heroPx + logoHeight / 2f - scroll.value - headerPx
+                                alpha = (distance / 32.dp.toPx()).coerceIn(0f, 1f)
+                            }) {
+                                TitleLogo(title, width, guide?.logo)
+                            }
+                            Metadata(title, progress, library.showScores, tmdb?.tmdbScore)
+                            Spacer(Modifier.height(16.dp))
+                            TrackingActions(title, library, progress, rating,
+                                toggle = { record(progress.markAll(facts, !progress.watched, today())) },
+                                rate = rate)
+                            if (requested) {
+                                TextButton({ previewDismissed = true; stopTrailer() }) {
+                                    Text(if (playerVisible || tapNeeded) "Show poster" else "Cancel loading", color = Color.White)
+                                }
+                            }
+                            if (unavailable && !requested) Text("Preview unavailable", color = muted, fontSize = 13.sp)
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 17.dp)) {
+                                Spacer(Modifier.height(20.dp))
+                                live.errors.values.distinct().forEach { reason ->
+                                    GlassButton({ live.retry++ }, Modifier.padding(bottom = 10.dp)) {
+                                        Text("$reason  Retry", fontSize = 13.sp)
                                     }
-                                    RelatedRail(guide.related, library, open)
-                                    guide.collection?.let { FranchiseArt(it, title, library, franchise) }
+                                }
+                                if (title.series) {
+                                    EpisodeTabs(episodes) { episodes = it }
+                                    Spacer(Modifier.height(19.dp))
+                                }
+                                if (episodes) {
+                                    EpisodeList(title, progress, tvdb, guide, library) { key ->
+                                        record(progress.toggleEpisode(facts, key, today()))
+                                    }
+                                } else {
+                                    val synopsis = tmdb?.overview?.takeIf { it.isNotBlank() } ?: tvdb?.overview ?: title.overview
+                                    if (synopsis.isNotBlank()) Synopsis(synopsis)
+                                    val scores = buildMap<String, String> {
+                                        if (library.showScores) {
+                                            (tmdb?.tmdbScore ?: facts.score)?.let { put("TMDB", "$it/5") }
+                                            for ((source, value) in ratings) if (!containsKey(source)) put(source, value)
+                                        }
+                                    }
+                                    FactPanel(title, tmdb?.originalTitle, guide, scores, library, regional, studio)
+                                    live.data[Provider.MDBLIST]?.awards?.let { Awards(it, facts.imdb) }
+                                    if (guide != null) {
+                                        ReviewRail(guide.reviews)
+                                        PeopleRail(guide, person)
+                                        TrailerRail(guide) { video ->
+                                            previewDismissed = true
+                                            stopTrailer()
+                                            context.startActivity(TrailerActivity.intentFor(context, video,
+                                                guide.videoNames[video] ?: title.name))
+                                        }
+                                        RelatedRail(guide.related, library, open)
+                                        guide.collection?.let { FranchiseArt(it, title, library, franchise) }
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-            val favorite = title.id in library.favorites
-            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 9.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically) {
-                RoundAction(Icons.Rounded.KeyboardArrowDown, "Close details", Color.White, dismiss)
-                Box(Modifier.weight(1f).padding(horizontal = 10.dp).height(44.dp).graphicsLayer {
-                    val distance = scroll.value + headerPx - heroPx - logoHeight / 2f
-                    alpha = (distance / 28.dp.toPx()).coerceIn(0f, 1f)
-                }, contentAlignment = Alignment.Center) {
-                    var fallback by remember(guide?.logo) { mutableStateOf(false) }
-                    val logo = if (fallback) facts.logo else guide?.logo ?: facts.logo
-                    if (logo != null) AsyncImage(logo, title.name,
-                        Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
-                        onError = { fallback = true })
+            CompositionLocalProvider(LocalGlassSource provides dockArt) {
+                val favorite = title.id in library.favorites
+                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    RoundAction(Icons.Rounded.KeyboardArrowDown, "Close details", Color.White, dismiss)
+                    Box(Modifier.weight(1f).padding(horizontal = 10.dp).height(44.dp).graphicsLayer {
+                        val distance = scroll.value + headerPx - heroPx - logoHeight / 2f
+                        alpha = (distance / 28.dp.toPx()).coerceIn(0f, 1f)
+                    }, contentAlignment = Alignment.Center) {
+                        var fallback by remember(guide?.logo) { mutableStateOf(false) }
+                        val logo = if (fallback) facts.logo else guide?.logo ?: facts.logo
+                        if (logo != null) AsyncImage(logo, title.name,
+                            Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
+                            onError = { fallback = true })
+                    }
+                    RoundAction(if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        if (favorite) "Remove from favorites" else "Add to favorites",
+                        if (favorite) pink else Color.White) { library.favorite(title.id) }
                 }
-                RoundAction(if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    if (favorite) "Remove from favorites" else "Add to favorites",
-                    if (favorite) pink else Color.White) { library.favorite(title.id) }
             }
             IntervalDock(dockScroll, library, navigate, backdrop = dockArt,
                 pageIcon = if (title.series) Icons.Rounded.LiveTv else Icons.Rounded.Theaters,

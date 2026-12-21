@@ -7,6 +7,33 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ContentRegionsTest {
+    @Test fun dragAcrossWrappedRowsMakesSpaceAndClampsAtGroupEdges() {
+        val heights = intArrayOf(52, 78, 52, 96)
+        for (from in heights.indices) {
+            val slots = TileSlots(from, heights)
+            assertEquals(0, slots.nearest(slots.clamp(-10000f)))
+            assertEquals(heights.lastIndex, slots.nearest(slots.clamp(10000f)))
+            for (to in heights.indices) {
+                val order = heights.indices.toMutableList().apply { add(to, removeAt(from)) }
+                var top = 0
+                for (i in order) {
+                    val original = heights.take(i).sum()
+                    assertEquals((top - original).toFloat(), slots.shift(i, to), 0f)
+                    top += heights[i]
+                }
+                assertEquals(to, slots.nearest(slots.shift(from, to)))
+            }
+        }
+    }
+
+    @Test fun draggingOneHandlePastHalfwaySwapsTheHomePickerOrder() {
+        val slots = TileSlots(0, intArrayOf(52, 52))
+        assertEquals(0, slots.nearest(25f))
+        val changed = ContentChoices().move(Tile.Movies, slots.nearest(27f))
+        assertEquals(listOf(0, 2, 1), changed.tabs)
+        assertEquals(discoverTiles, changed.tiles)
+    }
+
     @Test fun dateRefreshCoalescesConcurrentRequestsAndHonorsExpiry() = runBlocking {
         var time = 0L
         var calls = 0

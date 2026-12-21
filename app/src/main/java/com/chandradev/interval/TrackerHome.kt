@@ -112,7 +112,8 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
         Release(it.first, it.second, ReleaseKind.Episode, "")
     }).sortedBy { it.day }
     Box(Modifier.fillMaxSize().background(pageColor)) {
-        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 190.dp)) {
+        val homeArt = rememberDockBackdrop()
+        LazyColumn(Modifier.fillMaxSize().dockSource(homeArt), state = list, contentPadding = PaddingValues(bottom = 190.dp)) {
             item {
                 if (hero != null) CompositionLocalProvider(LocalContentColor provides Color.White) { HomeHero(hero, onOpen) }
                 else Box(Modifier.fillMaxWidth().height(260.dp).topGlow(), contentAlignment = Alignment.Center) {
@@ -186,7 +187,7 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
             }
         }
         IconButton({ navigate(Section.Settings) }, Modifier.statusBarsPadding().padding(start = 17.dp, top = 8.dp)
-            .size(48.dp).actionSurface(CircleShape)) {
+            .size(48.dp).actionSurface(CircleShape, source = homeArt)) {
             Icon(Icons.Rounded.Settings, "Settings", Modifier.size(25.dp), tint = sun)
         }
     }

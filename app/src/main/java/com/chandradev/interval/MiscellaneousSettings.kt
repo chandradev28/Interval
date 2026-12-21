@@ -27,7 +27,7 @@ internal fun MiscellaneousSettings(library: Library) {
     val options = library.misc
     val duration = if (library.reduceMotion) 0 else 190
     PreferenceHeading("Miscellaneous")
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(cardColor)) {
+    Column(Modifier.fillMaxWidth().actionSurface(RoundedCornerShape(26.dp), cardColor)) {
         GlassChoice(library)
         Rule()
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 15.dp)) {
@@ -139,7 +139,7 @@ private fun GlassChoice(library: Library) {
         .padding(horizontal = 20.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.weight(1f)) {
-            Label("Glass", "Frosted Glass doesn’t show what scrolls under the bars, and runs smoother on some phones.")
+            Label("Glass", "Liquid Glass bends the artwork behind controls as you scroll. Frosted Glass keeps the background solid.")
         }
         Box(Modifier.weight(.90f), contentAlignment = Alignment.CenterEnd) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {

@@ -29,17 +29,27 @@ internal val glassSheen = Brush.verticalGradient(
     .66f to Color.White.copy(.025f), 1f to Color.White.copy(.10f))
 
 @Composable
-internal fun Modifier.actionSurface(shape: Shape = RoundedCornerShape(22.dp), base: Color = actionColor): Modifier =
-    if (LocalLiquidGlass.current) clip(shape).background(base.copy(alpha = base.alpha * .72f), shape)
+internal fun Modifier.actionSurface(shape: Shape = RoundedCornerShape(22.dp), base: Color = actionColor,
+    source: DockBackdrop? = LocalGlassSource.current): Modifier {
+    if (!LocalLiquidGlass.current) return clip(shape).background(base, shape)
+    val opacity = when {
+        source == null -> .72f
+        base.luminance() > .5f -> .65f
+        android.os.Build.VERSION.SDK_INT < 31 -> .69f
+        else -> .49f
+    }
+    return clip(shape).liquidLens(source, shape).background(base.copy(alpha = base.alpha * opacity), shape)
         .background(glassSheen, shape).border(1.dp, glassRim, shape)
-    else clip(shape).background(base, shape)
+}
 
 @Composable
-internal fun Modifier.glass(shape: Shape = RoundedCornerShape(18.dp), tint: Color = Color.Transparent): Modifier {
+internal fun Modifier.glass(shape: Shape = RoundedCornerShape(18.dp), tint: Color = Color.Transparent,
+    source: DockBackdrop? = LocalGlassSource.current): Modifier {
     val dark = LocalNight.current || LocalContentColor.current.luminance() > .5f
     val liquid = LocalLiquidGlass.current
     val base = if (dark) Color(0xff252529) else Color(0xfffdfdff)
-    val surface = clip(shape).background(if (liquid) base.copy(if (dark) .36f else .66f) else base, shape)
+    val surface = clip(shape).liquidLens(source, shape)
+        .background(if (liquid) base.copy(if (dark) .36f else .66f) else base, shape)
         .background(tint, shape)
     return if (liquid) surface.background(glassSheen, shape).border(1.dp, glassRim, shape)
         else surface.border(1.dp, (if (dark) Color.White else Color.Black).copy(.10f), shape)
@@ -92,7 +102,7 @@ internal fun ActionSheet(
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         containerColor = if (LocalLiquidGlass.current) actionColor.copy(.87f) else actionColor, contentColor = Color.White, tonalElevation = 0.dp,
         dragHandle = null, scrimColor = Color.Black.copy(.48f)) {
-        CompositionLocalProvider(inActionSheet provides true) {
+        CompositionLocalProvider(inActionSheet provides true, LocalGlassSource provides null) {
             Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp, vertical = 18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.weight(1f)) {

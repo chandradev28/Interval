@@ -124,8 +124,9 @@ internal fun CountryPicker(library: Library, page: MarketPage, back: () -> Unit)
     }
     val list = rememberLazyListState()
     LaunchedEffect(term) { list.scrollToItem(0) }
+    val countryArt = rememberDockBackdrop()
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 112.dp)) {
+        LazyColumn(Modifier.fillMaxSize().dockSource(countryArt), state = list, contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 112.dp)) {
             item { BigSettingsTitle(page.title) }
             if (!multi && term.isBlank()) item {
                 val label = if (page == MarketPage.Digital) "None" else "Use Device Region (${countries[deviceCountry()]})"
@@ -148,8 +149,10 @@ internal fun CountryPicker(library: Library, page: MarketPage, back: () -> Unit)
                 }
             }
         }
-        GlassSearchField(term, "Search countries", Modifier.align(Alignment.BottomCenter)
-            .padding(horizontal = 28.dp, vertical = 12.dp)) { term = it }
+        CompositionLocalProvider(LocalGlassSource provides countryArt) {
+            GlassSearchField(term, "Search countries", Modifier.align(Alignment.BottomCenter)
+                .padding(horizontal = 28.dp, vertical = 12.dp)) { term = it }
+        }
     }
 }
 
@@ -200,9 +203,10 @@ internal fun ProviderPreferences(library: Library, guideOnly: Boolean, integrati
         Row(Modifier.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             kinds.forEach { shows -> FilterPill(if (shows) "Shows" else "Movies", shows == tv) { tab = shows } }
         }
+        val providerArt = rememberDockBackdrop()
         Box(Modifier.fillMaxWidth().weight(1f)) {
             key(region, tv, term) {
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
+                LazyColumn(Modifier.fillMaxSize().dockSource(providerArt), contentPadding = PaddingValues(bottom = 96.dp)) {
                     if (chosen.isNotEmpty()) item {
                         TextButton({ library.chooseServices(emptyList(), region, tv) }) { Text("Clear selection (${chosen.size})", color = accentText) }
                     }
@@ -227,8 +231,10 @@ internal fun ProviderPreferences(library: Library, guideOnly: Boolean, integrati
                     }
                 }
             }
-            GlassSearchField(term, "Search providers", Modifier.align(Alignment.BottomCenter)
-                .padding(horizontal = 12.dp, vertical = 12.dp)) { term = it }
+            CompositionLocalProvider(LocalGlassSource provides providerArt) {
+                GlassSearchField(term, "Search providers", Modifier.align(Alignment.BottomCenter)
+                    .padding(horizontal = 12.dp, vertical = 12.dp)) { term = it }
+            }
         }
     }
 }

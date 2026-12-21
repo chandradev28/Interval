@@ -221,19 +221,21 @@ private fun CreditsPage(profileId: String, name: String, image: String?, summary
                 }
             }
         }
-        Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(.64f),Color.Transparent)))
-            .statusBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp)) {
-            if (searching) CreditSearch(query, { query = it }, closeSearch)
-            else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(name, Modifier.weight(1f).clickable(onClickLabel = "Back", onClick = back),
-                    fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Row(Modifier.actionSurface(pill, control).border(1.dp,Color.White.copy(.1f),pill)) {
-                    IconButton({ library.toggleProfile(profileId) }, Modifier.size(55.dp,44.dp)) {
-                        Icon(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            if (liked) "Unlike" else "Like", Modifier.size(26.dp), tint = showColor)
-                    }
-                    IconButton({ searching = true }, Modifier.size(52.dp,44.dp)) {
-                        Icon(Icons.Rounded.Search, "Search credits", Modifier.size(27.dp))
+        CompositionLocalProvider(LocalGlassSource provides dockArt) {
+            Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(.64f),Color.Transparent)))
+                .statusBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                if (searching) CreditSearch(query, { query = it }, closeSearch)
+                else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(name, Modifier.weight(1f).clickable(onClickLabel = "Back", onClick = back),
+                        fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(Modifier.actionSurface(pill, control).border(1.dp,Color.White.copy(.1f),pill)) {
+                        IconButton({ library.toggleProfile(profileId) }, Modifier.size(55.dp,44.dp)) {
+                            Icon(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                if (liked) "Unlike" else "Like", Modifier.size(26.dp), tint = showColor)
+                        }
+                        IconButton({ searching = true }, Modifier.size(52.dp,44.dp)) {
+                            Icon(Icons.Rounded.Search, "Search credits", Modifier.size(27.dp))
+                        }
                     }
                 }
             }

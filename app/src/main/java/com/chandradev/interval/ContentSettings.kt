@@ -1,22 +1,17 @@
 package com.chandradev.interval
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,75 +60,23 @@ internal data class ContentChoices(
 @Composable
 internal fun ContentPreferences(library: Library, posters: () -> Unit, navigate: (Section) -> Unit) {
     val choices = library.content
-    var sorting by rememberSaveable { mutableIntStateOf(-1) }
-    androidx.activity.compose.BackHandler(sorting >= 0) { sorting = -1 }
-    val ms = if (library.reduceMotion) 0 else 250
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 36.dp)) {
-        item { BigSettingsTitle("Content") }
-        listOf(choices.media, choices.tiles).forEachIndexed { group, rows ->
-            val editing = sorting == group
-            val label = if (group == 0) "What You Track" else "Discovery Sections"
-            item("header-$group") {
-                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 11.dp).heightIn(min = 47.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = pageMuted)
-                    IconButton({ sorting = if (editing) -1 else group }) {
-                        Icon(if (editing) Icons.Rounded.Check else Icons.Rounded.Menu,
-                            if (editing) "Finish reordering" else "Reorder $label", tint = accentText, modifier = Modifier.size(25.dp))
-                    }
-                }
-            }
-            itemsIndexed(rows, key = { _, tile -> tile.name }) { index, tile ->
-                val tint = when (tile.media) { true -> showColor; false -> movieColor; null -> sun }
-                val icon = when (tile) {
-                    Tile.Personal -> Icons.Rounded.Psychology
-                    Tile.Guide -> Icons.Rounded.CalendarMonth
-                    else -> tile.directory?.icon ?: if (tile.media == true) Icons.Rounded.LiveTv else Icons.Rounded.Theaters
-                }
-                val enabled = tile !in choices.hidden
-                val inherited = group == 1 && tile.media != null && tile.media !in choices.kinds
-                val background by animateColorAsState(if (editing) tint.copy(.075f) else Color.Transparent,
-                    tween(ms), label = "Reorder")
-                val interaction = if (editing) Modifier else Modifier.toggleable(enabled && !inherited,
-                    enabled = !inherited, role = Role.Switch) { library.setContentChoices(library.content.toggle(tile)) }
-                Column(Modifier.animateItem(placementSpec = tween(ms)).groupRow(index, rows.size).background(background)) {
-                    Row(Modifier.fillMaxWidth().then(interaction).heightIn(min = 52.dp)
-                        .padding(start = 17.dp, end = 18.dp, top = 5.dp, bottom = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Icon(icon, null, Modifier.size(26.dp), tint = tint)
-                        Text(tile.label, Modifier.weight(1f).padding(start = 14.dp, end = 8.dp),
-                            color = if (inherited) pageMuted else pageText, fontSize = 17.sp, lineHeight = 22.sp)
-                        if (editing) {
-                            for (step in listOf(-1, 1)) {
-                                val allowed = index + step in rows.indices
-                                IconButton({ library.setContentChoices(library.content.move(tile, step)) },
-                                    Modifier.size(40.dp), enabled = allowed) {
-                                    Icon(if (step < 0) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                                        "Move ${tile.label} " + if (step < 0) "up" else "down",
-                                        tint = if (allowed) accentText else pageMuted.copy(.3f))
-                                }
-                            }
-                        } else PreferenceSwitch(enabled && !inherited, ms, tint)
-                    }
-                    if (index < rows.lastIndex) SettingsDivider(58)
-                }
-            }
-            item("note-$group") {
-                SettingsHint(if (group == 0)
-                    "Turning off hides it everywhere. Nothing is deleted, and it all comes back when you turn it on again. Pickers follow this order, with All first."
-                    else "The sections of the Discover screen, in the order they appear there.")
-            }
+    val scroll = rememberScrollState()
+    var viewportY by remember { mutableFloatStateOf(0f) }
+    Column(Modifier.fillMaxSize().onGloballyPositioned { viewportY = it.positionInRoot().y }
+        .verticalScroll(scroll).padding(horizontal = 16.dp).padding(bottom = 36.dp)) {
+        BigSettingsTitle("Content")
+        ReorderTiles("What You Track", choices.media, scroll, viewportY, library)
+        SettingsHint("Turning off a type hides it without deleting anything. Drag the handles to change the order on Home and in pickers. All stays first.")
+        ReorderTiles("Discovery Sections", choices.tiles, scroll, viewportY, library)
+        SettingsHint("Drag the handles to reorder Discover. Turn off any section to hide it.")
+        SettingsGroup("Display") {
+            SettingsLink(Icons.Rounded.Movie, "Posters", movieColor, last = true, action = posters)
+            Preference("Hide watched in discovery", library.hideWatched, library::toggleHideWatched)
         }
-        item {
-            SettingsGroup("Display") {
-                SettingsLink(Icons.Rounded.Movie, "Posters", movieColor, last = true, action = posters)
-                Preference("Hide watched in discovery", library.hideWatched, library::toggleHideWatched)
-            }
-            SettingsGroup("Your library") {
-                SettingsLink(Icons.Rounded.Bookmark, "Watchlist", movieColor) { navigate(Section.Watchlist) }
-                SettingsLink(Icons.Rounded.CheckCircle, "Watched", Color(0xff1dbf8e)) { navigate(Section.Watched) }
-                SettingsLink(Icons.Rounded.Favorite, "Favorites", showColor, last = true) { navigate(Section.Favorites) }
-            }
+        SettingsGroup("Your library") {
+            SettingsLink(Icons.Rounded.Bookmark, "Watchlist", movieColor) { navigate(Section.Watchlist) }
+            SettingsLink(Icons.Rounded.CheckCircle, "Watched", Color(0xff1dbf8e)) { navigate(Section.Watched) }
+            SettingsLink(Icons.Rounded.Favorite, "Favorites", showColor, last = true) { navigate(Section.Favorites) }
         }
     }
 }
