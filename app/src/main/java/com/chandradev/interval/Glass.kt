@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+internal val LocalPosterGlass = compositionLocalOf { false }
 private val actionShape = RoundedCornerShape(30.dp)
 internal val actionColor = Color(0xff212121)
 private val inActionSheet = staticCompositionLocalOf { false }
@@ -47,6 +48,17 @@ internal fun Modifier.glass(shape: Shape = RoundedCornerShape(18.dp), tint: Colo
     source: DockBackdrop? = LocalGlassSource.current): Modifier {
     val dark = LocalNight.current || LocalContentColor.current.luminance() > .5f
     val liquid = LocalLiquidGlass.current
+    if (LocalPosterGlass.current && !inActionSheet.current) {
+        // The shared full-screen artwork is already blurred. Only liquid panes
+        // resample that sibling layer for edge refraction.
+        val frost = Brush.linearGradient(listOf(Color.White.copy(.17f), Color.White.copy(.085f), Color.White.copy(.13f)))
+        return clip(shape).liquidLens(source, shape)
+            .background(Color.Black.copy(if (liquid) .16f else .22f))
+            .background(if (liquid) glassSheen else frost)
+            .background(tint)
+            .border(if (liquid) 1.dp else .7.dp, if (liquid) glassRim else Brush.verticalGradient(
+                listOf(Color.White.copy(.23f), Color.White.copy(.06f), Color.White.copy(.13f))), shape)
+    }
     val base = if (dark) Color(0xff252529) else Color(0xfffdfdff)
     val surface = clip(shape).liquidLens(source, shape)
         .background(if (liquid) base.copy(if (dark) .36f else .66f) else base, shape)

@@ -23,6 +23,19 @@ class StreamActivity : ComponentActivity() {
                 })
     }
 
+    private var inPopup by mutableStateOf(false)
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        inPopup = isInPictureInPictureMode
+    }
+
+    private fun popup() {
+        val params = android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(16, 9)).build()
+        if (!runCatching { enterPictureInPictureMode(params) }.getOrDefault(false))
+            android.widget.Toast.makeText(this, "Picture-in-picture is unavailable. Check your app permissions.", android.widget.Toast.LENGTH_LONG).show()
+    }
+
     private var persist: (() -> Unit)? = null
 
     override fun onPause() {
@@ -34,7 +47,7 @@ class StreamActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val url = intent.getStringExtra("url") ?: return finish()
         val key = intent.getStringExtra("key") ?: return finish()
-        val name = intent.getStringExtra("name").orEmpty()
+        val media = PlaybackInfo(intent)
         val headers = intent.getBundleExtra("headers") ?: Bundle()
         val source = TrailerPlaybackSource(url, headers = headers.keySet().associateWith { headers.getString(it).orEmpty() })
         val prefs = getSharedPreferences("library", MODE_PRIVATE)
@@ -58,7 +71,7 @@ class StreamActivity : ComponentActivity() {
                         if (!frame.rendered) return
                         prefs.edit().putLong("position-$key", if (frame.isEnded) 0L else frame.positionMs)
                             .putLong("duration-$key",frame.durationMs).apply()
-                        if (frame.isEnded) setResult(RESULT_OK)
+                        if (frame.isEnded && !isFinishing) setResult(RESULT_OK)
                     }
                     DisposableEffect(state) {
                         persist = { save() }
@@ -76,7 +89,16 @@ class StreamActivity : ComponentActivity() {
                         save()
                         mpv = false
                         attempt++
-                    }, Modifier.fillMaxSize(), name) { finish() }
+                    }, Modifier.fillMaxSize(), overlay = { buffering, failed ->
+                        if (!inPopup) StreamControls(state, media, buffering, failed,
+                            popup = ::popup, close = { finish() }, choose = { next ->
+                                save()
+                                setResult(if (state.snapshot.isEnded) RESULT_OK else RESULT_FIRST_USER,
+                                    Intent().putExtra("season", next.season).putExtra("episode", next.number))
+                                finish()
+                            })
+                    })
+
                 }
             }
         }

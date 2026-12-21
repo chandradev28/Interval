@@ -33,6 +33,7 @@ internal fun TrailerPlayer(
     onRetry: (() -> Unit)?,
     modifier: Modifier = Modifier,
     title: String = "",
+    overlay: (@Composable (loading: Boolean, failed: Boolean) -> Unit)? = null,
     onExitFullscreen: (() -> Unit)? = null,
 ) {
     val error = errorMessage ?: state.error
@@ -44,8 +45,9 @@ internal fun TrailerPlayer(
                 state = state,
             )
         }
+        val loading = error == null && (isLoading || source != null && (state.snapshot.isLoading || !state.snapshot.rendered))
         when {
-            error == null && (isLoading || source != null && (state.snapshot.isLoading || !state.snapshot.rendered)) -> {
+            overlay == null && loading -> {
                 androidx.compose.material3.CircularProgressIndicator()
             }
             error != null -> Column(
@@ -70,7 +72,7 @@ internal fun TrailerPlayer(
                 }
             }
         }
-        TrailerPlayerControls(
+        if (overlay != null) overlay(loading, error != null) else TrailerPlayerControls(
             state = state,
             canControlPlayback = source != null && !isLoading && error == null,
             title = title,
@@ -111,7 +113,7 @@ private fun TrailerPlaybackSurface(
         sourceUrl = source.videoUrl,
         sourceAudioUrl = source.audioUrl,
         headers = source.headers,
-        useMpv = source.mpv,
+        useMpv = source.mpv, cropped = state.cropped,
         modifier = Modifier.fillMaxSize(),
         playWhenReady = state.playWhenReady && !restoringPosition && !state.snapshot.isEnded &&
             presentationId == state.presentationId,

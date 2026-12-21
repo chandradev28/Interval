@@ -27,14 +27,14 @@ internal object LensShader {
                 : (q.x > q.y ? float2(1.0, 0.0) : float2(0.0, 1.0));
             normal *= sign(local);
             float edge = 1.0 - smoothstep(0.0, bevel, depth);
-            float2 bend = normal * bevel * edge * 0.88;
-            float2 uv = p - bend - local * 0.025;
+            float2 bend = normal * bevel * edge * 1.16;
+            float2 uv = p - bend - local * 0.045;
             half4 color = scene.eval(uv);
             color.r = scene.eval(uv - bend * 0.065).r;
             color.b = scene.eval(uv + bend * 0.065).b;
             float light = dot(normal, float2(-0.56, -0.828));
             float glint = pow(abs(light), 5.0) * edge * edge;
-            float shine = glint * (light > 0.0 ? 0.55 : 0.31);
+            float shine = glint * (light > 0.0 ? 0.68 : 0.39);
             float3 rgb = float3(color.rgb);
             float gray = dot(rgb, float3(0.2126, 0.7152, 0.0722));
             rgb = mix(float3(gray), rgb, 1.24);

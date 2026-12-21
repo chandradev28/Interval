@@ -55,14 +55,17 @@ internal fun EnterImmersivePlayerMode(keepScreenAwake: Boolean) {
 
 @Composable
 internal fun PlatformPlayerSurface(sourceUrl: String, sourceAudioUrl: String?, headers: Map<String,String>,
-    modifier: Modifier, playWhenReady: Boolean, useMpv: Boolean, onControllerReady: (PlayerEngineController) -> Unit,
+    modifier: Modifier, playWhenReady: Boolean, useMpv: Boolean, cropped: Boolean, onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit, onError: (String) -> Unit) {
     if (useMpv) {
-        MpvPlayerSurface(sourceUrl, headers, modifier, playWhenReady, onControllerReady, onSnapshot, onError)
+        MpvPlayerSurface(sourceUrl, headers, modifier, playWhenReady, cropped, onControllerReady, onSnapshot, onError)
         return
     }
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val pipCapable = androidx.activity.compose.LocalActivity.current is com.chandradev.interval.StreamActivity
+    val pauseEvent = if (pipCapable) Lifecycle.Event.ON_STOP else Lifecycle.Event.ON_PAUSE
+    val resumeEvent = if (pipCapable) Lifecycle.Event.ON_START else Lifecycle.Event.ON_RESUME
     val snapshot by rememberUpdatedState(onSnapshot)
     val fail by rememberUpdatedState(onError)
     val player = remember(sourceUrl, sourceAudioUrl, headers) {
@@ -74,13 +77,13 @@ internal fun PlatformPlayerSurface(sourceUrl: String, sourceAudioUrl: String?, h
         ExoPlayer.Builder(context, renderersFactory).setLoadControl(loadControl).build()
     }
     var rendered by remember(player) { mutableStateOf(false) }
-    var foreground by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+    var foreground by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(if (pipCapable) Lifecycle.State.STARTED else Lifecycle.State.RESUMED)) }
     DisposableEffect(player, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) {
+            if (event == pauseEvent) {
                 foreground = false
                 player.pause()
-            } else if (event == Lifecycle.Event.ON_RESUME) foreground = true
+            } else if (event == resumeEvent) foreground = true
         }
         lifecycle.addObserver(observer)
         val listener = object : Player.Listener {
@@ -136,5 +139,9 @@ internal fun PlatformPlayerSurface(sourceUrl: String, sourceAudioUrl: String?, h
             useController = false
             isClickable = false
         }
-    }, update = { it.player = player }, onReset = null, onRelease = { it.player = null })
+    }, update = {
+        it.player = player
+        it.resizeMode = if (cropped) androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            else androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+    }, onReset = null, onRelease = { it.player = null })
 }

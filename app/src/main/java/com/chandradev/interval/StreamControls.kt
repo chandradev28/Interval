@@ -1,0 +1,276 @@
+package com.chandradev.interval
+
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import androidx.media3.common.C
+import androidx.media3.common.TrackSelectionOverride
+import coil3.compose.AsyncImage
+import com.nuvio.app.features.player.*
+import kotlinx.coroutines.delay
+
+internal class PlaybackInfo(intent: Intent) {
+    val title = intent.getStringExtra("title").orEmpty()
+    val logo = intent.getStringExtra("logo")
+    val art = intent.getStringExtra("art")
+    val overview = intent.getStringExtra("overview").orEmpty()
+    val detail = intent.getStringExtra("detail").orEmpty()
+    val reduceMotion = intent.getBooleanExtra("reduceMotion", false)
+    val season = intent.getIntExtra("season", -1)
+    val episode = intent.getIntExtra("episode", 0)
+    val subtitle = if (season < 0) "" else listOfNotNull("S$season E$episode",
+        intent.getStringExtra("episodeName")).joinToString("  •  ")
+    val counts = intArrayOf(intent.getIntExtra("specials", 0)) + (intent.getIntArrayExtra("seasons") ?: intArrayOf())
+    val seasons = counts.indices.filter { counts[it] > 0 }
+    val next = nextEpisode(counts, season, episode)
+}
+
+internal fun nextEpisode(counts: IntArray, season: Int, episode: Int): EpisodeId? {
+    val seasons = counts.indices.filter { counts[it] > 0 }
+    return when {
+        season !in seasons || episode !in 1..counts[season] -> null
+        episode < counts[season] -> EpisodeId(season, episode + 1)
+        season == 0 -> null
+        else -> seasons.firstOrNull { it > season }?.let { EpisodeId(it, 1) }
+    }
+}
+
+@Composable
+private fun BufferingArt(media: PlaybackInfo) {
+    val pulse = if (media.reduceMotion) null else rememberInfiniteTransition(label = "Heartbeat")
+        .animateFloat(1f, 1f, infiniteRepeatable(keyframes {
+            durationMillis = 1550
+            1.065f at 160
+            1.01f at 310
+            1.045f at 460
+            1f at 710
+        }), label = "Logo scale")
+    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        AsyncImage(media.art, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+        Box(Modifier.matchParentSize().background(Color.Black.copy(.62f)))
+        var loaded by remember(media.logo) { mutableStateOf(false) }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.fillMaxWidth(.46f).fillMaxHeight(.38f).graphicsLayer {
+                scaleX = pulse?.value ?: 1f
+                scaleY = scaleX
+            }, contentAlignment = Alignment.Center) {
+                if (!loaded) Text(media.title, color = Color.White, fontWeight = FontWeight.Bold,
+                    fontSize = 26.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                AsyncImage(media.logo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
+                    onSuccess = { loaded = true }, onError = { loaded = false })
+            }
+            Text("Buffering…", Modifier.padding(top = 16.dp), fontSize = 14.sp,
+                color = Color.White.copy(.86f), letterSpacing = .7.sp)
+        }
+    }
+}
+
+private enum class PlaybackMenu(val heading: String) {
+    Audio("Audio"), Captions("Subtitles"), Episodes("Episodes"), Speed("Playback speed"),
+    Details("Details"), Quality("Video quality")
+}
+
+@Composable
+private fun Control(icon: ImageVector, label: String, action: () -> Unit) {
+    IconButton(onClick = action) { Icon(icon, label, tint = Color.White, modifier = Modifier.size(24.dp)) }
+}
+
+@Composable
+internal fun StreamControls(state: TrailerPlaybackState, media: PlaybackInfo, buffering: Boolean,
+    failed: Boolean, popup: () -> Unit, close: () -> Unit, choose: (EpisodeId) -> Unit) {
+    var shown by remember { mutableStateOf(true) }
+    var locked by remember { mutableStateOf(false) }
+    var panel by remember { mutableStateOf<PlaybackMenu?>(null) }
+    val frame = state.snapshot
+    val position = state.scrubPositionMs ?: frame.positionMs
+    val scrubbing = state.scrubPositionMs != null
+    LaunchedEffect(shown, frame.isPlaying, scrubbing, panel, locked) {
+        if (shown && frame.isPlaying && !scrubbing && panel == null) {
+            delay(3200)
+            shown = false
+        }
+    }
+    BackHandler(panel != null || locked) { if (panel != null) panel = null else locked = false }
+    ProvideTextStyle(LocalTextStyle.current.copy(fontFamily = outfit, color = Color.White)) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val metrics = PlayerLayoutMetrics.fromWidth(maxWidth)
+            val small = maxHeight < 300.dp
+            if (buffering) BufferingArt(media)
+            if (!failed && !buffering) {
+                if (locked) Box(Modifier.fillMaxSize().clickable { shown = !shown })
+                else GestureSurface(state) { shown = !shown }
+            }
+            AnimatedVisibility(visible = shown || !frame.isPlaying || scrubbing || buffering || failed,
+                enter = fadeIn(), exit = fadeOut()) {
+                Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = metrics.horizontalPadding)) {
+                    Row(Modifier.align(Alignment.TopEnd), verticalAlignment = Alignment.CenterVertically) {
+                        if (!failed && !buffering) Control(if (locked) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
+                            if (locked) "Unlock" else "Lock controls") { locked = !locked; shown = true }
+                        if (!locked || failed || buffering) Control(Icons.Rounded.ArrowBack, "Back to streams", close)
+                    }
+                    if (!failed && !buffering && !locked) {
+                        CenterControls(frame, metrics,
+                            { state.seekTo(position - PlayerDoubleTapSeekStepMs) },
+                            { state.seekTo(position + PlayerDoubleTapSeekStepMs) },
+                            { shown = true; state.togglePlayback() },
+                            Modifier.align(Alignment.Center).padding(bottom = if (small) 42.dp else 56.dp))
+                        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(.71f))))) {
+                            Text(media.title, fontSize = if (small) 17.sp else 22.sp, fontWeight = FontWeight.SemiBold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (media.subtitle.isNotEmpty()) Text(media.subtitle, fontSize = 14.sp, color = muted,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            PlayerSeekBar(frame.durationMs, position, metrics, { state.scrubPositionMs = it },
+                                { state.seekTo(state.scrubPositionMs ?: it) }, showTimes = false)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+                                    media.next?.let { next -> Control(Icons.Rounded.SkipNext, "Next episode") { choose(next) } }
+                                    Control(Icons.Rounded.ClosedCaption, "Subtitles") { panel = PlaybackMenu.Captions }
+                                    Control(Icons.Rounded.Speaker, "Audio") { panel = PlaybackMenu.Audio }
+                                    Control(Icons.Rounded.CloudQueue, "Choose another stream", close)
+                                    if (media.season >= 0 && media.seasons.isNotEmpty()) Control(Icons.Rounded.VideoLibrary, "Episodes") { panel = PlaybackMenu.Episodes }
+                                    Control(Icons.Rounded.Speed, "Speed") { panel = PlaybackMenu.Speed }
+                                    Control(if (state.cropped) Icons.Rounded.FitScreen else Icons.Rounded.CropFree,
+                                        if (state.cropped) "Fit screen" else "Crop to fill") { state.cropped = !state.cropped }
+                                    Control(Icons.Rounded.PictureInPictureAlt, "Picture in picture", popup)
+                                    Control(Icons.Rounded.Info, "Details") { panel = PlaybackMenu.Details }
+                                    if (state.controller?.exo != null) Control(Icons.Rounded.HighQuality, "Video quality") { panel = PlaybackMenu.Quality }
+                                }
+                                Text(formatPlaybackTime(position) + " / " + formatPlaybackTime(frame.durationMs),
+                                    fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp))
+                            }
+                        }
+                    }
+                }
+            }
+            panel?.let { current ->
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+                    PlaybackPanel(current, state, media, { panel = null; shown = true }, choose)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Option(label: String, selected: Boolean, select: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = select).heightIn(min = 46.dp).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), color = if (selected) sun else Color.White, fontSize = 16.sp)
+        if (selected) Icon(Icons.Rounded.Check, "Selected", tint = sun)
+    }
+}
+
+@Composable
+private fun PlaybackPanel(panel: PlaybackMenu, state: TrailerPlaybackState, media: PlaybackInfo,
+    dismiss: () -> Unit, choose: (EpisodeId) -> Unit) {
+    val engine = state.controller
+    var season by remember { mutableIntStateOf(media.season) }
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(.35f)).clickable(onClick = dismiss))
+    Column(Modifier.fillMaxHeight().widthIn(max = 360.dp).fillMaxWidth().safeDrawingPadding().padding(10.dp)
+        .background(Color(0xf51d1d20), RoundedCornerShape(24.dp)).padding(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(panel.heading, Modifier.weight(1f).padding(start = 14.dp), fontWeight = FontWeight.SemiBold, fontSize = 19.sp)
+            Control(Icons.Rounded.Close, "Close", dismiss)
+        }
+        HorizontalDivider(color = Color.White.copy(.12f))
+        when (panel) {
+            PlaybackMenu.Details -> Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp)) {
+                Text(media.title, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                if (media.subtitle.isNotBlank()) Text(media.subtitle, color = muted)
+                Text(media.overview, Modifier.padding(vertical = 12.dp), fontSize = 15.sp)
+                Text(media.detail, color = muted, fontSize = 14.sp)
+            }
+            PlaybackMenu.Episodes -> {
+                LazyRow {
+                    items(media.seasons) { number ->
+                        Text(if (number == 0) "Specials" else "Season $number", Modifier.clickable { season = number }
+                            .padding(12.dp), color = if (season == number) sun else muted)
+                    }
+                }
+                key(season) {
+                    LazyColumn(state = rememberLazyListState(if (season == media.season) (media.episode - 1).coerceAtLeast(0) else 0)) {
+                        items(media.counts.getOrNull(season) ?: 0) { i ->
+                            val current = season == media.season && i + 1 == media.episode
+                            Option("Episode " + (i + 1), current) {
+                                if (current) dismiss() else choose(EpisodeId(season, i + 1))
+                            }
+                        }
+                    }
+                }
+            }
+            PlaybackMenu.Speed -> LazyColumn {
+                items(listOf(.5f, .75f, 1f, 1.25f, 1.5f, 1.75f, 2f)) { rate ->
+                    Option("$rate×", engine?.speed == rate) { engine?.setPlaybackSpeed(rate); dismiss() }
+                }
+            }
+            else -> if (engine != null) TrackPanel(engine, panel, dismiss)
+        }
+    }
+}
+
+@Composable
+private fun TrackPanel(engine: PlayerEngineController, panel: PlaybackMenu, dismiss: () -> Unit) {
+    val captions = panel == PlaybackMenu.Captions
+    val type = when (panel) {
+        PlaybackMenu.Captions -> C.TRACK_TYPE_TEXT
+        PlaybackMenu.Audio -> C.TRACK_TYPE_AUDIO
+        else -> C.TRACK_TYPE_VIDEO
+    }
+    val player = engine.exo
+    if (engine is MpvController) {
+        val kind = if (captions) "sub" else "audio"
+        val tracks by produceState<List<MpvController.Track>?>(null, engine, kind) {
+            value = engine.tracks(kind)
+        }
+        LazyColumn {
+            if (captions) item { Option("Off", tracks?.none { it.selected } == true) { engine.select(kind, null); dismiss() } }
+            if (tracks?.isEmpty() == true) item { Text("No embedded tracks", Modifier.padding(14.dp), color = muted) }
+            items(tracks.orEmpty()) { track ->
+                Option(track.label, track.selected) { engine.select(kind, track.id); dismiss() }
+            }
+        }
+    } else if (player != null) {
+        val groups = player.currentTracks.groups.filter { it.type == type }
+        LazyColumn {
+            item {
+                Option(if (captions) "Off" else "Automatic",
+                    if (captions) groups.none { it.isSelected } else player.trackSelectionParameters.overrides.keys.none { it.type == type }) {
+                    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                        .clearOverridesOfType(type).setTrackTypeDisabled(type, captions).build()
+                    dismiss()
+                }
+            }
+            if (groups.isEmpty()) item { Text("No embedded tracks", Modifier.padding(14.dp), color = muted) }
+            for (group in groups) for (i in 0 until group.length) {
+                if (!group.isTrackSupported(i)) continue
+                val format = group.getTrackFormat(i)
+                val label = listOfNotNull(format.label, format.language, format.height.takeIf { it > 0 }?.let { "${it}p" },
+                    format.sampleMimeType?.substringAfter('/')).distinct().joinToString(" · ")
+                item {
+                    Option(label.ifBlank { "Track " + (i + 1) }, group.isTrackSelected(i)) {
+                        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                            .setTrackTypeDisabled(type, false).setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i)).build()
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+}

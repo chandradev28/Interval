@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 
 @Stable
 internal class TrailerPlaybackState {
+    var cropped by mutableStateOf(false)
     var snapshot by mutableStateOf(PlayerPlaybackSnapshot())
     var playWhenReady by mutableStateOf(true)
         private set

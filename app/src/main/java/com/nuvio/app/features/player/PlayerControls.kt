@@ -144,6 +144,7 @@ internal fun PlayerSeekBar(
     onScrubChange: (Long) -> Unit,
     onScrubFinished: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    showTimes: Boolean = true,
 ) {
     val seekDurationMs = durationMs.coerceAtLeast(1L)
     val seekDescription = "Seek"
@@ -161,7 +162,7 @@ internal fun PlayerSeekBar(
             enabled = durationMs > 0L,
             colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White),
         )
-        Row(
+        if (showTimes) Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp)

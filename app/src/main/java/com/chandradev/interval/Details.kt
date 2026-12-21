@@ -126,7 +126,7 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
     var episodes by rememberSaveable(title.id) { mutableStateOf(false) }
     val scroll = rememberScrollState()
     val dockScroll = remember { DockScroll() }
-    val dockArt = rememberDockBackdrop()
+    val dockArt = rememberDockBackdrop(frosted = true)
     var streamKey by rememberSaveable(title.id) { mutableStateOf<String?>(null) }
     val play: (EpisodeId?) -> Unit = { episode ->
         previewDismissed = true
@@ -165,8 +165,8 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
             LaunchedEffect(visible, canPlay) { if (!visible || !canPlay) stopTrailer() }
             Box(Modifier.fillMaxSize().dockSource(dockArt)) {
                 val ambient = rememberDockBackdrop()
-                Box(Modifier.fillMaxSize().dockSource(ambient)) { AmbientArt(art) }
-                CompositionLocalProvider(LocalGlassSource provides ambient) {
+                Box(Modifier.fillMaxSize().dockSource(ambient)) { AmbientArt(art, poster = true) }
+                CompositionLocalProvider(LocalGlassSource provides ambient, LocalPosterGlass provides true) {
                     val fadeHeader by remember(heroPx, headerPx, scroll) {
                         derivedStateOf { scroll.value > heroPx - headerPx }
                     }
@@ -219,8 +219,7 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                val tint = if (title.series) showColor else movieColor
-                                Row(Modifier.glass(pill, tint.copy(.48f)).clickable(role = Role.Button) {
+                                Row(Modifier.glass(pill).clickable(role = Role.Button) {
                                     play(initial)
                                 }.heightIn(min = 48.dp).padding(horizontal = 13.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
@@ -282,7 +281,7 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                     }
                 }
             }
-            CompositionLocalProvider(LocalGlassSource provides dockArt) {
+            CompositionLocalProvider(LocalGlassSource provides dockArt, LocalPosterGlass provides true) {
                 val favorite = title.id in library.favorites
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 9.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -310,7 +309,7 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
             streamKey?.let { selected ->
                 val episode = if (selected == "movie") initial else
                     EpisodeId(selected.substringAfter("S").substringBefore("E").toInt(), selected.substringAfter("E").toInt())
-                StreamResults(title, guide, episode, tvdb?.seriesId, library, onRecord = record,
+                StreamResults(title, guide, episode, tvdb?.seriesId, library, onRecord = record, onEpisode = play,
                     close = { streamKey = null })
             }
         }

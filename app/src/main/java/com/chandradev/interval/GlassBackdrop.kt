@@ -26,8 +26,8 @@ internal class DockBackdrop(val layer: GraphicsLayer) {
 }
 
 @Composable
-internal fun rememberDockBackdrop(): DockBackdrop? {
-    if (!LocalLiquidGlass.current) return null
+internal fun rememberDockBackdrop(frosted: Boolean = false): DockBackdrop? {
+    if (!LocalLiquidGlass.current && !(frosted && Build.VERSION.SDK_INT >= 31)) return null
     val layer = rememberGraphicsLayer()
     return remember(layer) { DockBackdrop(layer) }
 }
@@ -46,7 +46,8 @@ internal val LocalGlassSource = compositionLocalOf<DockBackdrop?> { null }
 
 @Composable
 internal fun Modifier.liquidLens(source: DockBackdrop?, shape: Shape): Modifier {
-    if (source == null || !LocalLiquidGlass.current) return this
+    if (source == null) return this
+    val liquid = LocalLiquidGlass.current
     val lens = rememberGraphicsLayer()
     var position by remember(source) { mutableStateOf(Offset.Zero) }
     return onGloballyPositioned { position = it.positionInRoot() }.drawWithCache {
@@ -57,8 +58,8 @@ internal fun Modifier.liquidLens(source: DockBackdrop?, shape: Shape): Modifier 
         val outline = shape.createOutline(size, layoutDirection, this)
         val radius = (outline as? Outline.Rounded)?.roundRect?.topLeftCornerRadius?.x
             ?: if (shape == pill) size.minDimension * .5f else 0f
-        val bevel = minOf(13.dp.toPx(), size.minDimension * .25f)
-        val blur = minOf(4.dp.toPx(), size.minDimension * .09f)
+        val bevel = if (liquid) minOf(18.dp.toPx(), size.minDimension * .29f) else 0f
+        val blur = if (liquid) minOf(3.dp.toPx(), size.minDimension * .08f) else 18.dp.toPx()
         val effect = if (Build.VERSION.SDK_INT >= 33 && bevel > 0f)
             runCatching { LensShader.effect(size.width, size.height, radius, bevel, blur) }.getOrNull()
         else null
@@ -97,7 +98,11 @@ internal fun Modifier.liquidLens(source: DockBackdrop?, shape: Shape): Modifier 
 
 @Composable
 internal fun BoxScope.DockGlass(source: DockBackdrop?) {
-    if (!LocalLiquidGlass.current) return
+    if (!LocalLiquidGlass.current) {
+        if (source != null) Box(Modifier.matchParentSize().liquidLens(source, pill)
+            .background(Color(0x98141519)).background(glassSheen))
+        return
+    }
     val opacity = when {
         source == null -> .72f
         Build.VERSION.SDK_INT < 31 -> .62f

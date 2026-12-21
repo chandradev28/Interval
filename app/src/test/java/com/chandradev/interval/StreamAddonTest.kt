@@ -6,6 +6,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StreamAddonTest {
+    @Test fun nextEpisodeSkipsEmptySeasonsAndStopsAtTheEnd() {
+        val seasons = intArrayOf(2, 8, 0, 10)
+        assertEquals(EpisodeId(1, 2), nextEpisode(seasons, 1, 1))
+        assertEquals(EpisodeId(3, 1), nextEpisode(seasons, 1, 8))
+        assertNull(nextEpisode(seasons, 3, 10))
+        assertNull(nextEpisode(seasons, 0, 2))
+        assertNull(nextEpisode(seasons, -1, 0))
+    }
+
     @Test fun regularSeasonBeforeSpecials() {
         assertEquals(EpisodeId(1,1), firstEpisode(listOf(10,8),3))
         assertEquals(EpisodeId(2,1), firstEpisode(listOf(0,8),0))
@@ -18,6 +27,15 @@ class StreamAddonTest {
         assertTrue(streamBadges("No quality given").isEmpty())
         val data = JSONObject("""{"streams":[{"name":"Test","url":"https://example.org/test","behaviorHints":{"videoSize":2100000000,"filename":"test.720p.mkv"}}]}""")
         assertEquals(listOf("720p","2.1 GB"), parseStreams(data).single().badges)
+    }
+
+    @Test fun preservesProviderIdentityAndLineBreaks() {
+        val source = parseAddon(manifest, JSONObject("""{"name":"Cinema","resources":["stream"],"types":["movie"],"logo":"/brand.png"}"""))
+        assertEquals("https://example.org/brand.png", source.logo)
+        assertEquals(source, readAddons(JSONArray().put(source.json()).toString()).single())
+        val choice = parseStreams(JSONObject("""{"streams":[{"url":"https://example.org/a","name":"Cinema\nHD","description":"Movie\nAudio: English"}]}""")).single()
+        assertEquals("Cinema", choice.name)
+        assertEquals("HD\nMovie\nAudio: English", choice.description)
     }
 
     private val manifest = "https://example.org/config/manifest.json"

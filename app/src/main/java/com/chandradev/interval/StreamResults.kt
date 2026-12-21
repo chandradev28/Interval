@@ -14,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -27,14 +28,14 @@ private data class SourceBatch(val streams: List<StreamChoice>, val failed: Bool
 
 @Composable
 internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvdb: Int?,
-    library: Library, onRecord: (Progress) -> Unit, close: () -> Unit) {
+    library: Library, onRecord: (Progress) -> Unit, onEpisode: (EpisodeId) -> Unit, close: () -> Unit) {
     BackHandler(onBack = close)
     val context = LocalContext.current
     val accent = if (title.series) showColor else movieColor
     val imdb = title.facts.imdb
     val playbackKey = title.id + ":" + (episode?.key ?: "movie")
     val enabled = library.addons.filter { it.enabled }
-    val providers = remember(enabled, imdb, episode, title.series) {
+    val providers = remember(enabled.map { it.copy(logo = null, logoChecked = false) }, imdb, episode, title.series) {
         enabled.mapNotNull { item ->
             item.endpoint(title.series, imdb.orEmpty(), episode)?.let { item to it }
         }
@@ -45,6 +46,16 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
     val batches = remember(providers, refresh) { mutableStateMapOf<StreamAddon, SourceBatch>() }
     val retries = remember(providers, refresh) { mutableStateMapOf<StreamAddon, Int>() }
     for ((addon, endpoint) in providers) key(endpoint) {
+        LaunchedEffect(addon.manifest) {
+            if (!addon.logoChecked) {
+                val updated = try { loadAddon(addon.manifest) }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { return@LaunchedEffect }
+                library.updateAddons(library.addons.map {
+                    if (it.manifest == addon.manifest) it.copy(logo = updated.logo, logoChecked = true) else it
+                })
+            }
+        }
         LaunchedEffect(endpoint, refresh, retries[addon]) {
             batches.remove(addon)
             batches[addon] = try {
@@ -54,6 +65,10 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
         }
     }
     val launch = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        result.data?.let { data ->
+            val number = data.getIntExtra("episode", 0)
+            if (number > 0) onEpisode(EpisodeId(data.getIntExtra("season", 1), number))
+        }
         resume = library.resumePoint(playbackKey)
         if (result.resultCode == android.app.Activity.RESULT_OK) {
             val progress = library.progress(title)
@@ -82,112 +97,133 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
     val play: (StreamChoice) -> Unit = { stream ->
         val name = listOfNotNull(title.name, episode?.key, episodeName).joinToString(" · ")
         if (stream.youtube) context.startActivity(TrailerActivity.intentFor(context, stream.url, name))
-        else launch.launch(StreamActivity.intent(context, name, playbackKey, stream))
+        else launch.launch(StreamActivity.intent(context, name, playbackKey, stream)
+            .putExtra("title", title.name).putExtra("overview", title.overview.take(3000))
+            .putExtra("logo", guide?.logo ?: title.facts.logo)
+            .putExtra("art", still ?: title.facts.backdrop ?: guide?.portrait ?: title.posterUrl)
+            .putExtra("season", episode?.season ?: -1).putExtra("episode", episode?.number ?: 0)
+            .putExtra("episodeName", episodeName).putExtra("seasons", title.facts.seasons.toIntArray())
+            .putExtra("specials", guide?.specials?.count ?: 0).putExtra("reduceMotion", library.reduceMotion)
+            .putExtra("detail", listOf(stream.name, stream.description).joinToString("\n")))
     }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val dock = rememberDockBackdrop()
+    val dock = rememberDockBackdrop(frosted = true)
+    val ambient = rememberDockBackdrop()
+    LaunchedEffect(playbackKey) { list.scrollToItem(0) }
     Surface(Modifier.fillMaxSize(), color = Color.Black, contentColor = Color.White) {
         ProvideTextStyle(LocalTextStyle.current.copy(fontFamily = outfit)) {
             Box(Modifier.fillMaxSize()) {
-                LazyColumn(Modifier.fillMaxSize().dockSource(dock).navigationBarsPadding(),
-                    state = list, contentPadding = PaddingValues(bottom = 40.dp)) {
-                    item("cover") {
-                        BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = 238.dp)
-                            .background(Brush.verticalGradient(listOf(accent.copy(.22f), Color.Black)))) {
-                            val art = still ?: title.facts.backdrop ?: guide?.portrait ?: title.posterUrl
-                            AsyncImage(art, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
-                            Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                                0f to Color.Black.copy(.46f), .3f to Color.Transparent, 1f to Color.Black)))
-                            val width = maxWidth.coerceAtMost(490.dp)
-                            Column(Modifier.align(Alignment.BottomCenter).width(width).statusBarsPadding()
-                                .padding(start = 18.dp, end = 18.dp, top = width * .32f, bottom = 12.dp)) {
-                                if (episode != null) {
-                                    Text("SEASON ${episode.season}   /   EPISODE ${episode.number}", fontSize = 12.sp,
-                                        color = Color.White, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
-                                    Text(episodeName ?: "Episode ${episode.number}", fontWeight = FontWeight.Bold,
-                                        fontSize = 27.sp, lineHeight = 31.sp)
-                                    Text(title.name, color = muted, fontSize = 16.sp)
-                                } else TitleLogo(title, width * .86f, guide?.logo)
-                            }
-                        }
-                    }
-                    item("sources") {
-                        Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Streams", fontWeight = FontWeight.SemiBold, fontSize = 23.sp)
-                                if (resume > 0) Text("Resume at " + formatPlaybackTime(resume), color = muted, fontSize = 14.sp)
-                            }
-                            if (providers.isNotEmpty()) IconButton({ refresh++ }, Modifier.actionSurface(pill)) {
-                                Icon(Icons.Rounded.Refresh, "Refresh streams", tint = sun)
-                            }
-                        }
-                        if (providers.isNotEmpty()) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(listOf<StreamAddon?>(null) + providers.map { it.first }) { item ->
-                                val active = selected == item
-                                val tint by animateColorAsState(if (active) Color.White else actionColor, label = "Stream source")
-                                Text(item?.name ?: "All", Modifier.actionSurface(pill, tint).clickable {
-                                    selected = item
-                                    scope.launch { list.scrollToItem(1) }
-                                }.padding(horizontal = 16.dp, vertical = 10.dp), fontSize = 15.sp,
-                                    fontWeight = FontWeight.Medium, color = if (active) Color.Black else Color.White)
-                            }
-                        }
-                    }
-                    if (providers.isEmpty()) item {
-                        Text(when {
-                            enabled.isEmpty() -> "Install or enable a stream add-on in Settings → Content and Discovery."
-                            title.series && episode == null -> "No episodes have been listed for this series yet."
-                            imdb.isNullOrBlank() -> "Waiting for a matching IMDb ID. Check the title’s metadata connection if none appears."
-                            else -> "Your enabled add-ons don’t support this title."
-                        }, Modifier.padding(18.dp), color = muted, lineHeight = 22.sp)
-                    }
-                    for ((index, pair) in providers.withIndex()) {
-                        val addon = pair.first
-                        if (selected != null && selected != addon) continue
-                        val batch = batches[addon]
-                        item("group-$index") {
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Text(addon.name, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                                when {
-                                    batch == null -> CircularProgressIndicator(Modifier.size(18.dp), color = accent, strokeWidth = 2.dp)
-                                    batch.failed -> TextButton({ retries[addon] = (retries[addon] ?: 0) + 1 }) {
-                                        Text("Failed · Retry", color = sun)
-                                    }
-                                    batch.streams.isEmpty() -> Text("No playable sources", color = muted, fontSize = 13.sp)
-                                    else -> Text(batch.streams.size.toString(), color = muted)
+                Box(Modifier.fillMaxSize().dockSource(ambient)) {
+                    AmbientArt(guide?.portrait ?: title.posterUrl.ifBlank { title.facts.backdrop.orEmpty() }, poster = true)
+                    Box(Modifier.fillMaxSize().background(Color.Black.copy(.28f)))
+                }
+                CompositionLocalProvider(LocalGlassSource provides ambient, LocalPosterGlass provides true) {
+                    LazyColumn(Modifier.fillMaxSize().dockSource(dock).navigationBarsPadding(),
+                        state = list, contentPadding = PaddingValues(bottom = 40.dp)) {
+                        item("cover") {
+                            BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = 220.dp)) {
+                                val art = still ?: title.facts.backdrop ?: guide?.portrait ?: title.posterUrl
+                                AsyncImage(art, null, Modifier.matchParentSize().graphicsLayer {
+                                    compositingStrategy = CompositingStrategy.Offscreen
+                                }.drawWithContent {
+                                    drawContent()
+                                    drawRect(Brush.verticalGradient(.34f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+                                }, contentScale = ContentScale.Crop)
+                                Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                                    0f to Color.Black.copy(.46f), .3f to Color.Transparent, 1f to Color.Transparent)))
+                                val width = maxWidth.coerceAtMost(490.dp)
+                                Column(Modifier.align(Alignment.BottomCenter).width(width).statusBarsPadding()
+                                    .padding(start = 18.dp, end = 18.dp, top = width * .32f, bottom = 12.dp)) {
+                                    if (episode != null) {
+                                        Text("SEASON ${episode.season}   /   EPISODE ${episode.number}", fontSize = 12.sp,
+                                            color = Color.White, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
+                                        Text(episodeName ?: "Episode ${episode.number}", fontWeight = FontWeight.Bold,
+                                            fontSize = 27.sp, lineHeight = 31.sp)
+                                        Text(title.name, color = muted, fontSize = 16.sp)
+                                    } else TitleLogo(title, width * .86f, guide?.logo)
                                 }
                             }
                         }
-                        itemsIndexed(batch?.streams.orEmpty(), key = { i, _ -> "stream-$index-$i" }) { _, choice ->
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)
-                                .glass(RoundedCornerShape(21.dp), accent.copy(.055f))
-                                .clickable(onClickLabel = "Play stream") { play(choice) }.padding(16.dp),
+                        item("sources") {
+                            Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f).padding(end = 10.dp)) {
-                                    Text(choice.name, fontSize = 16.sp, lineHeight = 21.sp,
-                                        maxLines = 5, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-                                    val tags = if (choice.youtube) listOf("YouTube") else choice.badges
-                                    if (tags.isNotEmpty()) LazyRow(Modifier.padding(top = 10.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        items(tags) { tag ->
-                                            Text(tag, Modifier.background(accent.copy(.15f), pill)
-                                                .padding(horizontal = 9.dp, vertical = 4.dp), fontSize = 12.sp,
-                                                fontWeight = FontWeight.SemiBold)
+                                Column(Modifier.weight(1f)) {
+                                    Text("Streams", fontWeight = FontWeight.SemiBold, fontSize = 23.sp)
+                                    if (resume > 0) Text("Resume at " + formatPlaybackTime(resume), color = muted, fontSize = 14.sp)
+                                }
+                                if (providers.isNotEmpty()) IconButton({ refresh++ }, Modifier.glass(pill)) {
+                                    Icon(Icons.Rounded.Refresh, "Refresh streams", tint = sun)
+                                }
+                            }
+                            if (providers.isNotEmpty()) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(listOf<StreamAddon?>(null) + providers.map { it.first }) { item ->
+                                    val active = selected == item
+                                    val tint by animateColorAsState(if (active) Color.White else Color.Black.copy(.22f), label = "Stream source")
+                                    Text(item?.name ?: "All", Modifier.glass(pill, tint).clickable {
+                                        selected = item
+                                        scope.launch { list.scrollToItem(1) }
+                                    }.padding(horizontal = 16.dp, vertical = 10.dp), fontSize = 15.sp,
+                                        fontWeight = FontWeight.Medium, color = if (active) Color.Black else Color.White)
+                                }
+                            }
+                        }
+                        if (providers.isEmpty()) item {
+                            Text(when {
+                                enabled.isEmpty() -> "Install or enable a stream add-on in Settings → Content and Discovery."
+                                title.series && episode == null -> "No episodes have been listed for this series yet."
+                                imdb.isNullOrBlank() -> "Waiting for a matching IMDb ID. Check the title’s metadata connection if none appears."
+                                else -> "Your enabled add-ons don’t support this title."
+                            }, Modifier.padding(18.dp), color = muted, lineHeight = 22.sp)
+                        }
+                        for ((index, pair) in providers.withIndex()) {
+                            val addon = pair.first
+                            if (selected != null && selected != addon) continue
+                            val batch = batches[addon]
+                            val logo = enabled.firstOrNull { it.manifest == addon.manifest }?.logo
+                            item("group-$index") {
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Text(addon.name, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                                    when {
+                                        batch == null -> CircularProgressIndicator(Modifier.size(18.dp), color = accent, strokeWidth = 2.dp)
+                                        batch.failed -> TextButton({ retries[addon] = (retries[addon] ?: 0) + 1 }) {
+                                            Text("Failed · Retry", color = sun)
                                         }
+                                        batch.streams.isEmpty() -> Text("No playable sources", color = muted, fontSize = 13.sp)
+                                        else -> Text(batch.streams.size.toString(), color = muted)
                                     }
                                 }
-                                Icon(Icons.Rounded.PlayArrow, null, Modifier.size(38.dp)
-                                    .background(accent, pill).padding(7.dp), tint = Color.White)
+                            }
+                            itemsIndexed(batch?.streams.orEmpty(), key = { i, _ -> "stream-$index-$i" }) { _, choice ->
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp)
+                                    .glass(RoundedCornerShape(16.dp), Color.Black.copy(.29f))
+                                    .clickable(onClickLabel = "Play stream") { play(choice) }
+                                    .padding(start = 15.dp, top = 14.dp, end = 10.dp, bottom = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                                        Text(choice.name, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+                                        if (choice.description.isNotBlank()) Text(choice.description,
+                                            Modifier.padding(top = 4.dp), color = Color.White.copy(.72f),
+                                            fontSize = 14.sp, lineHeight = 20.sp)
+                                    }
+                                    Column(Modifier.width(69.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        var failed by remember(logo) { mutableStateOf(false) }
+                                        if (logo != null && !failed) AsyncImage(logo, null, Modifier.size(30.dp),
+                                            contentScale = ContentScale.Fit, onError = { failed = true })
+                                        else Icon(Icons.Rounded.Extension, null, Modifier.size(24.dp), tint = muted)
+                                        Text(addon.name, Modifier.padding(top = 5.dp), color = muted, fontSize = 11.sp,
+                                            lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                    }
+                                }
                             }
                         }
                     }
                 }
                 IconButton(close, Modifier.statusBarsPadding().padding(start = 14.dp, top = 8.dp)
-                    .size(44.dp).actionSurface(pill, source = dock)) {
+                    .size(44.dp).glass(pill, Color.Black.copy(.22f), source = dock)) {
                     Icon(Icons.Rounded.ArrowBack, "Back to details")
                 }
             }

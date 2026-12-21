@@ -7,7 +7,7 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/episode_share_paths" />
         </provider>
         <activity android:name=".MainActivity" android:windowSoftInputMode="adjustResize" android:exported="true"/>
-        <activity android:name=".StreamActivity" android:exported="false" android:screenOrientation="sensorLandscape"
+        <activity android:name=".StreamActivity" android:exported="false" android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"/>
         <activity android:name=".TrailerActivity" android:exported="false"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"/>

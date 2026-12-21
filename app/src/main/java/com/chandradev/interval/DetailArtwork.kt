@@ -25,8 +25,28 @@ import coil3.size.Precision
 
 // Small decoded artwork also gives older phones a soft field of color without RenderEffect.
 @Composable
-internal fun AmbientArt(url: String) {
+internal fun AmbientArt(url: String, poster: Boolean = false) {
     val context = LocalContext.current
+    if (poster) {
+        val liquid = LocalLiquidGlass.current
+        val request = remember(url, context, liquid) {
+            val samples = if (android.os.Build.VERSION.SDK_INT < 31) 10 else if (liquid) 96 else 48
+            ImageRequest.Builder(context).data(url).size(samples, samples * 2)
+                .precision(Precision.EXACT).build()
+        }
+        val saturation = remember { ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.55f) }) }
+        Box(Modifier.fillMaxSize().background(ink).clipToBounds()) {
+            AsyncImage(request, null, Modifier.fillMaxSize().graphicsLayer {
+                scaleX = 1.13f
+                scaleY = 1.13f
+            }.blur(if (liquid) 13.dp else 27.dp), contentScale = ContentScale.FillBounds,
+                colorFilter = saturation, filterQuality = FilterQuality.Medium)
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                0f to Color.Black.copy(.53f), .36f to Color.Black.copy(.58f),
+                .68f to Color.Black.copy(.43f), 1f to Color.Black.copy(.61f))))
+        }
+        return
+    }
     val request = remember(url, context) {
         ImageRequest.Builder(context).data(url).memoryCacheKey("ambient:$url")
             .size(14, 24).precision(Precision.EXACT).build()

@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -35,11 +36,14 @@ private val subtext = Color.White.copy(.69f)
 
 @Composable
 private fun DetailLine(icon: ImageVector, label: String, content: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(start = 17.dp, top = 10.dp, bottom = 10.dp),
+    Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(start = 19.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(15.dp)) {
         Icon(icon, null, Modifier.size(20.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(label, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium)
+        Column(Modifier.weight(1f).drawBehind {
+            drawLine(Color.White.copy(.055f), androidx.compose.ui.geometry.Offset(0f, size.height + 8.dp.toPx()),
+                androidx.compose.ui.geometry.Offset(size.width, size.height + 8.dp.toPx()))
+        }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Normal)
             content()
         }
     }
@@ -77,7 +81,7 @@ internal fun FactPanel(title: Title, originalTitle: String?, guide: Guide?,
     val facts = title.facts
     val info = guide?.info.orEmpty().toMap()
     Heading("Details")
-    Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(15.dp)).padding(vertical = 5.dp)) {
+    Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(12.dp)).padding(vertical = 5.dp)) {
         ValueLine(Icons.Rounded.DateRange, if (title.series) "First Air Date" else "Release Date", facts.date)
         regional?.digital?.let {
             ValueLine(Icons.Rounded.LiveTv, "Digital Release · ${regional.digitalCountry}", it.shortDay())

@@ -64,24 +64,43 @@ internal class MpvController(context: Context, private val headers: Map<String,S
         speed = rate
         executeMpv { mpv.setPropertyDouble("speed", rate.toDouble()) }
     }
+    fun crop(enabled: Boolean) = executeMpv { mpv.setPropertyDouble("panscan", if (enabled) 1.0 else 0.0) }
+    fun select(kind: String, id: Int?) = executeMpv {
+        mpv.setPropertyString(if (kind == "audio") "aid" else "sid", id?.toString() ?: "no")
+    }
+    data class Track(val id: Int, val label: String, val selected: Boolean)
+    suspend fun tracks(kind: String) = withContext(mpvDispatcher) {
+        if (released.get()) return@withContext emptyList<Track>()
+        (0 until (mpv.getPropertyInt("track-list/count") ?: 0)).mapNotNull { index ->
+            val prefix = "track-list/$index/"
+            if (mpv.getPropertyString(prefix + "type") != kind) return@mapNotNull null
+            val id = mpv.getPropertyInt(prefix + "id") ?: return@mapNotNull null
+            val label = listOfNotNull(mpv.getPropertyString(prefix + "lang"), mpv.getPropertyString(prefix + "title"),
+                mpv.getPropertyString(prefix + "codec")).joinToString(" · ").ifBlank { "Track $id" }
+            Track(id, label, mpv.getPropertyBoolean(prefix + "selected") == true)
+        }
+    }
     fun cycle(track: String) = executeMpv { mpv.command("cycle", track) }
 }
 
 @Composable
 internal fun MpvPlayerSurface(url: String, headers: Map<String,String>, modifier: Modifier,
-    autoplay: Boolean, controller: (PlayerEngineController) -> Unit,
+    autoplay: Boolean, cropped: Boolean, controller: (PlayerEngineController) -> Unit,
     snapshot: (PlayerPlaybackSnapshot) -> Unit, error: (String) -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val pipCapable = androidx.activity.compose.LocalActivity.current is com.chandradev.interval.StreamActivity
+    val pauseEvent = if (pipCapable) Lifecycle.Event.ON_STOP else Lifecycle.Event.ON_PAUSE
+    val resumeEvent = if (pipCapable) Lifecycle.Event.ON_START else Lifecycle.Event.ON_RESUME
     val view = remember(url) { MpvController(context, headers) }
-    var foreground by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+    var foreground by remember { mutableStateOf(lifecycle.currentState.isAtLeast(if (pipCapable) Lifecycle.State.STARTED else Lifecycle.State.RESUMED)) }
     var ready by remember { mutableStateOf(false) }
     val publish by rememberUpdatedState(snapshot)
     val fail by rememberUpdatedState(error)
     DisposableEffect(view) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) foreground = true
-            if (event == Lifecycle.Event.ON_PAUSE) { foreground = false; if (ready) view.pause() }
+            if (event == resumeEvent) foreground = true
+            if (event == pauseEvent) { foreground = false; if (ready) view.pause() }
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); view.releaseMpv() }
@@ -113,5 +132,6 @@ internal fun MpvPlayerSurface(url: String, headers: Map<String,String>, modifier
     LaunchedEffect(ready, foreground, autoplay) {
         if (ready) { if (foreground && autoplay) view.play() else view.pause() }
     }
+    LaunchedEffect(ready, cropped) { if (ready) view.crop(cropped) }
     AndroidView(factory = { view }, modifier = modifier)
 }
