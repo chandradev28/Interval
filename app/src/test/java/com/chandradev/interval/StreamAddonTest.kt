@@ -6,6 +6,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StreamAddonTest {
+    @Test fun regularSeasonBeforeSpecials() {
+        assertEquals(EpisodeId(1,1), firstEpisode(listOf(10,8),3))
+        assertEquals(EpisodeId(2,1), firstEpisode(listOf(0,8),0))
+        assertEquals(EpisodeId(0,1), firstEpisode(emptyList(),4))
+        assertNull(firstEpisode(emptyList(),0))
+    }
+
+    @Test fun cardsOnlyShowReportedMetadata() {
+        assertEquals(listOf("1080p","HEVC","4.2 GB","HDR"),streamBadges("1080p HEVC 4.2 GB HDR 1080p"))
+        assertTrue(streamBadges("No quality given").isEmpty())
+        val data = JSONObject("""{"streams":[{"name":"Test","url":"https://example.org/test","behaviorHints":{"videoSize":2100000000,"filename":"test.720p.mkv"}}]}""")
+        assertEquals(listOf("720p","2.1 GB"), parseStreams(data).single().badges)
+    }
+
     private val manifest = "https://example.org/config/manifest.json"
     @Test fun configuredPathsAndIds() {
         assertEquals(manifest, manifestUrl("stremio://example.org/config/manifest.json"))

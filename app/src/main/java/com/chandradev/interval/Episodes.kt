@@ -20,6 +20,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -60,7 +61,7 @@ internal fun ExpandChevron(expanded: Boolean, reduced: Boolean) {
 
 @Composable
 internal fun EpisodeList(title: Title, progress: Progress, tvdb: Enrichment?, guide: Guide?,
-    library: Library, toggle: (String) -> Unit) {
+    library: Library, play: (EpisodeId) -> Unit, toggle: (String) -> Unit) {
     val counts = title.facts.seasons
     val regular = remember(counts, guide) {
         val art = guide?.seasons.orEmpty().associateBy { it.number }
@@ -120,7 +121,7 @@ internal fun EpisodeList(title: Title, progress: Progress, tvdb: Enrichment?, gu
                     val id = EpisodeId(item.number, number)
                     val first = primary?.optJSONObject(number.toString())
                     val second = fallback?.optJSONObject(number.toString())
-                    EpisodeRow(id, title, first, second, id.key in progress.episodes, library) { toggle(id.key) }
+                    EpisodeRow(id, title, first, second, id.key in progress.episodes, library, { play(id) }) { toggle(id.key) }
                     if (number < total) HorizontalDivider(Modifier.padding(start = 12.dp),
                         thickness = .5.dp, color = Color.White.copy(.10f))
                 }
@@ -136,19 +137,19 @@ internal fun EpisodeList(title: Title, progress: Progress, tvdb: Enrichment?, gu
 
 @Composable
 private fun EpisodeRow(id: EpisodeId, title: Title, first: JSONObject?, second: JSONObject?,
-    watched: Boolean, library: Library, toggle: () -> Unit) {
+    watched: Boolean, library: Library, play: () -> Unit, toggle: () -> Unit) {
     fun field(name: String) = first?.text(name) ?: second?.text(name)
     val image = library.misc.episodeStill(watched, field("image"))
     val name = field("name")
     val date = episodeDate(field("date"))
     val overview = field("overview")
     var expanded by rememberSaveable(id.key) { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+    Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Find streams", onClick = play).padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         var failed by remember(image) { mutableStateOf(false) }
         val fallback = title.facts.backdrop ?: title.posterUrl
         Box(Modifier.fillMaxWidth(.395f).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).coverBorder(RoundedCornerShape(6.dp))
-            .background(ink.copy(.45f)).toggleable(watched, role = Role.Checkbox) { toggle() }) {
+            .background(ink.copy(.45f))) {
             key(image) {
                 AsyncImage(if (failed) fallback else image ?: fallback, "Episode ${id.number} watched",
                     Modifier.matchParentSize(), contentScale = ContentScale.Crop, onError = { failed = true })
@@ -157,11 +158,13 @@ private fun EpisodeRow(id: EpisodeId, title: Title, first: JSONObject?, second: 
                 Modifier.align(Alignment.BottomEnd).padding(4.dp).size(21.dp).background(ink.copy(.78f), CircleShape),
                 tint = Color(0xff77e9bd))
         }
-        Column(Modifier.weight(1f).clickable { expanded = true }) {
+        Column(Modifier.weight(1f)) {
             Text("Episode ${id.number}", fontSize = 13.sp, lineHeight = 16.sp, color = episodeMuted)
             if (name != null) Text(name, fontSize = 16.sp, lineHeight = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (date != null) Text(date, fontSize = 12.sp, lineHeight = 16.sp, color = episodeMuted)
-            StreamButton(title, id, library)
+        }
+        IconButton({ expanded = true }, Modifier.size(38.dp)) {
+            Icon(Icons.Rounded.MoreHoriz, "Episode details and watched status", tint = episodeMuted)
         }
     }
     if (expanded) ActionSheet({ expanded = false }, title = { Text(name ?: id.key) }, text = {

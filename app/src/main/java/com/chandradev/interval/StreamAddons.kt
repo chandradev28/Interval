@@ -20,7 +20,23 @@ internal data class StreamAddon(val name: String, val manifest: String, val type
         .put("prefixes", JSONArray(prefixes)).put("enabled",enabled)
 }
 
-internal data class StreamChoice(val name: String, val url: String, val youtube: Boolean, val headers: Map<String,String>)
+internal data class StreamChoice(val name: String, val url: String, val youtube: Boolean, val headers: Map<String,String>,
+    val badges: List<String> = emptyList())
+
+internal fun firstEpisode(counts: List<Int>, specials: Int): EpisodeId? {
+    val index = counts.indexOfFirst { it > 0 }
+    return when {
+        index >= 0 -> EpisodeId(index + 1, 1)
+        specials > 0 -> EpisodeId(0, 1)
+        else -> null
+    }
+}
+
+private val qualityPattern = Regex("""(?i)\b(2160p|1080p|720p|480p|4k|uhd|hdr10|hdr|hevc|h[.]?26[45]|av1|web[ .-]?dl|blu[ .-]?ray|aac|atmos|\d+(?:\.\d+)?\s*(?:gb|mb))\b""")
+
+internal fun streamBadges(info: String) = qualityPattern.findAll(info).map { hit ->
+    hit.value.uppercase().replace("P", "p")
+}.distinct().take(6).toList()
 
 private fun JSONObject.strings(key: String): List<String> {
     val array = optJSONArray(key) ?: return emptyList()
@@ -104,9 +120,16 @@ internal fun parseStreams(data: JSONObject) = data.rows("streams").mapNotNull { 
             request?.text(key)?.takeIf { it.length < 2048 && it.all { c -> c.code in 32..126 } }?.let { put(key,it) }
         }
     }
-    StreamChoice(listOfNotNull(row.text("name"),row.text("title") ?: row.text("description"))
-        .joinToString(" · ").take(180).ifBlank { if (yt != null) "YouTube" else URI(url).host },
-        url, yt != null, headers)
+    val hint = row.optJSONObject("behaviorHints")
+    val info = listOfNotNull(row.text("name"), row.text("title"), row.text("description"))
+        .distinct().joinToString(" · ").replace(Regex("""\s+"""), " ")
+    val size = hint?.optLong("videoSize") ?: 0L
+    val tags = streamBadges(info + " " + hint?.text("filename").orEmpty()).toMutableList()
+    if (size > 0 && tags.none { it.endsWith("GB") || it.endsWith("MB") })
+        tags.add(String.format(java.util.Locale.US, "%.1f GB", size / 1e9))
+    StreamChoice(info
+        .take(220).ifBlank { if (yt != null) "YouTube" else URI(url).host },
+        url, yt != null, headers, tags)
 }.distinctBy { it.url }.take(60)
 
 internal suspend fun loadStreams(url: String) = parseStreams(addonRequest(url))

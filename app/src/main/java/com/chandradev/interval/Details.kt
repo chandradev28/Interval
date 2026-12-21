@@ -127,6 +127,13 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
     val scroll = rememberScrollState()
     val dockScroll = remember { DockScroll() }
     val dockArt = rememberDockBackdrop()
+    var streamKey by rememberSaveable(title.id) { mutableStateOf<String?>(null) }
+    val play: (EpisodeId?) -> Unit = { episode ->
+        previewDismissed = true
+        stopTrailer()
+        streamKey = episode?.key ?: "movie"
+    }
+    val initial = if (title.series) firstEpisode(facts.seasons, guide?.specials?.count ?: 0) else null
     val record: (Progress) -> Unit = {
         progress = it
         library.record(title.id, it)
@@ -209,10 +216,22 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                             }
                             Metadata(title, progress, library.showScores, tmdb?.tmdbScore)
                             Spacer(Modifier.height(16.dp))
-                            TrackingActions(title, library, progress, rating,
-                                toggle = { record(progress.markAll(facts, !progress.watched, today())) },
-                                rate = rate)
-                            if (!title.series) StreamButton(title, null, library)
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                val tint = if (title.series) showColor else movieColor
+                                Row(Modifier.glass(pill, tint.copy(.48f)).clickable(role = Role.Button) {
+                                    play(initial)
+                                }.heightIn(min = 48.dp).padding(horizontal = 13.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Rounded.PlayArrow, null, Modifier.size(21.dp))
+                                    Text(initial?.let { "Play S${it.season} E${it.number}" } ?: "Play",
+                                        fontSize = 15.sp, fontWeight = FontWeight.SemiBold, fontFamily = outfit)
+                                }
+                                TrackingActions(title, library, progress, rating,
+                                    toggle = { record(progress.markAll(facts, !progress.watched, today())) },
+                                    rate = rate)
+                            }
                             if (requested) {
                                 TextButton({ previewDismissed = true; stopTrailer() }) {
                                     Text(if (playerVisible || tapNeeded) "Show poster" else "Cancel loading", color = Color.White)
@@ -231,7 +250,7 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                                     Spacer(Modifier.height(19.dp))
                                 }
                                 if (episodes) {
-                                    EpisodeList(title, progress, tvdb, guide, library) { key ->
+                                    EpisodeList(title, progress, tvdb, guide, library, play) { key ->
                                         record(progress.toggleEpisode(facts, key, today()))
                                     }
                                 } else {
@@ -288,6 +307,12 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                 pageIcon = if (title.series) Icons.Rounded.LiveTv else Icons.Rounded.Theaters,
                 pageLabel = if (title.series) "TV show" else "Movie",
                 pageAction = { scope.launch { scroll.animateScrollTo(0) } })
+            streamKey?.let { selected ->
+                val episode = if (selected == "movie") initial else
+                    EpisodeId(selected.substringAfter("S").substringBefore("E").toInt(), selected.substringAfter("E").toInt())
+                StreamResults(title, guide, episode, tvdb?.seriesId, library, onRecord = record,
+                    close = { streamKey = null })
+            }
         }
     }
 }
@@ -332,10 +357,10 @@ private fun TrackingActions(title: Title, library: Library, progress: Progress, 
         else -> "Add to Library"
     }
     Box {
-        Row(Modifier.glass(pill).heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.clickable(role = Role.Button) {
+        Row(Modifier.glass(pill).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f, fill = false).clickable(role = Role.Button) {
                 if (saved || progress.watched) manage = true else library.toggleBookmark(title)
-            }.padding(start = 20.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+            }.padding(start = 12.dp, end = 2.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(if (saved || progress.watched) Icons.Rounded.Check else Icons.Rounded.Add, null, Modifier.size(19.dp))
                 Text(label, fontSize = 16.sp, fontWeight = FontWeight.Medium)
