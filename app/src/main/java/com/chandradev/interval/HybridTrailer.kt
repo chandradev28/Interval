@@ -63,7 +63,7 @@ internal fun trailerStreams(data: JSONObject, id: String): TrailerStreams? {
     return TrailerStreams(picture, sound)
 }
 
-private fun resolveTrailer(id: String): TrailerStreams? {
+internal fun resolveTrailer(id: String): TrailerStreams? {
     require(videoId.matches(id))
     val request = URL("https://www.youtube.com/watch?v=$id").openConnection() as HttpsURLConnection
     return try {

@@ -73,6 +73,14 @@ internal data class MiscOptions(
 }
 
 internal class Library(private val prefs: SharedPreferences) {
+    var addons by mutableStateOf(readAddons(prefs.getString("stream-addons","[]") ?: "[]"))
+        private set
+    fun updateAddons(next: List<StreamAddon>) {
+        addons = next.distinctBy { it.manifest }
+        prefs.edit().putString("stream-addons", org.json.JSONArray(addons.map { it.json() }).toString()).apply()
+    }
+    fun resumePoint(key: String) = prefs.getLong("position-$key",0L)
+
     var misc by mutableStateOf(MiscOptions(
         liquid = prefs.getBoolean("liquid-glass", false),
         coverBorders = prefs.getBoolean("cover-borders", false),

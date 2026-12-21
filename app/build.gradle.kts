@@ -43,7 +43,12 @@ android {
 kotlin { jvmToolchain(17) }
 
 dependencies {
+    implementation("io.github.abdallahmehiz:mpv-android-lib:0.1.12")
     implementation("androidx.media3:media3-exoplayer:1.6.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
+    implementation("androidx.media3:media3-ui:1.6.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.6.1")
+    implementation("androidx.media3:media3-exoplayer-dash:1.6.1")
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.compose.material3:material3")

@@ -67,7 +67,36 @@ private class TileDrag(val slots: TileSlots, val start: Float) {
 
 @Composable
 internal fun ReorderTiles(label: String, rows: List<Tile>, scroll: ScrollState, viewportY: Float, library: Library) {
-    val heights = remember { mutableMapOf<Tile, Int>() }
+    SortableRows(label, rows, scroll, viewportY, library,
+        name = { it.label },
+        color = { when (it.media) { true -> showColor; false -> movieColor; null -> sun } },
+        reorder = { tile, step -> library.setContentChoices(library.content.move(tile, step)) }
+    ) { tile, busy, duration, tint ->
+        val icon = when (tile) {
+            Tile.Personal -> Icons.Rounded.Psychology
+            Tile.Guide -> Icons.Rounded.CalendarMonth
+            else -> tile.directory?.icon ?: if (tile.media == true) Icons.Rounded.LiveTv else Icons.Rounded.Theaters
+        }
+        val inherited = tile !in mediaTiles && tile.media != null && tile.media !in library.content.kinds
+        val enabled = tile !in library.content.hidden && !inherited
+        Row(Modifier.weight(1f).toggleable(enabled, enabled = !inherited && !busy,
+            role = Role.Switch) { library.setContentChoices(library.content.toggle(tile)) }
+            .heightIn(min = 52.dp).padding(start = 15.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, Modifier.size(25.dp), tint = tint)
+            Text(tile.label, Modifier.weight(1f).padding(start = 12.dp, end = 6.dp),
+                color = if (inherited) pageMuted else pageText, fontSize = 17.sp, lineHeight = 22.sp)
+            PreferenceSwitch(enabled, duration, tint)
+        }
+    }
+}
+
+@Composable
+internal fun <T : Any> SortableRows(label: String, rows: List<T>, scroll: ScrollState, viewportY: Float,
+    library: Library, name: (T) -> String, color: @Composable (T) -> androidx.compose.ui.graphics.Color,
+    reorder: (T, Int) -> Unit,
+    content: @Composable RowScope.(T, Boolean, Int, androidx.compose.ui.graphics.Color) -> Unit) {
+    val heights = remember { mutableMapOf<T, Int>() }
     val drag = remember(rows) { mutableStateOf<TileDrag?>(null) }
     val haptic = LocalHapticFeedback.current
     val duration = if (library.reduceMotion) 0 else 170
@@ -102,26 +131,21 @@ internal fun ReorderTiles(label: String, rows: List<Tile>, scroll: ScrollState, 
     Box(Modifier.fillMaxWidth()) {
         if (liquid) Box(Modifier.matchParentSize().actionSurface(panel, cardColor))
         else Box(Modifier.matchParentSize().background(cardColor, panel))
-        TileRows(rows, library, drag, duration, heights) { currentTop }
+        TileRows(rows, drag, duration, heights, name, color, reorder, content) { currentTop }
     }
 }
 
 @Composable
-private fun TileRows(rows: List<Tile>, library: Library, drag: MutableState<TileDrag?>, duration: Int,
-    heights: MutableMap<Tile, Int>, viewportTop: () -> Float) {
+private fun <T : Any> TileRows(rows: List<T>, drag: MutableState<TileDrag?>, duration: Int,
+    heights: MutableMap<T, Int>, name: (T) -> String, color: @Composable (T) -> androidx.compose.ui.graphics.Color,
+    reorder: (T, Int) -> Unit, content: @Composable RowScope.(T, Boolean, Int, androidx.compose.ui.graphics.Color) -> Unit,
+    viewportTop: () -> Float) {
     val active = drag.value
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxWidth()) {
         rows.forEachIndexed { index, tile ->
             key(tile) {
-                val tint = when (tile.media) { true -> showColor; false -> movieColor; null -> sun }
-                val icon = when (tile) {
-                    Tile.Personal -> Icons.Rounded.Psychology
-                    Tile.Guide -> Icons.Rounded.CalendarMonth
-                    else -> tile.directory?.icon ?: if (tile.media == true) Icons.Rounded.LiveTv else Icons.Rounded.Theaters
-                }
-                val inherited = tile !in mediaTiles && tile.media != null && tile.media !in library.content.kinds
-                val enabled = tile !in library.content.hidden && !inherited
+                val tint = color(tile)
                 val moving = active?.slots?.from == index
                 val lift by animateFloatAsState(if (moving && active?.settling == false) 1f else 0f,
                     tween(duration), label = "Tile lift")
@@ -132,7 +156,7 @@ private fun TileRows(rows: List<Tile>, library: Library, drag: MutableState<Tile
                     if (index == rows.lastIndex) 26.dp else 0.dp, if (index == rows.lastIndex) 26.dp else 0.dp)
                 val handleY = remember { mutableFloatStateOf(0f) }
                 fun move(step: Int): Boolean {
-                    library.setContentChoices(library.content.move(tile, step))
+                    reorder(tile, step)
                     return true
                 }
                 Box(Modifier.fillMaxWidth().onSizeChanged { heights[tile] = it.height }
@@ -145,18 +169,10 @@ private fun TileRows(rows: List<Tile>, library: Library, drag: MutableState<Tile
                     }.clip(shape).background(cardColor.copy(if (moving) 1f else 0f))
                     .background(tint.copy(if (moving) .15f else 0f))) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Row(Modifier.weight(1f).toggleable(enabled, enabled = !inherited && active == null,
-                            role = Role.Switch) { library.setContentChoices(library.content.toggle(tile)) }
-                            .heightIn(min = 52.dp).padding(start = 15.dp, top = 6.dp, bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Icon(icon, null, Modifier.size(25.dp), tint = tint)
-                            Text(tile.label, Modifier.weight(1f).padding(start = 12.dp, end = 6.dp),
-                                color = if (inherited) pageMuted else pageText, fontSize = 17.sp, lineHeight = 22.sp)
-                            PreferenceSwitch(enabled, duration, tint)
-                        }
+                        content(tile, active != null, duration, tint)
                         Box(Modifier.size(48.dp, 52.dp).onGloballyPositioned { handleY.floatValue = it.positionInRoot().y }
                             .semantics {
-                                contentDescription = "Reorder ${tile.label}"
+                                contentDescription = "Reorder ${name(tile)}"
                                 stateDescription = "${index + 1} of ${rows.size}"
                                 customActions = buildList {
                                     if (index > 0) add(CustomAccessibilityAction("Move up") { move(-1) })

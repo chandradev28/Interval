@@ -212,6 +212,7 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                             TrackingActions(title, library, progress, rating,
                                 toggle = { record(progress.markAll(facts, !progress.watched, today())) },
                                 rate = rate)
+                            if (!title.series) StreamButton(title, null, library)
                             if (requested) {
                                 TextButton({ previewDismissed = true; stopTrailer() }) {
                                     Text(if (playerVisible || tapNeeded) "Show poster" else "Cancel loading", color = Color.White)

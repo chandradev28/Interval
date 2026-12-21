@@ -25,7 +25,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.*
+import com.nuvio.app.features.player.*
 
 // The iframe remains interactive even if the API script fails to load.
 internal fun selectedTrailerPage(id: String, origin: String): String {
@@ -54,7 +55,16 @@ internal fun selectedTrailerPage(id: String, origin: String): String {
               },
               onAutoplayBlocked:()=>{document.title='tap'},
               onStateChange:e=>{
-                if(e.data===1){if(suspended)e.target.pauseVideo();document.title='playing'}
+                if(e.data===1){
+                  if(suspended)e.target.pauseVideo();
+                  else {
+                    const start=e.target.getCurrentTime();
+                    setTimeout(()=>{
+                      if(e.target.getPlayerState()===1 && e.target.getCurrentTime()>start)
+                        document.title='playing';
+                    },750);
+                  }
+                }
                 if(e.data===3)document.title='buffering';
                 if(e.data===2||e.data===0)document.title='paused';
               },
@@ -80,6 +90,7 @@ class TrailerActivity : ComponentActivity() {
         }
     }
 
+    private var externalAttempted = false
     private var player: WebView? = null
     private var status by mutableStateOf("loading")
     private var attempt by mutableIntStateOf(0)
@@ -95,6 +106,27 @@ class TrailerActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xffffec32))) {
+                var embedded by remember { mutableStateOf(false) }
+                if (!embedded) {
+                    val state = remember { TrailerPlaybackState() }
+                    var source by remember { mutableStateOf<TrailerPlaybackSource?>(null) }
+                    LaunchedEffect(video) {
+                        val streams = try {
+                            withTimeoutOrNull(3200) { withContext(Dispatchers.IO) { resolveTrailer(video) } }
+                        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                        if (streams == null) embedded = true
+                        else source = TrailerPlaybackSource(streams.video, streams.audio)
+                    }
+                    LaunchedEffect(state.error, state.snapshot.rendered) {
+                        if (state.error != null) embedded = true
+                        else if (!state.snapshot.rendered) {
+                            delay(7500)
+                            if (!state.snapshot.rendered) embedded = true
+                        }
+                    }
+                    TrailerPlayer(source, state, source == null, null, null, Modifier.fillMaxSize(), name) { finish() }
+                    return@MaterialTheme
+                }
                 Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -107,10 +139,18 @@ class TrailerActivity : ComponentActivity() {
                             Icon(Icons.AutoMirrored.Rounded.OpenInNew, "Open in YouTube", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
-                    LaunchedEffect(attempt, status) {
-                        if (status in listOf("loading", "buffering", "ready")) {
-                            delay(15000)
-                            status = "slow"
+                    val waiting = status in listOf("loading", "buffering", "ready")
+                    LaunchedEffect(attempt, waiting) {
+                        if (waiting) {
+                            delay(8500)
+                            if (status in listOf("loading", "buffering", "ready")) status = "error:timeout"
+                        }
+                    }
+                    LaunchedEffect(status) {
+                        if (status.startsWith("error:") && !externalAttempted &&
+                            lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                            externalAttempted = true
+                            openUrl(Uri.parse(watchTrailerUrl(video)))
                         }
                     }
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -142,7 +182,9 @@ class TrailerActivity : ComponentActivity() {
                                     Text("Open in YouTube", fontFamily = outfit)
                                 }
                             }
-                            "playing" -> Unit
+                            "playing" -> TextButton({ openUrl(Uri.parse(watchTrailerUrl(video))) }) {
+                                Text("Open in YouTube", fontFamily = outfit)
+                            }
                             else -> {
                                 TextButton({ status = "loading"; attempt++ }) { Text("Retry", fontFamily = outfit) }
                                 Button({ openUrl(Uri.parse(watchTrailerUrl(video))) }) {
@@ -157,6 +199,7 @@ class TrailerActivity : ComponentActivity() {
     }
 
     private fun openUrl(uri: Uri) {
+        externalAttempted = true
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }.onFailure {
             Toast.makeText(this, "No app available to open this video", Toast.LENGTH_LONG).show()
         }
@@ -176,7 +219,7 @@ class TrailerActivity : ComponentActivity() {
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             webChromeClient = object : WebChromeClient() {
                 override fun onReceivedTitle(view: WebView, title: String?) {
-                    if (view !== player || title == null) return
+                    if (view !== player || title == null || status.startsWith("error:")) return
                     if (title in listOf("ready", "playing", "paused", "tap", "buffering") || title.startsWith("error:"))
                         status = title
                 }

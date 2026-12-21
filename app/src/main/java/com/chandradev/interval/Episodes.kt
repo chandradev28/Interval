@@ -120,7 +120,7 @@ internal fun EpisodeList(title: Title, progress: Progress, tvdb: Enrichment?, gu
                     val id = EpisodeId(item.number, number)
                     val first = primary?.optJSONObject(number.toString())
                     val second = fallback?.optJSONObject(number.toString())
-                    EpisodeRow(id, title, first, second, id.key in progress.episodes, library.misc) { toggle(id.key) }
+                    EpisodeRow(id, title, first, second, id.key in progress.episodes, library) { toggle(id.key) }
                     if (number < total) HorizontalDivider(Modifier.padding(start = 12.dp),
                         thickness = .5.dp, color = Color.White.copy(.10f))
                 }
@@ -136,9 +136,9 @@ internal fun EpisodeList(title: Title, progress: Progress, tvdb: Enrichment?, gu
 
 @Composable
 private fun EpisodeRow(id: EpisodeId, title: Title, first: JSONObject?, second: JSONObject?,
-    watched: Boolean, options: MiscOptions, toggle: () -> Unit) {
+    watched: Boolean, library: Library, toggle: () -> Unit) {
     fun field(name: String) = first?.text(name) ?: second?.text(name)
-    val image = options.episodeStill(watched, field("image"))
+    val image = library.misc.episodeStill(watched, field("image"))
     val name = field("name")
     val date = episodeDate(field("date"))
     val overview = field("overview")
@@ -161,6 +161,7 @@ private fun EpisodeRow(id: EpisodeId, title: Title, first: JSONObject?, second: 
             Text("Episode ${id.number}", fontSize = 13.sp, lineHeight = 16.sp, color = episodeMuted)
             if (name != null) Text(name, fontSize = 16.sp, lineHeight = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (date != null) Text(date, fontSize = 12.sp, lineHeight = 16.sp, color = episodeMuted)
+            StreamButton(title, id, library)
         }
     }
     if (expanded) ActionSheet({ expanded = false }, title = { Text(name ?: id.key) }, text = {

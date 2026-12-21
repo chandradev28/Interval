@@ -34,7 +34,7 @@ private enum class Panel(val label: String, val icon: Int = 0) {
     Networks("TV Networks", R.drawable.setting_network), Region("Region", R.drawable.setting_region),
     Countries("Watch Provider Countries"), FavoriteServices("Favorite Watch Providers"),
     ReleaseCountry("Release Date Region"), DigitalCountry("Digital Release Fallback"),
-    Guide("TV Guide"), GuideProviders("Watch Providers"), Integrations("Integrations"), Misc("Miscellaneous")
+    Guide("TV Guide"), GuideProviders("Watch Providers"), Addons("Content and Discovery"), Integrations("Integrations"), Misc("Miscellaneous")
 }
 
 private val Panel.largeHeading get() = this in setOf(Panel.Content, Panel.Region, Panel.Providers,
@@ -117,6 +117,8 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
                         }
                     } else if (panel == Panel.Networks) {
                         FavoriteNetworks(library, leave)
+                    } else if (panel == Panel.Addons) {
+                        AddonSettings(library)
                     } else if (panel == Panel.Integrations) {
                         ProviderPage(connections)
                     } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -133,6 +135,7 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
                                     AppearancePicker(library)
                                 }
                                 SettingsGroup("More") {
+                                    SettingsLink(Icons.Rounded.VideoLibrary, "Content and Discovery", movieColor) { page = Panel.Addons }
                                     SettingsLink(Icons.Rounded.Extension, "Integrations", Color(0xff9a75fa)) { page = Panel.Integrations }
                                     SettingsLink(Icons.Rounded.MoreHoriz, "Miscellaneous", Color(0xff93949e), last = true) { page = Panel.Misc }
                                 }
