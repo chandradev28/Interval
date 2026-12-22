@@ -3,6 +3,12 @@
 package com.nuvio.app.features.player
 
 import android.view.ViewGroup
+import android.view.TextureView
+import android.view.Surface
+import android.graphics.SurfaceTexture
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -76,6 +82,8 @@ internal fun PlatformPlayerSurface(sourceUrl: String, sourceAudioUrl: String?, h
                 DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS, 5_000).build()
         ExoPlayer.Builder(context, renderersFactory).setLoadControl(loadControl).build()
     }
+    val trailer = androidx.activity.compose.LocalActivity.current is com.chandradev.interval.TrailerActivity
+    var ratio by remember(player) { mutableFloatStateOf(16f / 9f) }
     var rendered by remember(player) { mutableStateOf(false) }
     var foreground by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(if (pipCapable) Lifecycle.State.STARTED else Lifecycle.State.RESUMED)) }
     DisposableEffect(player, lifecycle) {
@@ -87,9 +95,14 @@ internal fun PlatformPlayerSurface(sourceUrl: String, sourceAudioUrl: String?, h
         }
         lifecycle.addObserver(observer)
         val listener = object : Player.Listener {
-            override fun onRenderedFirstFrame() { rendered = true }
+            override fun onRenderedFirstFrame() { if (!trailer) rendered = true }
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0)
+                    ratio = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
+            }
             override fun onPlayerError(error: PlaybackException) { fail(error.errorCodeName) }
         }
+        if (trailer) player.volume = 0f
         player.addListener(listener)
         onControllerReady(MediaController(player))
         runCatching {
@@ -132,6 +145,40 @@ internal fun PlatformPlayerSurface(sourceUrl: String, sourceAudioUrl: String?, h
                 rendered))
             delay(250)
         }
+    }
+    if (trailer) {
+        // A codec can report first frame before Compose can display the surface.
+        // Wait for the texture consumer, including after surface recreation.
+        Box(modifier, contentAlignment = Alignment.Center) {
+            AndroidView(factory = { ctx ->
+                TextureView(ctx).apply {
+                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                        private var output: Surface? = null
+                        override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
+                            output = Surface(texture).also { player.setVideoSurface(it) }
+                        }
+                        override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) = Unit
+                        override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
+                            if (!rendered && output != null && !player.isReleased) {
+                                rendered = true
+                                player.volume = 1f
+                            }
+                        }
+                        override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
+                            if (!player.isReleased) {
+                                player.volume = 0f
+                                player.clearVideoSurface(output)
+                                rendered = false
+                            }
+                            output?.release()
+                            output = null
+                            return true
+                        }
+                    }
+                }
+            }, modifier = Modifier.aspectRatio(ratio))
+        }
+        return
     }
     AndroidView(modifier = modifier, factory = { ctx ->
         PlayerView(ctx).apply {

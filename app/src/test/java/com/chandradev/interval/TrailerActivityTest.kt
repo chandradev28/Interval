@@ -7,6 +7,13 @@ class TrailerActivityTest {
     private val id = "a_b-1234567"
     private val origin = "https://com.chandradev.interval.preview"
 
+    @Test fun onlyOpaqueNearBlackSamplesFlagMissingPicture() {
+        assertTrue(blackTrailerFrame(intArrayOf(0xff000000.toInt(), 0xff030405.toInt())))
+        assertFalse(blackTrailerFrame(intArrayOf(0xff000000.toInt(), 0xff101010.toInt())))
+        assertFalse(blackTrailerFrame(intArrayOf(0)))
+        assertFalse(blackTrailerFrame(intArrayOf()))
+    }
+
     @Test fun selectedTrailerHasVisibleControlsAndMatchingFallback() {
         val page = selectedTrailerPage(id, origin)
         assertTrue(page.contains("https://www.youtube.com/embed/$id?"))

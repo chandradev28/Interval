@@ -1,6 +1,11 @@
 package com.chandradev.interval
 
 import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -49,7 +54,7 @@ internal fun selectedTrailerPage(id: String, origin: String): String {
           function onYouTubeIframeAPIReady() {
             player=new YT.Player('video',{events:{
               onReady:e=>{
-                document.title='ready';
+                document.title=e.target.getPlayerState()===1?'playing':'ready';
                 if(suspended)e.target.pauseVideo();
                 else if(e.target.getPlayerState()===-1 || e.target.getPlayerState()===5)e.target.playVideo();
               },
@@ -80,6 +85,11 @@ internal fun watchTrailerUrl(id: String): String {
     require(videoId.matches(id))
     return "https://www.youtube.com/watch?v=$id"
 }
+
+internal fun blackTrailerFrame(pixels: IntArray): Boolean =
+    pixels.isNotEmpty() && pixels.all { pixel ->
+        (pixel ushr 24) == 255 && (pixel and 0x00f8f8f8) == 0
+    }
 
 class TrailerActivity : ComponentActivity() {
     companion object {
@@ -117,9 +127,9 @@ class TrailerActivity : ComponentActivity() {
                         if (streams == null) embedded = true
                         else source = TrailerPlaybackSource(streams.video, streams.audio)
                     }
-                    LaunchedEffect(state.error, state.snapshot.rendered) {
+                    LaunchedEffect(source, state.error, state.snapshot.rendered) {
                         if (state.error != null) embedded = true
-                        else if (!state.snapshot.rendered) {
+                        else if (source != null && !state.snapshot.rendered) {
                             delay(7500)
                             if (!state.snapshot.rendered) embedded = true
                         }
@@ -144,6 +154,22 @@ class TrailerActivity : ComponentActivity() {
                         if (waiting) {
                             delay(8500)
                             if (status in listOf("loading", "buffering", "ready")) status = "error:timeout"
+                        }
+                    }
+                    LaunchedEffect(status, attempt) {
+                        if (status == "playing") {
+                            val view = player ?: return@LaunchedEffect
+                            // Ignore opening fades and player chrome. Only switch after
+                            // repeated successful samples with no visible picture.
+                            delay(3500)
+                            repeat(5) {
+                                if (view !== player || !view.hasWindowFocus() || !blankPicture(view)) return@LaunchedEffect
+                                if (it < 4) delay(1250)
+                            }
+                            if (player === view && status == "playing" && view.hasWindowFocus()) {
+                                view.evaluateJavascript("pauseTrailer()", null)
+                                status = "error:picture"
+                            }
                         }
                     }
                     LaunchedEffect(status) {
@@ -198,6 +224,29 @@ class TrailerActivity : ComponentActivity() {
         }
     }
 
+    // Inspect only the middle of the video in memory. Failed copies are inconclusive.
+    private suspend fun blankPicture(view: WebView): Boolean {
+        if (!view.isAttachedToWindow || view.width < 32 || view.height < 32) return false
+        val xy = IntArray(2)
+        view.getLocationInWindow(xy)
+        val area = Rect(xy[0], xy[1], xy[0] + view.width, xy[1] + view.height)
+        area.inset(view.width / 6, view.height / 4)
+        return suspendCancellableCoroutine { continuation ->
+            val sample = Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888)
+            try {
+                PixelCopy.request(window, area, sample, { result ->
+                    val pixels = IntArray(16 * 9)
+                    if (result == PixelCopy.SUCCESS) sample.getPixels(pixels, 0, 16, 0, 0, 16, 9)
+                    sample.recycle()
+                    continuation.resumeWith(Result.success(result == PixelCopy.SUCCESS && blackTrailerFrame(pixels)))
+                }, Handler(Looper.getMainLooper()))
+            } catch (_: IllegalArgumentException) {
+                sample.recycle()
+                continuation.resumeWith(Result.success(false))
+            }
+        }
+    }
+
     private fun openUrl(uri: Uri) {
         externalAttempted = true
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }.onFailure {
@@ -212,6 +261,7 @@ class TrailerActivity : ComponentActivity() {
             player = this
             setBackgroundColor(android.graphics.Color.BLACK)
             settings.javaScriptEnabled = true
+            settings.useWideViewPort = true
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
             settings.allowFileAccess = false
