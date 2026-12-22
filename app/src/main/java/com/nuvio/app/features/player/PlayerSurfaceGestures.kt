@@ -121,6 +121,7 @@ internal fun Modifier.playerSurfaceDragGestures(
 
             while (true) {
                 val event = awaitPointerEvent()
+                if (event.changes.size > 1) break
                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                 if (!change.pressed) break
 

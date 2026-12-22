@@ -26,6 +26,8 @@ import com.nuvio.app.features.player.*
 import kotlinx.coroutines.delay
 
 internal class PlaybackInfo(intent: Intent) {
+    val imdb = intent.getStringExtra("imdb")
+    val captions = intent.getStringArrayListExtra("captions").orEmpty().map { CaptionLink(it.substringBefore("\n"), it.substringAfter("\n")) }
     val title = intent.getStringExtra("title").orEmpty()
     val logo = intent.getStringExtra("logo")
     val art = intent.getStringExtra("art")
@@ -56,9 +58,9 @@ private fun BufferingArt(media: PlaybackInfo) {
     val pulse = if (media.reduceMotion) null else rememberInfiniteTransition(label = "Heartbeat")
         .animateFloat(1f, 1f, infiniteRepeatable(keyframes {
             durationMillis = 1550
-            1.065f at 160
+            1.15f at 160
             1.01f at 310
-            1.045f at 460
+            1.105f at 460
             1f at 710
         }), label = "Logo scale")
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
@@ -75,13 +77,18 @@ private fun BufferingArt(media: PlaybackInfo) {
                 AsyncImage(media.logo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
                     onSuccess = { loaded = true }, onError = { loaded = false })
             }
-            Text("Buffering…", Modifier.padding(top = 16.dp), fontSize = 14.sp,
+            Text("Buffering…", Modifier.padding(top = 22.dp).graphicsLayer {
+                val beat = ((pulse?.value ?: 1f) - 1f) / .15f
+                scaleX = 1f + beat * .13f
+                scaleY = scaleX
+                alpha = if (pulse == null) 1f else .68f + beat * .32f
+            }, fontSize = 15.sp,
                 color = Color.White.copy(.86f), letterSpacing = .7.sp)
         }
     }
 }
 
-private enum class PlaybackMenu(val heading: String) {
+internal enum class PlaybackMenu(val heading: String) {
     Audio("Audio"), Captions("Subtitles"), Episodes("Episodes"), Speed("Playback speed"),
     Details("Details"), Quality("Video quality")
 }
@@ -93,7 +100,10 @@ private fun Control(icon: ImageVector, label: String, action: () -> Unit) {
 
 @Composable
 internal fun StreamControls(state: TrailerPlaybackState, media: PlaybackInfo, buffering: Boolean,
-    failed: Boolean, popup: () -> Unit, close: () -> Unit, choose: (EpisodeId) -> Unit) {
+    failed: Boolean, popup: () -> Unit, close: () -> Unit, choose: (EpisodeId, Boolean) -> Unit) {
+    val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("library", 0)
+    val captions = remember(media) { CaptionState(prefs) }
+    var autoplay by remember { mutableStateOf(prefs.getBoolean("autoplayNext", true)) }
     var shown by remember { mutableStateOf(true) }
     var locked by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf<PlaybackMenu?>(null) }
@@ -111,6 +121,9 @@ internal fun StreamControls(state: TrailerPlaybackState, media: PlaybackInfo, bu
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val metrics = PlayerLayoutMetrics.fromWidth(maxWidth)
             val small = maxHeight < 300.dp
+            if (!failed && !buffering) {
+                CaptionOverlay(captions, state)
+            }
             if (buffering) BufferingArt(media)
             if (!failed && !buffering) {
                 if (locked) Box(Modifier.fillMaxSize().clickable { shown = !shown })
@@ -140,7 +153,7 @@ internal fun StreamControls(state: TrailerPlaybackState, media: PlaybackInfo, bu
                                 { state.seekTo(state.scrubPositionMs ?: it) }, showTimes = false)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
-                                    media.next?.let { next -> Control(Icons.Rounded.SkipNext, "Next episode") { choose(next) } }
+                                    media.next?.let { next -> Control(Icons.Rounded.SkipNext, "Next episode") { choose(next, false) } }
                                     Control(Icons.Rounded.ClosedCaption, "Subtitles") { panel = PlaybackMenu.Captions }
                                     Control(Icons.Rounded.Speaker, "Audio") { panel = PlaybackMenu.Audio }
                                     Control(Icons.Rounded.CloudQueue, "Choose another stream", close)
@@ -159,9 +172,30 @@ internal fun StreamControls(state: TrailerPlaybackState, media: PlaybackInfo, bu
                     }
                 }
             }
+            if (!locked && !failed && !buffering && panel == null) {
+                val intro by produceState<LongRange?>(null, media) { value = introRange(media) }
+                if (position in (intro ?: LongRange.EMPTY)) {
+                    GlassButton({ state.seekTo(intro!!.last + 1) },
+                        Modifier.align(Alignment.CenterEnd).padding(end = 28.dp)) { Text("Skip intro") }
+                }
+                if (frame.isEnded && autoplay) media.next?.let { next ->
+                    var remaining by remember { mutableIntStateOf(8) }
+                    LaunchedEffect(next) {
+                        while (remaining > 0) { delay(1000); remaining-- }
+                        choose(next, true)
+                    }
+                    Row(Modifier.align(Alignment.Center).background(actionColor, pill).padding(horizontal = 12.dp)) {
+                        TextButton({ choose(next, true) }) { Text("Play " + next.key + " in " + remaining, color = sun) }
+                        TextButton({ autoplay = false }) { Text("Cancel", color = Color.White) }
+                    }
+                }
+            }
             panel?.let { current ->
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
-                    PlaybackPanel(current, state, media, { panel = null; shown = true }, choose)
+                    PlaybackPanel(current, state, media, captions, autoplay, {
+                        autoplay = !autoplay
+                        prefs.edit().putBoolean("autoplayNext", autoplay).apply()
+                    }, { panel = null; shown = true }) { choose(it, false) }
                 }
             }
         }
@@ -169,7 +203,7 @@ internal fun StreamControls(state: TrailerPlaybackState, media: PlaybackInfo, bu
 }
 
 @Composable
-private fun Option(label: String, selected: Boolean, select: () -> Unit) {
+internal fun Option(label: String, selected: Boolean, select: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = select).heightIn(min = 46.dp).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), color = if (selected) sun else Color.White, fontSize = 16.sp)
@@ -179,6 +213,7 @@ private fun Option(label: String, selected: Boolean, select: () -> Unit) {
 
 @Composable
 private fun PlaybackPanel(panel: PlaybackMenu, state: TrailerPlaybackState, media: PlaybackInfo,
+    captions: CaptionState, autoplay: Boolean, toggleAuto: () -> Unit,
     dismiss: () -> Unit, choose: (EpisodeId) -> Unit) {
     val engine = state.controller
     var season by remember { mutableIntStateOf(media.season) }
@@ -197,7 +232,11 @@ private fun PlaybackPanel(panel: PlaybackMenu, state: TrailerPlaybackState, medi
                 Text(media.overview, Modifier.padding(vertical = 12.dp), fontSize = 15.sp)
                 Text(media.detail, color = muted, fontSize = 14.sp)
             }
+            PlaybackMenu.Captions -> {
+                CaptionOptions(captions, state, media, dismiss)
+            }
             PlaybackMenu.Episodes -> {
+                Option("Autoplay next episode", autoplay, toggleAuto)
                 LazyRow {
                     items(media.seasons) { number ->
                         Text(if (number == 0) "Specials" else "Season $number", Modifier.clickable { season = number }
@@ -226,7 +265,7 @@ private fun PlaybackPanel(panel: PlaybackMenu, state: TrailerPlaybackState, medi
 }
 
 @Composable
-private fun TrackPanel(engine: PlayerEngineController, panel: PlaybackMenu, dismiss: () -> Unit) {
+internal fun TrackPanel(engine: PlayerEngineController, panel: PlaybackMenu, dismiss: () -> Unit) {
     val captions = panel == PlaybackMenu.Captions
     val type = when (panel) {
         PlaybackMenu.Captions -> C.TRACK_TYPE_TEXT

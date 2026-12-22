@@ -63,33 +63,11 @@ internal fun trailerStreams(data: JSONObject, id: String): TrailerStreams? {
     return TrailerStreams(picture, sound)
 }
 
-internal fun resolveTrailer(id: String): TrailerStreams? {
-    require(videoId.matches(id))
-    val request = URL("https://www.youtube.com/watch?v=$id").openConnection() as HttpsURLConnection
-    return try {
-        request.connectTimeout = 1800
-        request.readTimeout = 2200
-        request.instanceFollowRedirects = false
-        request.useCaches = false
-        if (request.responseCode != 200) return null
-        val page = request.inputStream.bufferedReader().use { input ->
-            val chars = CharArray(8192)
-            val out = StringBuilder()
-            while (out.length < 2_000_000) {
-                val n = input.read(chars)
-                if (n < 0) break
-                out.append(chars, 0, n)
-                if (out.indexOf("ytInitialPlayerResponse = ") >= 0 &&
-                    out.indexOf("</script>", out.indexOf("ytInitialPlayerResponse = ")) >= 0) break
-            }
-            out.toString()
-        }
-        val raw = page.substringAfter("ytInitialPlayerResponse = ", "")
-        if (raw.isBlank()) return null
-        trailerStreams(JSONTokener(raw).nextValue() as? JSONObject ?: return null, id)
-    } finally {
-        request.disconnect()
-    }
+private val extractor by lazy { com.nuvio.app.features.trailer.InAppYouTubeExtractor() }
+
+internal suspend fun resolveTrailer(id: String): TrailerStreams? {
+    val source = extractor.extractPlaybackSource(watchTrailerUrl(id)) ?: return null
+    return TrailerStreams(source.videoUrl, source.audioUrl)
 }
 
 @Composable
@@ -108,7 +86,7 @@ internal fun HybridTrailer(id: String, onPlaying: (Boolean) -> Unit, onPrompt: (
     }
     LaunchedEffect(id) {
         val resolved = try {
-            withTimeoutOrNull(3200) { withContext(Dispatchers.IO) { resolveTrailer(id) } }
+            withTimeoutOrNull(8500) { withContext(Dispatchers.IO) { resolveTrailer(id) } }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

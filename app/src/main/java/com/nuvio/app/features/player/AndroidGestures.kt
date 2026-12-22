@@ -2,6 +2,8 @@
 package com.nuvio.app.features.player
 
 import android.media.AudioManager
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import android.provider.Settings
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
@@ -53,6 +55,12 @@ internal fun GestureSurface(state: TrailerPlaybackState, toggle: () -> Unit) {
     }
     val edge = with(LocalDensity.current) { 20.dp.toPx() }
     Box(Modifier.fillMaxSize().onSizeChanged { size = it }
+        .pointerInput(state) {
+            detectTransformGestures { _, _, zoom, _ ->
+                if (zoom > 1.01f && !state.cropped) { state.cropped = true; message = "Fill" }
+                if (zoom < .99f && state.cropped) { state.cropped = false; message = "Fit" }
+            }
+        }
         .playerSurfaceTapGestures(size, true, off, rememberUpdatedState({ toggle() }),
             rememberUpdatedState({ point ->
                 val side = point.x / size.width.coerceAtLeast(1)

@@ -43,6 +43,8 @@ android {
 kotlin { jvmToolchain(17) }
 
 dependencies {
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.github.abdallahmehiz:mpv-android-lib:0.1.12")
     implementation("androidx.media3:media3-exoplayer:1.6.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")

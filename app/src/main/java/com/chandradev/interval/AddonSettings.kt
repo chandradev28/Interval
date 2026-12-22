@@ -27,7 +27,7 @@ internal fun AddonSettings(library: Library) {
         SettingsGroup("Streaming") {
             SettingsLink(Icons.Rounded.AddCircleOutline, "Add an add-on", accentText, last = true) { adding = true }
         }
-        SettingsHint("Use a trusted Nuvio or Stremio stream manifest (HTTPS or stremio://). Enabled add-ons receive a title’s IMDb ID and episode number when you request streams.")
+        SettingsHint("Use a trusted Nuvio or Stremio stream or subtitle manifest (HTTPS or stremio://). Enabled add-ons receive a title’s IMDb ID and episode number when you request streams or subtitles.")
         if (rows.isNotEmpty()) {
             SortableRows("Installed add-ons", rows, scroll, top, library, { it.name }, { accentText },
                 { item, delta ->
@@ -78,7 +78,7 @@ internal fun AddonSettings(library: Library) {
                         if (rows.any { it.manifest == addon.manifest }) error = "Already installed."
                         else { library.updateAddons(library.addons + addon); adding = false }
                     } catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { error = "Check the HTTPS manifest URL and movie or series stream support." }
+                    catch (_: Exception) { error = "Check the HTTPS manifest URL and movie or series stream or subtitle support." }
                     finally { busy = false }
                 }
             }, enabled = !busy && link.isNotBlank()) { Text(if (busy) "Checking…" else "Install") }

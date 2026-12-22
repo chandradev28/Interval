@@ -7,7 +7,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal data class StreamAddon(val name: String, val manifest: String, val types: List<String>,
-    val prefixes: List<String>, val enabled: Boolean = true, val logo: String? = null, val logoChecked: Boolean = false) {
+    val prefixes: List<String>, val enabled: Boolean = true, val logo: String? = null, val logoChecked: Boolean = false,
+    val subtitleTypes: List<String> = emptyList(), val subtitlePrefixes: List<String> = emptyList()) {
     val host get() = URI(manifest).host
     fun endpoint(series: Boolean, imdb: String, episode: EpisodeId?): String? {
         val type = if (series) "series" else "movie"
@@ -18,10 +19,11 @@ internal data class StreamAddon(val name: String, val manifest: String, val type
     }
     fun json() = JSONObject().put("name",name).put("manifest",manifest).put("types",JSONArray(types))
         .put("prefixes", JSONArray(prefixes)).put("enabled",enabled).put("logo",logo).put("logoChecked",logoChecked)
+        .put("subtitleTypes", JSONArray(subtitleTypes)).put("subtitlePrefixes", JSONArray(subtitlePrefixes))
 }
 
 internal data class StreamChoice(val name: String, val url: String, val youtube: Boolean, val headers: Map<String,String>,
-    val badges: List<String> = emptyList(), val description: String = "")
+    val badges: List<String> = emptyList(), val description: String = "", val subtitles: List<CaptionLink> = emptyList())
 
 internal fun firstEpisode(counts: List<Int>, specials: Int): EpisodeId? {
     val index = counts.indexOfFirst { it > 0 }
@@ -48,11 +50,11 @@ internal fun readAddons(raw: String): List<StreamAddon> = runCatching {
     (0 until entries.length()).map {
         val row = entries.getJSONObject(it)
         StreamAddon(row.getString("name"), row.getString("manifest"), row.strings("types"),
-            row.strings("prefixes"), row.optBoolean("enabled", true), row.text("logo"), row.optBoolean("logoChecked"))
+            row.strings("prefixes"), row.optBoolean("enabled", true), row.text("logo"), row.optBoolean("logoChecked") && row.has("subtitleTypes"), row.strings("subtitleTypes"), row.strings("subtitlePrefixes"))
     }.distinctBy { it.manifest }
 }.getOrDefault(emptyList())
 
-private fun httpsUrl(value: String): URI {
+internal fun httpsUrl(value: String): URI {
     val uri = URI(value)
     require(uri.scheme.equals("https", true) && !uri.host.isNullOrBlank() && uri.userInfo == null && uri.fragment == null)
     return uri
@@ -68,24 +70,30 @@ internal fun manifestUrl(input: String): String {
 internal fun parseAddon(manifest: String, data: JSONObject): StreamAddon {
     require(data.optJSONObject("behaviorHints")?.optBoolean("configurationRequired") != true)
     val resources = data.getJSONArray("resources")
-    val stream = (0 until resources.length()).mapNotNull {
+    fun resource(name: String) = (0 until resources.length()).mapNotNull {
         when (val resource = resources.opt(it)) {
-            "stream" -> data
-            is JSONObject -> resource.takeIf { it.optString("name") == "stream" }
+            name -> data
+            is JSONObject -> resource.takeIf { it.optString("name") == name }
             else -> null
         }
-    }.firstOrNull() ?: error("No stream resource")
-    val types = stream.strings("types").ifEmpty { data.strings("types") }.filter { it == "movie" || it == "series" }
-    require(types.isNotEmpty())
+    }.firstOrNull()
+    val stream = resource("stream")
+    val subs = resource("subtitles")
+    fun mediaTypes(row: JSONObject?) = row?.strings("types")?.ifEmpty { data.strings("types") }
+        .orEmpty().filter { it == "movie" || it == "series" }
+    val types = mediaTypes(stream)
+    val captions = mediaTypes(subs)
+    require(types.isNotEmpty() || captions.isNotEmpty())
     val name = data.getString("name").trim().take(80)
     require(name.isNotBlank())
-    return StreamAddon(name,manifest,types,stream.strings("idPrefixes").ifEmpty { data.strings("idPrefixes") },
+    return StreamAddon(name,manifest,types,stream?.strings("idPrefixes").orEmpty().ifEmpty { data.strings("idPrefixes") },
         logo = data.text("logo")?.let { path ->
             runCatching { httpsUrl(URI(manifest).resolve(path).toString()).toString() }.getOrNull()
-        }, logoChecked = true)
+        }, logoChecked = true, subtitleTypes = captions,
+        subtitlePrefixes = subs?.strings("idPrefixes").orEmpty().ifEmpty { data.strings("idPrefixes") })
 }
 
-private suspend fun addonRequest(url: String) = withContext(Dispatchers.IO) {
+internal suspend fun addonRequest(url: String) = withContext(Dispatchers.IO) {
     val connection = httpsUrl(url).toURL().openConnection() as HttpsURLConnection
     try {
         connection.connectTimeout = 5000
@@ -133,7 +141,7 @@ internal fun parseStreams(data: JSONObject) = data.rows("streams").mapNotNull { 
         tags.add(String.format(java.util.Locale.US, "%.1f GB", size / 1e9))
     StreamChoice(lines.firstOrNull().orEmpty()
         .take(220).ifBlank { if (yt != null) "YouTube" else URI(url).host },
-        url, yt != null, headers, tags, lines.drop(1).joinToString("\n").take(1200))
+        url, yt != null, headers, tags, lines.drop(1).joinToString("\n").take(1200), captionLinks(row))
 }.distinctBy { it.url }.take(60)
 
 internal suspend fun loadStreams(url: String) = parseStreams(addonRequest(url))

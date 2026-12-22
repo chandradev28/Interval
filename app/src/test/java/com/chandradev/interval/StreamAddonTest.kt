@@ -38,6 +38,30 @@ class StreamAddonTest {
         assertEquals("HD\nMovie\nAudio: English", choice.description)
     }
 
+    @Test fun subtitleOnlyAddonsDoNotQueryStreams() {
+        val addon = parseAddon(manifest, JSONObject("""{"name":"CC","resources":[{"name":"subtitles","types":["series"],"idPrefixes":["tt"]}]}"""))
+        assertNull(addon.endpoint(true,"tt123",EpisodeId(1,2)))
+        assertEquals(listOf("series"),addon.subtitleTypes)
+        assertEquals(addon, readAddons(JSONArray().put(addon.json()).toString()).single())
+        val data = JSONObject("""{"subtitles":[{"lang":"en","url":"https://example.org/a.vtt"},{"url":"file:///test"}]}""")
+        assertEquals(listOf(CaptionLink("en","https://example.org/a.vtt")),captionLinks(data))
+    }
+
+    @Test fun captionTimingsAndLines() {
+        assertEquals(listOf(LineCue(2300,5000,"One\nTwo")),readCues("1\r\n00:00:02,300 --> 00:00:05,000\r\nOne\r\nTwo\r\n"))
+        assertEquals(listOf(LineCue(500,2500,"Hello")),readCues("WEBVTT\n\n00:00.500 --> 00:02.500\n<i>Hello</i>"))
+        assertTrue(readCues("00:10.000 --> 00:01.000\nBad").isEmpty())
+    }
+
+    @Test fun stableBarsOnly() {
+        val detector = com.nuvio.app.features.trailer.LetterboxDetector
+        assertNull(detector.detectBar(IntArray(10000),100,100))
+        val bar = detector.detectBar(IntArray(10000) { if (it in 1000..8999) -1 else 0 },100,100)!!
+        val tracker = com.nuvio.app.features.trailer.LetterboxTracker()
+        repeat(3) { assertNull(tracker.onSample(bar)) }
+        assertTrue(tracker.onSample(bar)!! > 1f)
+    }
+
     private val manifest = "https://example.org/config/manifest.json"
     @Test fun configuredPathsAndIds() {
         assertEquals(manifest, manifestUrl("stremio://example.org/config/manifest.json"))

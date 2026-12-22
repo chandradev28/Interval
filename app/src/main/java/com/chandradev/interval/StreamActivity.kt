@@ -91,10 +91,10 @@ class StreamActivity : ComponentActivity() {
                         attempt++
                     }, Modifier.fillMaxSize(), overlay = { buffering, failed ->
                         if (!inPopup) StreamControls(state, media, buffering, failed,
-                            popup = ::popup, close = { finish() }, choose = { next ->
+                            popup = ::popup, close = { finish() }, choose = { next, auto ->
                                 save()
                                 setResult(if (state.snapshot.isEnded) RESULT_OK else RESULT_FIRST_USER,
-                                    Intent().putExtra("season", next.season).putExtra("episode", next.number))
+                                    Intent().putExtra("auto", auto).putExtra("season", next.season).putExtra("episode", next.number))
                                 finish()
                             })
                     })

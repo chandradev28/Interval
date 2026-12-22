@@ -64,6 +64,13 @@ internal class MpvController(context: Context, private val headers: Map<String,S
         speed = rate
         executeMpv { mpv.setPropertyDouble("speed", rate.toDouble()) }
     }
+    fun captionStyle(size: Int, lift: Int, mono: Boolean, yellow: Boolean) = executeMpv {
+        mpv.setPropertyString("sub-font", if (mono) "monospace" else "sans-serif")
+        mpv.setPropertyString("sub-color", if (yellow) "#FFFF00" else "#FFFFFF")
+        mpv.setPropertyDouble("sub-font-size", size * 2.0)
+        mpv.setPropertyDouble("sub-pos", 100.0 - lift / 3.5)
+    }
+    fun captionsVisible(visible: Boolean) = executeMpv { mpv.setPropertyBoolean("sub-visibility", visible) }
     fun crop(enabled: Boolean) = executeMpv { mpv.setPropertyDouble("panscan", if (enabled) 1.0 else 0.0) }
     fun select(kind: String, id: Int?) = executeMpv {
         mpv.setPropertyString(if (kind == "audio") "aid" else "sid", id?.toString() ?: "no")

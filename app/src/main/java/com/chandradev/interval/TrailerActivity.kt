@@ -122,7 +122,7 @@ class TrailerActivity : ComponentActivity() {
                     var source by remember { mutableStateOf<TrailerPlaybackSource?>(null) }
                     LaunchedEffect(video) {
                         val streams = try {
-                            withTimeoutOrNull(3200) { withContext(Dispatchers.IO) { resolveTrailer(video) } }
+                            withTimeoutOrNull(8500) { withContext(Dispatchers.IO) { resolveTrailer(video) } }
                         } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                         if (streams == null) embedded = true
                         else source = TrailerPlaybackSource(streams.video, streams.audio)

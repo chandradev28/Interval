@@ -52,7 +52,7 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
                     catch (e: CancellationException) { throw e }
                     catch (_: Exception) { return@LaunchedEffect }
                 library.updateAddons(library.addons.map {
-                    if (it.manifest == addon.manifest) it.copy(logo = updated.logo, logoChecked = true) else it
+                    if (it.manifest == addon.manifest) it.copy(logo = updated.logo, logoChecked = true, subtitleTypes = updated.subtitleTypes, subtitlePrefixes = updated.subtitlePrefixes) else it
                 })
             }
         }
@@ -64,9 +64,12 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
             catch (_: Exception) { SourceBatch(emptyList(), true) }
         }
     }
+    var autoSource by remember { mutableStateOf<String?>(null) }
+    var lastSource by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(-1) }
     val launch = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         result.data?.let { data ->
             val number = data.getIntExtra("episode", 0)
+            if (number > 0 && data.getBooleanExtra("auto", false)) autoSource = library.addons.getOrNull(lastSource)?.manifest
             if (number > 0) onEpisode(EpisodeId(data.getIntExtra("season", 1), number))
         }
         resume = library.resumePoint(playbackKey)
@@ -94,10 +97,12 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
             } catch (e: CancellationException) { throw e } catch (_: Exception) { continue }
         }
     }
-    val play: (StreamChoice) -> Unit = { stream ->
+    val play: (StreamChoice, StreamAddon) -> Unit = { stream, addon ->
+        lastSource = library.addons.indexOfFirst { it.manifest == addon.manifest }
         val name = listOfNotNull(title.name, episode?.key, episodeName).joinToString(" · ")
         if (stream.youtube) context.startActivity(TrailerActivity.intentFor(context, stream.url, name))
         else launch.launch(StreamActivity.intent(context, name, playbackKey, stream)
+            .putExtra("imdb", imdb).putStringArrayListExtra("captions", ArrayList(stream.subtitles.take(60).map { it.encode() }))
             .putExtra("title", title.name).putExtra("overview", title.overview.take(3000))
             .putExtra("logo", guide?.logo ?: title.facts.logo)
             .putExtra("art", still ?: title.facts.backdrop ?: guide?.portrait ?: title.posterUrl)
@@ -105,6 +110,14 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
             .putExtra("episodeName", episodeName).putExtra("seasons", title.facts.seasons.toIntArray())
             .putExtra("specials", guide?.specials?.count ?: 0).putExtra("reduceMotion", library.reduceMotion)
             .putExtra("detail", listOf(stream.name, stream.description).joinToString("\n")))
+    }
+    LaunchedEffect(playbackKey, autoSource, batches.size, episodeName) {
+        val manifest = autoSource ?: return@LaunchedEffect
+        val addon = providers.firstOrNull { it.first.manifest == manifest }?.first
+        if (addon == null) { autoSource = null; return@LaunchedEffect }
+        val batch = batches[addon] ?: return@LaunchedEffect
+        autoSource = null
+        batch.streams.firstOrNull { !it.youtube }?.let { play(it, addon) }
     }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -199,7 +212,7 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
                             itemsIndexed(batch?.streams.orEmpty(), key = { i, _ -> "stream-$index-$i" }) { _, choice ->
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp)
                                     .glass(RoundedCornerShape(16.dp), Color.Black.copy(.29f))
-                                    .clickable(onClickLabel = "Play stream") { play(choice) }
+                                    .clickable(onClickLabel = "Play stream") { play(choice, addon) }
                                     .padding(start = 15.dp, top = 14.dp, end = 10.dp, bottom = 14.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f).padding(end = 8.dp)) {

@@ -3,6 +3,14 @@
 package com.nuvio.app.features.player
 
 import android.view.ViewGroup
+import android.view.SurfaceView
+import android.view.PixelCopy
+import android.os.Handler
+import android.os.Looper
+import android.graphics.Bitmap
+import com.nuvio.app.features.trailer.LetterboxDetector
+import com.nuvio.app.features.trailer.LetterboxTracker
+import kotlinx.coroutines.suspendCancellableCoroutine
 import android.view.TextureView
 import android.view.Surface
 import android.graphics.SurfaceTexture
@@ -31,6 +39,7 @@ internal data class PlayerPlaybackSnapshot(val positionMs: Long = 0, val duratio
     val isPlaying: Boolean = false, val isEnded: Boolean = false, val isLoading: Boolean = true,
     val rendered: Boolean = false)
 internal interface PlayerEngineController {
+    val view: PlayerView? get() = null
     val exo: ExoPlayer? get() = null
     val isCurrentMediaItemSeekable: Boolean
     val speed: Float
@@ -41,6 +50,7 @@ internal interface PlayerEngineController {
 }
 
 private class MediaController(override val exo: ExoPlayer) : PlayerEngineController {
+    override var view: PlayerView? = null
     override val isCurrentMediaItemSeekable get() = exo.isCurrentMediaItemSeekable
     override val speed get() = exo.playbackParameters.speed
     override fun setPlaybackSpeed(rate: Float) = exo.setPlaybackSpeed(rate)
@@ -83,6 +93,7 @@ internal fun PlatformPlayerSurface(sourceUrl: String, sourceAudioUrl: String?, h
         ExoPlayer.Builder(context, renderersFactory).setLoadControl(loadControl).build()
     }
     val trailer = androidx.activity.compose.LocalActivity.current is com.chandradev.interval.TrailerActivity
+    val controller = remember(player) { MediaController(player) }
     var ratio by remember(player) { mutableFloatStateOf(16f / 9f) }
     var rendered by remember(player) { mutableStateOf(false) }
     var foreground by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(if (pipCapable) Lifecycle.State.STARTED else Lifecycle.State.RESUMED)) }
@@ -104,7 +115,7 @@ internal fun PlatformPlayerSurface(sourceUrl: String, sourceAudioUrl: String?, h
         }
         if (trailer) player.volume = 0f
         player.addListener(listener)
-        onControllerReady(MediaController(player))
+        onControllerReady(controller)
         runCatching {
             val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers)
             val factory = DefaultMediaSourceFactory(http)
@@ -180,6 +191,20 @@ internal fun PlatformPlayerSurface(sourceUrl: String, sourceAudioUrl: String?, h
         }
         return
     }
+    var barZoom by remember(player) { mutableFloatStateOf(1f) }
+    LaunchedEffect(rendered, player) {
+        if (!rendered) return@LaunchedEffect
+        val tracker = LetterboxTracker()
+        repeat(32) {
+            delay(LetterboxDetector.SAMPLE_INTERVAL_MS)
+            val surface = controller.view?.videoSurfaceView as? SurfaceView ?: return@repeat
+            if (!surface.holder.surface.isValid || !player.isPlaying) return@repeat
+            val sample = sampleBars(surface) ?: return@repeat
+            val zoom = tracker.onSample(sample) ?: return@repeat
+            barZoom = zoom
+            return@LaunchedEffect
+        }
+    }
     AndroidView(modifier = modifier, factory = { ctx ->
         PlayerView(ctx).apply {
             layoutParams = ViewGroup.LayoutParams(-1, -1)
@@ -187,8 +212,33 @@ internal fun PlatformPlayerSurface(sourceUrl: String, sourceAudioUrl: String?, h
             isClickable = false
         }
     }, update = {
+        controller.view = it
         it.player = player
+        val display = it.videoSurfaceView
+        if (display != null && display.width > 0 && display.height > 0) {
+            val zoom = if (cropped) 1f else minOf(barZoom, maxOf(1f, it.width.toFloat()/display.width))
+            display.scaleX = zoom
+            display.scaleY = zoom
+        }
         it.resizeMode = if (cropped) androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
             else androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
     }, onReset = null, onRelease = { it.player = null })
+}
+
+private suspend fun sampleBars(surface: SurfaceView): Float? = suspendCancellableCoroutine { result ->
+    val bitmap = Bitmap.createBitmap(64,120,Bitmap.Config.ARGB_8888)
+    try {
+        PixelCopy.request(surface, bitmap, { status ->
+            val bar = if (status == PixelCopy.SUCCESS) {
+                val pixels = IntArray(64*120)
+                bitmap.getPixels(pixels,0,64,0,0,64,120)
+                LetterboxDetector.detectBar(pixels,64,120)
+            } else null
+            bitmap.recycle()
+            result.resumeWith(Result.success(bar))
+        }, Handler(Looper.getMainLooper()))
+    } catch (_: IllegalArgumentException) {
+        bitmap.recycle()
+        result.resumeWith(Result.success(null))
+    }
 }
