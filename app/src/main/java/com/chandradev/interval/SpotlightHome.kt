@@ -2,12 +2,10 @@ package com.chandradev.interval
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -26,7 +24,6 @@ import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import kotlinx.coroutines.*
 import java.time.LocalDate
 
 internal enum class HomeShelf(val label: String, val shows: Boolean) {
@@ -47,7 +44,8 @@ internal enum class HomeShelf(val label: String, val shows: Boolean) {
 internal enum class Directory(val label: String, val icon: ImageVector) {
     Year("Year", Icons.Rounded.CalendarMonth), Genre("Genre", Icons.Rounded.Category),
     Platform("Platform", Icons.Rounded.LiveTv), Collection("Collection", Icons.Rounded.Folder),
-    Network("TV Network", Icons.Rounded.SettingsInputAntenna), Studio("Studio", Icons.Rounded.Apartment)
+    Network("TV Network", Icons.Rounded.SettingsInputAntenna), Studio("Studio", Icons.Rounded.Apartment),
+    Country("Country", Icons.Rounded.Public)
 }
 
 @Composable
@@ -95,9 +93,7 @@ internal fun SpotlightHome(library: Library, lift: PosterLift, onOpen: OpenTitle
             val kind = tile.directory
             when {
                 tile == Tile.Personal -> {
-                    if (features.isNotEmpty()) CompositionLocalProvider(LocalContentColor provides Color.White) {
-                Spotlight(features, library.reduceMotion, onOpen)
-            }
+                    if (features.isNotEmpty()) HeroCarousel(features, library.reduceMotion, onOpen, spotlight = true)
                     else Box(Modifier.fillMaxWidth().statusBarsPadding().height(160.dp), contentAlignment = Alignment.Center) {
                         when {
                             rows.values.any { it.loading } -> CircularProgressIndicator(color = sun)
@@ -163,82 +159,6 @@ internal fun SpotlightHome(library: Library, lift: PosterLift, onOpen: OpenTitle
 internal fun spotlightTitles(films: List<Title>, shows: List<Title>): List<Title> =
     (0..3).flatMap { listOfNotNull(films.getOrNull(it), shows.getOrNull(it)) }
         .filter { it.poster.isNotBlank() }.distinctBy { it.id }.take(7)
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun Spotlight(titles: List<Title>, reduced: Boolean, onOpen: OpenTitle) {
-    val list = rememberLazyListState()
-    val dock = LocalDockScroll.current
-    val dragging by list.interactionSource.collectIsDraggedAsState()
-    val activeIndex by remember(list) {
-        derivedStateOf {
-            val first = list.firstVisibleItemIndex
-            val size = list.layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: 0
-            if (size > 0 && list.firstVisibleItemScrollOffset > size / 2) first + 1 else first
-        }
-    }
-    SideEffect { dock.feature = titles.getOrNull(activeIndex) ?: titles.firstOrNull() }
-    LaunchedEffect(titles, reduced, dragging) {
-        if (reduced || dragging || titles.size < 2) return@LaunchedEffect
-        while (isActive) {
-            delay(7000)
-            if (!list.isScrollInProgress) list.animateScrollToItem((activeIndex + 1) % titles.size)
-        }
-    }
-    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
-        val cardWidth = minOf(maxWidth * .90f, 432.dp)
-        LazyRow(Modifier.fillMaxWidth().height(cardWidth * 1.54f), state = list,
-            flingBehavior = rememberSnapFlingBehavior(list),
-            contentPadding = PaddingValues(horizontal = (maxWidth - cardWidth) / 2),
-            horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            items(titles, key = { it.id }) { title ->
-                val bounds = remember(title.id) { mutableStateOf(Rect.Zero) }
-                FeatureArtwork(title, Modifier.width(cardWidth).fillMaxHeight().posterBounds(bounds)
-                    .clickable { onOpen(title, bounds.value) })
-            }
-        }
-        Row(Modifier.padding(bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            repeat(titles.size) { i ->
-                val active = i == activeIndex
-                val size by animateDpAsState(if (active) 23.dp else 6.dp, tween(if (reduced) 0 else 220), label = "Feature dot")
-                Box(Modifier.size(size, 6.dp).background(if (active) Color.White else Color.DarkGray, pill))
-            }
-        }
-    }
-}
-
-@Composable
-internal fun FeatureArtwork(title: Title, modifier: Modifier, search: Boolean = false) {
-    val connections = LocalConnections.current
-    var cover by remember(title.id) { mutableStateOf<String?>(null) }
-    var logo by remember(title.id) { mutableStateOf<String?>(null) }
-    LaunchedEffect(title.id, connections.revision) {
-        if (title.tmdbId == null || !connections.enabled(Provider.TMDB)) return@LaunchedEffect
-        val type = if (title.series) "tv" else "movie"
-        try {
-            val images = connections.query("$type/${title.tmdbId}/images?include_image_language=en,null")
-            cover = images.rows("posters").firstOrNull { it.isNull("iso_639_1") }?.image("file_path", "w780")
-            logo = images.rows("logos").firstOrNull { it.text("iso_639_1") == "en" &&
-                it.text("file_path")?.endsWith(".png") == true }?.image("file_path", "w500")
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { /* use title art */ }
-    }
-    BoxWithConstraints(modifier) {
-        val artWidth = maxWidth.coerceAtMost(480.dp)
-        AsyncImage(cover ?: title.posterUrl, title.name, Modifier.matchParentSize(),
-            contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
-            onError = { cover = null })
-        Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-            0f to Color.Black.copy(.35f), .24f to Color.Transparent, .47f to Color.Transparent,
-            .76f to Color.Black.copy(if (search) .52f else .84f), 1f to Color.Black)))
-        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = if (search) 32.dp else 58.dp),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            TitleLogo(title, artWidth, logo)
-            if (title.overview.isNotBlank()) Text(title.overview, Modifier.padding(top = 9.dp, start = 15.dp, end = 15.dp),
-                fontSize = if (search) 17.sp else 15.sp, lineHeight = if (search) 21.sp else 18.sp,
-                textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
 
 @Composable
 private fun BrowseCard(kind: Directory, posters: List<String>, library: Library, reduced: Boolean, action: () -> Unit) {

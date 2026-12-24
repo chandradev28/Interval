@@ -32,6 +32,7 @@ internal enum class Tile(val label: String, val media: Boolean? = null,
     Collection("Browse Collections", directory = Directory.Collection),
     Network("Browse by TV Networks", true, directory = Directory.Network),
     Studio("Browse by Studios", false, directory = Directory.Studio),
+    Country("Browse by Country", directory = Directory.Country),
     Guide("TV Guide", true)
 }
 

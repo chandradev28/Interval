@@ -24,6 +24,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.time.LocalDate
+import java.util.Locale
 
 private val tileRequests = Semaphore(4)
 private val tileShape = RoundedCornerShape(12.dp)
@@ -49,9 +50,9 @@ internal fun BrowseDirectory(kind: Directory, library: Library, lift: PosterLift
                 Text("Connect TMDB in Settings to browse.", Modifier.padding(top = 24.dp))
             }
         } else if (id != 0) {
-            BrowseResults(BrowseQuery(kind, id, market), name, library, lift, onOpen, active) { id = 0 }
+            BrowseResults(BrowseQuery(kind, id, market), name, library, lift, onOpen) { id = 0 }
         } else state.SaveableStateProvider("directory") {
-            if (kind == Directory.Year || kind == Directory.Genre) ArtDirectory(kind, library, back, choose)
+            if (kind == Directory.Year || kind == Directory.Genre || kind == Directory.Country) ArtDirectory(kind, library, back, choose)
             else BrandDirectory(kind, library, active, back, choose)
         }
     }
@@ -61,18 +62,30 @@ internal fun BrowseDirectory(kind: Directory, library: Library, lift: PosterLift
 private fun ArtDirectory(kind: Directory, library: Library, back: () -> Unit, choose: (BrowseOption) -> Unit) {
     val list = rememberLazyListState()
     BindCollectionScroll(list)
-    val years = kind == Directory.Year
-    val rows = remember(kind, library.content.kinds) {
-        (if (years) (LocalDate.now().year downTo 1888).map { BrowseOption(it, it.toString()) }
-        else browseGenres.filterKeys { genre ->
+    var term by rememberSaveable { mutableStateOf("") }
+    val options = remember(kind, library.content.kinds) {
+        when (kind) {
+            Directory.Country -> Locale.getISOCountries().map { code ->
+                BrowseOption(code.hashCode(), Locale("", code).getDisplayCountry(Locale.ENGLISH), market = code)
+            }.sortedBy { it.label }
+            Directory.Year -> (LocalDate.now().year downTo 1888).map { BrowseOption(it, it.toString()) }
+            else -> browseGenres.filterKeys { genre ->
                 (genre !in 10762..10767 || true in library.content.kinds) &&
                     (genre != 10770 || false in library.content.kinds)
-            }.map { BrowseOption(it.key, it.value) }).chunked(2)
+            }.map { BrowseOption(it.key, it.value) }
+        }
     }
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    val rows = remember(options, term) {
+        options.filter { it.label.contains(term.trim(), ignoreCase = true) }.chunked(2)
+    }
+    Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(56.dp), contentAlignment = Alignment.CenterStart) {
             CollectionBack(back)
             Text("Browse by ${kind.label}", Modifier.align(Alignment.Center), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        }
+        if (kind == Directory.Country) {
+            GlassSearchField(term, "Search countries", Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { term = it }
+            if (rows.isEmpty()) Text("No matching countries", Modifier.padding(16.dp), color = pageMuted)
         }
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(16.dp, 26.dp, 16.dp, 172.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -100,7 +113,7 @@ private fun ArtTile(kind: Directory, entry: BrowseOption, modifier: Modifier, op
         delay(85)
         tileRequests.withPermit {
             try {
-                val query = BrowseQuery(kind, entry.id)
+                val query = BrowseQuery(kind, entry.id, entry.market)
                 val path = query.path(query.types.singleOrNull() == BrowseType.Shows, 1)
                 val images = api.query(path).rows("results").mapNotNull { it.image("backdrop_path", "w780") }
                 val index = if (kind == Directory.Year) 0 else entry.id.mod(5)
@@ -113,7 +126,7 @@ private fun ArtTile(kind: Directory, entry: BrowseOption, modifier: Modifier, op
         .clickable(onClick = open), contentAlignment = Alignment.BottomStart) {
         AsyncImage(image, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(.23f to Color.Transparent, 1f to Color.Black.copy(.77f))))
-        Text(entry.label, Modifier.padding(horizontal = 12.dp, vertical = 11.dp), maxLines = 1,
+        Text(entry.label, Modifier.padding(horizontal = 12.dp, vertical = 11.dp), maxLines = if (kind == Directory.Country) 2 else 1,
             color = Color.White, fontSize = if (year) 22.sp else 17.sp,
             fontWeight = if (year) FontWeight.Bold else FontWeight.SemiBold, overflow = TextOverflow.Ellipsis)
     }

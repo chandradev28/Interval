@@ -193,6 +193,7 @@ private fun BrowseFeed(section: Section, tv: Boolean, library: Library, lift: Po
                 if (!results.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 16.dp), color = pink)
                 return@MovieGrid
             }
+            if (mood.isNotBlank() && titles.isNotEmpty()) HeroCarousel(titles, library.reduceMotion, open)
             if (home) HomeShelves(recommendations, library, taste, picks, lift, open) { picksRetry++ }
             if (personal && taste.isEmpty()) Text("Like or rate titles to personalize these results.",
                 Modifier.padding(top = 12.dp), color = muted)

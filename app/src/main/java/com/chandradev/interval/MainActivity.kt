@@ -84,7 +84,8 @@ private fun Interval(
     val holder = rememberSaveableStateHolder()
     val focus = LocalFocusManager.current
     var searchFrom by rememberSaveable { mutableStateOf(Section.Home) }
-    var searchArtwork by remember { mutableStateOf<Title?>(null) }
+    val searching = section == Section.Search
+    val page = if (searching) searchFrom else section
     var searchDetail by remember { mutableStateOf<DetailPage?>(null) }
     val dockScroll = remember(section) { DockScroll() }
     var beforeProfile by rememberSaveable { mutableStateOf(Section.Home) }
@@ -93,7 +94,6 @@ private fun Interval(
         if (it == Section.Search) {
             if (section != Section.Search) {
                 searchFrom = section
-                searchArtwork = dockScroll.feature
                 holder.removeState(Section.Search.name)
             } else dockScroll.editSearch?.invoke()
         }
@@ -129,13 +129,13 @@ private fun Interval(
         origin = bounds
         selected = title.id
     }
-    val themed = section != Section.Directory || destination != Directory.Collection.name
+    val themed = page != Section.Directory || destination != Directory.Collection.name
     val light = !LocalNight.current && (settings || themed) && selected == null && searchDetail == null
     val activity = androidx.activity.compose.LocalActivity.current
     SideEffect {
         activity?.window?.let { window ->
             val bars = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
-            bars.isAppearanceLightStatusBars = light && (settings || section !in listOf(Section.Home, Section.Spotlight))
+            bars.isAppearanceLightStatusBars = light && (settings || page !in listOf(Section.Home, Section.Spotlight))
             bars.isAppearanceLightNavigationBars = light
         }
     }
@@ -146,31 +146,39 @@ private fun Interval(
         Box(Modifier.fillMaxSize().liftOverlay(lift)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             Box(Modifier.fillMaxSize().dockSource(dockArt).nestedScroll(dockScroll)) {
-                CompositionLocalProvider(LocalDockScroll provides dockScroll) {
+                CompositionLocalProvider(LocalDockScroll provides dockScroll,
+                    LocalHeroActive provides (!searching && !settings && selected == null && searchDetail == null)) {
                     CompositionLocalProvider(LocalContentColor provides if (themed) pageText else Color.White) {
-                        Box(if (settings) Modifier.clearAndSetSemantics {} else Modifier) {
-                            holder.SaveableStateProvider(section.name) {
-                                if (library.content.kinds.isEmpty() || (section == Section.Guide && true !in library.content.kinds)) {
+                        // Keep the original layout and scroll position underneath the search editor.
+                        val background = if (searching) rememberDockBackdrop() else null
+                        val behind = if (searching) Modifier.consumeWindowInsets(WindowInsets.ime)
+                            .dockSource(background) else Modifier
+                        Box(if (settings || searching) behind.clearAndSetSemantics {} else behind) {
+                            holder.SaveableStateProvider(page.name) {
+                                if (library.content.kinds.isEmpty() || (page == Section.Guide && true !in library.content.kinds)) {
                                     Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
                                         GlassButton({ navigate(Section.Settings) }) { Text("Choose what you track in Content") }
                                     }
-                                } else if (section == Section.Home) {
+                                } else if (page == Section.Home) {
                                     TrackerHome(library, navigate, open, browse)
-                                } else if (section == Section.Profile) {
+                                } else if (page == Section.Profile) {
                                     ProfilePage(library, foreground, open)
-                                } else if (section == Section.Spotlight) {
+                                } else if (page == Section.Spotlight) {
                                     SpotlightHome(library, lift, open, navigate, browse)
-                                } else if (section == Section.Directory) {
+                                } else if (page == Section.Directory) {
                                     key(destination) {
-                                        HomeDirectory(destination, library, lift, open, back, !settings && selected == null)
+                                        HomeDirectory(destination, library, lift, open, back, !searching && !settings && selected == null)
                                     }
-                                } else if (section == Section.Guide) {
+                                } else if (page == Section.Guide) {
                                     WeeklyTvGuide(library, open) { navigate(Section.Settings) }
-                                } else if (section == Section.Search) {
-                                    SearchPage(library, searchArtwork, back, open) { searchDetail = it }
                                 } else {
-                                    Browse(section, library, { navigate(Section.Profile) }, { navigate(Section.Settings) }, back, lift, open)
+                                    Browse(page, library, { navigate(Section.Profile) }, { navigate(Section.Settings) }, back, lift, open)
                                 }
+                            }
+                        }
+                        if (searching) holder.SaveableStateProvider(Section.Search.name) {
+                            CompositionLocalProvider(LocalContentColor provides pageText) {
+                                SearchPage(library, background, back, open) { searchDetail = it }
                             }
                         }
                     }

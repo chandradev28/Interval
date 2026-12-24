@@ -23,6 +23,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
@@ -35,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.flow.first
 
 private val panel: Color @Composable get() = cardColor
 private val grey = Color(0xff97979d)
@@ -45,7 +48,7 @@ private fun Modifier.searchSurface() = actionSurface(pill, Color(0xff212123))
     .border(1.dp, Color.White.copy(.10f), pill)
 
 @Composable
-internal fun SearchPage(library: Library, artwork: Title?, back: () -> Unit, onOpen: OpenTitle,
+internal fun SearchPage(library: Library, background: DockBackdrop?, back: () -> Unit, onOpen: OpenTitle,
     detail: (DetailPage) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var editing by rememberSaveable { mutableStateOf(true) }
@@ -69,19 +72,13 @@ internal fun SearchPage(library: Library, artwork: Title?, back: () -> Unit, onO
     }
     SideEffect { dock.searchActive = editing }
     BackHandler(enabled = editing) { if (term.isEmpty()) back() else finish() }
-    Box(Modifier.fillMaxSize().background(pageColor).imePadding()) {
-        val searchArt = rememberDockBackdrop()
-        Box(Modifier.fillMaxSize().dockSource(searchArt)) {
-            if (term.isEmpty()) {
-                val firstShows = library.content.kinds.firstOrNull() == true
-                val featured = artwork?.takeIf { it.series in library.content.kinds }
-                    ?: rememberResults(Discover(tv = firstShows, shelf = if (firstShows) HomeShelf.Series else HomeShelf.Films))?.titles?.firstOrNull()
-                    ?: library.titles.firstOrNull { it.id in library.saved }
-                if (featured != null) CompositionLocalProvider(LocalContentColor provides Color.White) {
-                    FeatureArtwork(featured, Modifier.fillMaxSize(), search = true)
-                }
-                else Box(Modifier.fillMaxSize().topGlow())
-            } else {
+    // Block touches to the page underneath without resizing its artwork for the IME.
+    Box(Modifier.fillMaxSize().pointerInput(Unit) {
+        awaitPointerEventScope { while (true) awaitPointerEvent() }
+    }) {
+        val searchArt = if (term.isEmpty()) background else rememberDockBackdrop()
+        if (term.isNotEmpty()) {
+            Box(Modifier.fillMaxSize().background(pageColor).dockSource(searchArt).imePadding()) {
                 SearchResults(term, library, editing, back, finish, { title, bounds ->
                     finish()
                     onOpen(title, bounds)
@@ -91,7 +88,7 @@ internal fun SearchPage(library: Library, artwork: Title?, back: () -> Unit, onO
                 })
             }
         }
-        AnimatedVisibility(visibleState = entry, modifier = Modifier.align(Alignment.BottomCenter),
+        AnimatedVisibility(visibleState = entry, modifier = Modifier.align(Alignment.BottomCenter).imePadding(),
             enter = fadeIn(tween(duration)) + slideInVertically(tween(duration)) { it / 2 } +
                 scaleIn(tween(duration), initialScale = .86f, transformOrigin = TransformOrigin(.94f, .8f)),
             exit = fadeOut(tween(duration / 2)) + slideOutVertically(tween(duration / 2)) { it / 3 }) {
@@ -135,9 +132,13 @@ internal fun SearchPage(library: Library, artwork: Title?, back: () -> Unit, onO
 private fun SearchEditor(query: String, autoFocus: Boolean, change: (String) -> Unit, submit: () -> Unit, close: () -> Unit) {
     val requester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val window = LocalWindowInfo.current
     LaunchedEffect(autoFocus) {
         if (!autoFocus) return@LaunchedEffect
+        snapshotFlow { window.isWindowFocused }.first { it }
+        withFrameNanos { }
         requester.requestFocus()
+        withFrameNanos { }
         keyboard?.show()
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),

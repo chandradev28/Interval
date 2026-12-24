@@ -63,7 +63,7 @@ internal data class Discover(
     val tv: Boolean? = false, val feed: Feed = Feed.Popular, val query: String = "",
     val services: String = "", val genre: Int = 0, val access: String = "", val language: String = "",
     val year: Int = 0, val rating: Int = 0, val market: String = "IN", val mood: String = "", val award: String = "",
-    val company: Int? = null, val network: Int? = null, val shelf: HomeShelf? = null
+    val company: Int? = null, val network: Int? = null, val shelf: HomeShelf? = null, val originCountry: String? = null
 ) {
     fun path(today: LocalDate = LocalDate.now()): String {
         shelf?.let { return it.path(today, market) }
@@ -89,6 +89,7 @@ internal data class Discover(
         }
         return buildString {
             append("discover/$type?sort_by=$sort&watch_region=$market&include_adult=false")
+            if (originCountry != null) append("&with_origin_country=$originCountry")
             if (network != null) append("&with_networks=$network")
             else if (company != null) append("&with_companies=$company")
             else append("&$date.lte=$to")

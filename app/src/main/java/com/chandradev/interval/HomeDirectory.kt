@@ -84,6 +84,7 @@ internal fun previewImages(kind: Directory, market: String = "IN", pins: List<In
 internal fun directoryRequest(kind: Directory, id: Int, shows: Boolean, market: String): Discover =
     when (kind) {
         Directory.Year -> Discover(tv = shows, year = id)
+        Directory.Country -> Discover(tv = shows, originCountry = market)
         Directory.Genre -> Discover(tv = shows, genre = id)
         Directory.Network -> Discover(tv = true, network = id)
         Directory.Studio -> Discover(tv = shows, company = id)
@@ -115,7 +116,10 @@ internal fun HomeDirectory(destination: String, library: Library, lift: PosterLi
 @Composable
 private fun DirectoryGrid(request: Discover, library: Library, lift: PosterLift, onOpen: OpenTitle) {
     val results = rememberResults(request) ?: return
-    MovieGrid(results.titles.filterNot { library.hideWatched && it.id in library.watched }, library, lift, onOpen, footer = {
+    val visible = results.titles.filterNot { library.hideWatched && it.id in library.watched }
+    MovieGrid(visible, library, lift, onOpen, header = {
+        if (visible.isNotEmpty()) HeroCarousel(visible, library.reduceMotion, onOpen)
+    }, footer = {
         if (results.titles.isEmpty() && !results.loading && results.message == null && !results.more)
             Text("No titles listed.", color = muted)
         AutoResultsFooter(results)

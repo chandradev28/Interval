@@ -51,7 +51,6 @@ internal class DockScroll : NestedScrollConnection {
     var homeList: LazyListState? = null
     var editSearch: (() -> Unit)? = null
     var searchActive by mutableStateOf(false)
-    var feature: Title? = null
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
         if (consumed != Offset.Zero) movement.trySend(Unit)

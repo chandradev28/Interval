@@ -6,6 +6,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BrowseCatalogTest {
+    @Test fun carouselWrapsWithoutReselectingTheVisiblePoster() {
+        val ids = listOf("movie-1", "tv-2", "movie-3")
+        assertEquals(listOf("movie-1", "tv-2"), heroCandidates(ids, "movie-3", false))
+        assertEquals(listOf("movie-3", "tv-2"), heroCandidates(ids, "movie-1", true))
+        assertEquals(listOf("movie-3", "movie-1"), heroCandidates(ids, "tv-2", false))
+        assertTrue(heroCandidates(listOf("tv-2"), "tv-2", false).isEmpty())
+        assertTrue(heroCandidates(emptyList(), null, true).isEmpty())
+        assertEquals(ids, heroCandidates(ids, "removed", false))
+    }
+
+    @Test fun countryScopeSurvivesMixingMoviesAndShowsAndChangingSort() {
+        val country = BrowseQuery(Directory.Country, "JP".hashCode(), "JP", sort = BrowseSort.Release)
+        for (tv in listOf(false, true)) {
+            val path = country.path(tv, 2)
+            assertTrue(path.contains("with_origin_country=JP"))
+            assertTrue(path.endsWith("&page=2"))
+        }
+        assertFalse(BrowseQuery(Directory.Year, 2023).path(false, 1).contains("with_origin_country"))
+    }
+
     @Test fun dateSortUsesTheMatchingMediaField() {
         val year = BrowseQuery(Directory.Year, 2023, sort = BrowseSort.Release, ascending = true)
         val movie = year.path(false, 2)

@@ -58,7 +58,7 @@ internal enum class PosterSize(val code: Int, val columns: Int) {
 internal data class MiscOptions(
     val liquid: Boolean = false,
     val coverBorders: Boolean = false,
-    val quickKeyboard: Boolean = false,
+    val quickKeyboard: Boolean = true,
     val recent: Boolean = true,
     val keepTabs: Boolean = false,
     val completionDates: Boolean = true,
@@ -84,7 +84,9 @@ internal class Library(private val prefs: SharedPreferences) {
     var misc by mutableStateOf(MiscOptions(
         liquid = prefs.getBoolean("liquid-glass", false),
         coverBorders = prefs.getBoolean("cover-borders", false),
-        quickKeyboard = prefs.getBoolean("quick-keyboard", false),
+        // Older versions saved false on every unrelated Miscellaneous change.
+        // Only a deliberate opt-out disables automatic focus going forward.
+        quickKeyboard = !prefs.getBoolean("manual-search-keyboard", false),
         recent = prefs.getBoolean("remember-searches", true),
         keepTabs = prefs.getBoolean("keep-tabs", false),
         completionDates = prefs.getBoolean("completion-dates", true),
@@ -98,12 +100,14 @@ internal class Library(private val prefs: SharedPreferences) {
         val edit = prefs.edit()
             .putBoolean("liquid-glass", next.liquid)
             .putBoolean("cover-borders", next.coverBorders)
-            .putBoolean("quick-keyboard", next.quickKeyboard)
             .putBoolean("remember-searches", next.recent)
             .putBoolean("keep-tabs", next.keepTabs)
             .putBoolean("completion-dates", next.completionDates)
             .putBoolean("collection-progress", next.collectionProgress)
             .putBoolean("hide-unwatched-stills", next.hideUnwatchedStills)
+        if (next.quickKeyboard != misc.quickKeyboard) {
+            edit.putBoolean("manual-search-keyboard", !next.quickKeyboard).remove("quick-keyboard")
+        }
         if (!next.recent) {
             recentSearches = emptyList()
             edit.remove("recent-searches")

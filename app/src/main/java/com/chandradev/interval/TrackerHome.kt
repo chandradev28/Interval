@@ -64,8 +64,9 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
         } })
     val recommendation = rememberResults(if (tracked.isEmpty())
         Discover(tv = preferShows, shelf = if (preferShows) HomeShelf.Series else HomeShelf.Films) else null)
-    val hero = queue.firstOrNull() ?: recent.firstOrNull() ?: recommendation?.titles?.firstOrNull()
-    SideEffect { dock.feature = hero }
+    val covers = remember(queue, recent, recommendation?.titles) {
+        (queue + recent).ifEmpty { recommendation?.titles.orEmpty() }
+    }
     val day = LocalDate.now()
     val policy = library.releasePolicy
     val films = tracked.filterNot { it.series }
@@ -115,7 +116,7 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
         val homeArt = rememberDockBackdrop()
         LazyColumn(Modifier.fillMaxSize().dockSource(homeArt), state = list, contentPadding = PaddingValues(bottom = 190.dp)) {
             item {
-                if (hero != null) CompositionLocalProvider(LocalContentColor provides Color.White) { HomeHero(hero, onOpen) }
+                if (covers.isNotEmpty()) HeroCarousel(covers, library.reduceMotion, onOpen)
                 else Box(Modifier.fillMaxWidth().height(260.dp).topGlow(), contentAlignment = Alignment.Center) {
                     when {
                         recommendation?.loading == true -> CircularProgressIndicator(color = sun)
@@ -199,38 +200,6 @@ private fun HomeHeading(name: String, action: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically) {
         Text(name, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         Icon(Icons.Rounded.ChevronRight, null, Modifier.size(20.dp), tint = Color.Gray)
-    }
-}
-
-@Composable
-internal fun HomeHero(title: Title, onOpen: OpenTitle) {
-    val connections = LocalConnections.current
-    val cached = remember(title.id, connections.revision) { connections.heroArtwork.get(title.id) }
-    var portrait by remember(title.id, connections.revision) { mutableStateOf(cached?.first) }
-    var logo by remember(title.id, connections.revision) { mutableStateOf(cached?.second) }
-    LaunchedEffect(title.id, connections.revision) {
-        if (cached == null && title.tmdbId != null && connections.enabled(Provider.TMDB)) {
-            val type = if (title.series) "tv" else "movie"
-            try {
-                val data = connections.query("$type/${title.tmdbId}/images?include_image_language=en,null")
-                portrait = data.rows("posters").firstOrNull { it.isNull("iso_639_1") }?.image("file_path","w780")
-                logo = data.rows("logos").firstOrNull { it.text("iso_639_1") == "en" &&
-                    it.text("file_path")?.endsWith(".png") == true }?.image("file_path","w500")
-                connections.heroArtwork.put(title.id, portrait to logo)
-            } catch (e: CancellationException) { throw e } catch (_: Exception) { /* cached title artwork */ }
-        }
-    }
-    val bounds = remember { mutableStateOf(Rect.Zero) }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val width = maxWidth.coerceAtMost(520.dp)
-        Box(Modifier.fillMaxWidth().height(width * 1.02f).posterBounds(bounds).clickable { onOpen(title, bounds.value) },
-            contentAlignment = Alignment.BottomCenter) {
-            AsyncImage(portrait ?: title.facts.backdrop ?: title.posterUrl, title.name, Modifier.matchParentSize(),
-                alignment = Alignment.TopCenter, contentScale = ContentScale.Crop)
-            Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Black.copy(.33f),
-                .23f to Color.Transparent, .58f to Color.Transparent, .97f to Color.Black)))
-            Box(Modifier.padding(bottom = 28.dp)) { TitleLogo(title, width * .78f, logo) }
-        }
     }
 }
 

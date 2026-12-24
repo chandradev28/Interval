@@ -18,8 +18,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 import kotlinx.coroutines.*
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
@@ -45,6 +43,7 @@ private fun BrowseQuery.description(name: String): String {
     }
     return when (kind) {
         Directory.Year -> "$prefix $subject released in $name."
+        Directory.Country -> "$prefix $subject from $name."
         Directory.Genre -> "$prefix ${name.lowercase()} $subject."
         Directory.Network -> "$prefix shows on $name."
         Directory.Studio -> "$prefix $subject produced by $name."
@@ -55,7 +54,7 @@ private fun BrowseQuery.description(name: String): String {
 
 @Composable
 internal fun BrowseResults(base: BrowseQuery, name: String, library: Library, lift: PosterLift,
-    onOpen: OpenTitle, active: Boolean, back: () -> Unit) {
+    onOpen: OpenTitle, back: () -> Unit) {
     val api = LocalConnections.current
     val types = library.content.tabs.map { BrowseType.entries[it] }.filter { it in base.types }
         .filter { it != BrowseType.All || library.content.kinds.size > 1 }
@@ -95,11 +94,10 @@ internal fun BrowseResults(base: BrowseQuery, name: String, library: Library, li
     val watched = if (hideWatched) library.watched else emptySet()
     val visible = remember(titles, watched) { titles.filterNot { it.id in watched } }
     val rows = remember(visible, columns) { visible.chunked(columns) }
-    val covers = remember(visible) { visible.take(8) }
     LazyColumn(Modifier.fillMaxSize().background(pageColor), state = list, contentPadding = PaddingValues(bottom = 180.dp)) {
         item("hero") {
             Box(Modifier.fillMaxWidth()) {
-                if (covers.isNotEmpty()) BrowseHero(covers, active && !library.reduceMotion, onOpen)
+                if (visible.isNotEmpty()) HeroCarousel(visible, library.reduceMotion, onOpen)
                 else Box(Modifier.fillMaxWidth().aspectRatio(1f).background(
                     Brush.verticalGradient(listOf(actionColor, Color.Black))), contentAlignment = Alignment.Center) {
                     if (busy) CircularProgressIndicator(Modifier.size(26.dp), color = sun, strokeWidth = 2.dp)
@@ -158,20 +156,6 @@ internal fun BrowseResults(base: BrowseQuery, name: String, library: Library, li
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun BrowseHero(covers: List<Title>, animate: Boolean, open: OpenTitle) {
-    var index by remember(covers) { mutableIntStateOf(0) }
-    LaunchedEffect(covers, animate) {
-        if (animate && covers.size > 1) while (isActive) {
-            delay(7000)
-            index = (index + 1) % covers.size
-        }
-    }
-    Crossfade(covers[index], animationSpec = tween(if (animate) 650 else 0), label = "Featured artwork") {
-        CompositionLocalProvider(LocalContentColor provides Color.White) { HomeHero(it, open) }
     }
 }
 

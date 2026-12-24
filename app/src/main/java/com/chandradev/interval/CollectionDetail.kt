@@ -94,6 +94,9 @@ internal fun CollectionDetail(source: CollectionSource, library: Library, lift: 
                         Icon(if (tv) Icons.Rounded.LiveTv else Icons.Rounded.Theaters, null,
                             Modifier.align(Alignment.Center).size(72.dp), tint = accent.copy(.6f))
                     }
+                    if (titles.size > 1) {
+                        HeroCarousel(titles, library.reduceMotion, onOpen, overCollectionArt = true)
+                    }
                     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.SpaceBetween) {
                         CollectionBack(back)
