@@ -109,7 +109,9 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
     var tapNeeded by remember(trailers) { mutableStateOf(false) }
     var playerVisible by remember(trailers) { mutableStateOf(false) }
     var unavailable by remember(trailers) { mutableStateOf(false) }
-    var previewDismissed by rememberSaveable(base.id) { mutableStateOf(false) }
+    val request = remember(base.id) { library.continuing.consume(base.id) }
+    var direct by rememberSaveable(base.id) { mutableStateOf(request != null) }
+    var previewDismissed by rememberSaveable(base.id) { mutableStateOf(request != null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val stopTrailer = {
@@ -123,12 +125,13 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
     var art by remember(backdrop) { mutableStateOf(backdrop) }
     var progress by remember(title) { mutableStateOf(library.progress(title)) }
     var rating by remember(title) { mutableIntStateOf(library.rating(title.id)) }
-    var episodes by rememberSaveable(title.id) { mutableStateOf(false) }
+    var episodes by rememberSaveable(title.id) { mutableStateOf(request != null && request.key == null) }
     val scroll = rememberScrollState()
     val dockScroll = remember { DockScroll() }
     val dockArt = rememberDockBackdrop(frosted = true)
-    var streamKey by rememberSaveable(title.id) { mutableStateOf<String?>(null) }
+    var streamKey by rememberSaveable(title.id) { mutableStateOf(request?.key) }
     val play: (EpisodeId?) -> Unit = { episode ->
+        direct = false
         previewDismissed = true
         stopTrailer()
         streamKey = episode?.key ?: "movie"
@@ -310,7 +313,7 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                 val episode = if (selected == "movie") initial else
                     EpisodeId(selected.substringAfter("S").substringBefore("E").toInt(), selected.substringAfter("E").toInt())
                 StreamResults(title, guide, episode, tvdb?.seriesId, library, onRecord = record, onEpisode = play,
-                    close = { streamKey = null })
+                    request = request.takeIf { direct }, close = { direct = false; streamKey = null })
             }
         }
     }

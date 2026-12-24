@@ -100,7 +100,7 @@ private fun Control(icon: ImageVector, label: String, action: () -> Unit) {
 
 @Composable
 internal fun StreamControls(state: TrailerPlaybackState, media: PlaybackInfo, buffering: Boolean,
-    failed: Boolean, popup: () -> Unit, close: () -> Unit, choose: (EpisodeId, Boolean) -> Unit) {
+    failed: Boolean, intro: LongRange?, popup: () -> Unit, close: () -> Unit, choose: (EpisodeId, Boolean) -> Unit) {
     val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("library", 0)
     val captions = remember(media) { CaptionState(prefs) }
     var autoplay by remember { mutableStateOf(prefs.getBoolean("autoplayNext", true)) }
@@ -173,7 +173,6 @@ internal fun StreamControls(state: TrailerPlaybackState, media: PlaybackInfo, bu
                 }
             }
             if (!locked && !failed && !buffering && panel == null) {
-                val intro by produceState<LongRange?>(null, media) { value = introRange(media) }
                 if (position in (intro ?: LongRange.EMPTY)) {
                     GlassButton({ state.seekTo(intro!!.last + 1) },
                         Modifier.align(Alignment.CenterEnd).padding(end = 28.dp)) { Text("Skip intro") }

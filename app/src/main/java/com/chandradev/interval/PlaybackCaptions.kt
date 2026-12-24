@@ -26,15 +26,18 @@ internal fun captionLinks(data: JSONObject) = data.rows("subtitles").mapNotNull 
     CaptionLink((it.text("lang") ?: it.text("id") ?: "Subtitle").lineSequence().first().take(50), url)
 }.take(100)
 
-internal suspend fun introRange(media: PlaybackInfo): LongRange? {
+internal data class EpisodeSegments(val intro: LongRange?, val credits: Long?)
+internal suspend fun episodeSegments(media: PlaybackInfo): EpisodeSegments? {
     if (media.season < 0 || media.imdb?.matches(Regex("tt[0-9]+")) != true) return null
     return try {
-        val intro = addonRequest("https://api.introdb.app/segments?imdb_id="+media.imdb+"&season="+media.season+"&episode="+media.episode)
-            .optJSONObject("intro") ?: return null
+        val segments = addonRequest("https://api.introdb.app/segments?imdb_id="+media.imdb+"&season="+media.season+"&episode="+media.episode)
+        val intro = segments.optJSONObject("intro") ?: org.json.JSONObject()
         fun ms(key: String) = intro.optLong(key + "_ms", (intro.optDouble(key + "_sec", -1.0) * 1000).toLong())
         val start = ms("start")
         val end = ms("end")
-        if (start >= 0 && end > start) start until end else null
+        val outro = segments.optJSONObject("outro") ?: segments.optJSONObject("credits")
+        val credits = outro?.optLong("start_ms", (outro.optDouble("start_sec", -1.0) * 1000).toLong())
+        EpisodeSegments(if (start >= 0 && end > start) start until end else null, credits)
     } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
 }
 

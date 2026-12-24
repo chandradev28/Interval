@@ -38,6 +38,11 @@ class StreamActivity : ComponentActivity() {
 
     private var persist: (() -> Unit)? = null
 
+    override fun finish() {
+        persist?.invoke()
+        super.finish()
+    }
+
     override fun onPause() {
         persist?.invoke()
         super.onPause()
@@ -58,6 +63,7 @@ class StreamActivity : ComponentActivity() {
         }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
+                val segments = produceState<EpisodeSegments?>(null, media) { value = episodeSegments(media) }
                 var attempt by remember { mutableIntStateOf(0) }
                 var mpv by remember { mutableStateOf(false) }
                 androidx.compose.runtime.key(attempt, mpv) {
@@ -66,12 +72,23 @@ class StreamActivity : ComponentActivity() {
                             snapshot = PlayerPlaybackSnapshot(positionMs = prefs.getLong("position-$key", 0L))
                         }
                     }
+                    var choosing by remember { mutableStateOf(false) }
+                    fun complete() = with(state.snapshot) {
+                        finishedPlayback(positionMs, durationMs, isEnded, segments.value?.credits)
+                    }
                     fun save() {
                         val frame = state.snapshot
-                        if (!frame.rendered) return
-                        prefs.edit().putLong("position-$key", if (frame.isEnded) 0L else frame.positionMs)
-                            .putLong("duration-$key",frame.durationMs).apply()
-                        if (frame.isEnded && !isFinishing) setResult(RESULT_OK)
+                        if (!frame.rendered || frame.positionMs <= 0 && !frame.isEnded || frame.durationMs in 1L..30_000L) return
+                        val id = key.substringBeforeLast(':')
+                        val done = complete()
+                        prefs.edit().putLong("position-$key", if (done) 0L else frame.positionMs)
+                            .putLong("duration-$key", frame.durationMs)
+                            .putString("cw-key-$id", key.substringAfterLast(':'))
+                            .putString("cw-source-$id", intent.getStringExtra("sourceId"))
+                            .putString("cw-stream-$id", intent.getStringExtra("streamId"))
+                            .putLong("cw-time-$id", System.currentTimeMillis())
+                            .remove("cw-hidden-$id").apply()
+                        if (!choosing) setResult(if (done) RESULT_OK else RESULT_CANCELED)
                     }
                     DisposableEffect(state) {
                         persist = { save() }
@@ -91,9 +108,10 @@ class StreamActivity : ComponentActivity() {
                         attempt++
                     }, Modifier.fillMaxSize(), overlay = { buffering, failed ->
                         if (!inPopup) StreamControls(state, media, buffering, failed,
-                            popup = ::popup, close = { finish() }, choose = { next, auto ->
+                            intro = segments.value?.intro, popup = ::popup, close = { save(); finish() }, choose = { next, auto ->
                                 save()
-                                setResult(if (state.snapshot.isEnded) RESULT_OK else RESULT_FIRST_USER,
+                                choosing = true
+                                setResult(if (complete()) RESULT_OK else RESULT_FIRST_USER,
                                     Intent().putExtra("auto", auto).putExtra("season", next.season).putExtra("episode", next.number))
                                 finish()
                             })

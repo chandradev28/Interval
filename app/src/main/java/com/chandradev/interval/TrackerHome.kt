@@ -54,6 +54,27 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
         onDispose { if (dock.homeList === list) dock.homeList = null }
     }
     val titles = library.titles.filter { type == 0 || it.series == (type == 2) }
+    val continuing = remember(titles, library.continuing.revision) {
+        titles.mapNotNull { library.continuing.item(it, library.progress(it), library.lastViewed(it.id)) }
+            .sortedByDescending { it.time }
+    }
+    var showAll by rememberSaveable { mutableStateOf(false) }
+    if (showAll) {
+        androidx.activity.compose.BackHandler(LocalHeroActive.current) { showAll = false }
+        LazyColumn(Modifier.fillMaxSize().background(pageColor).statusBarsPadding(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 190.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton({ showAll = false }) { Icon(Icons.Rounded.ArrowBack, "Back") }
+                    Text("Continue Watching", fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            if (continuing.isEmpty()) item { Text("Nothing to continue", color = muted) }
+            items(continuing, key = { it.title.id }) { ContinueCard(it, library, onOpen, Modifier.fillMaxWidth()) }
+        }
+        return
+    }
     val tracked = titles.filter { it.id in library.saved || it.id in library.favorites ||
         it.id in library.watched || library.progress(it).episodes.isNotEmpty() }
     val queue = tracked.filter { it.id !in library.watched && (it.id in library.saved ||
@@ -140,6 +161,12 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
                             Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         }
                     }
+                }
+            }
+            if (continuing.isNotEmpty()) item("continue") {
+                HomeHeading("Continue Watching") { showAll = true }
+                LazyRow(contentPadding = PaddingValues(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(continuing, key = { it.title.id }) { ContinueCard(it, library, onOpen, Modifier.width(248.dp)) }
                 }
             }
             for (tv in kinds) {

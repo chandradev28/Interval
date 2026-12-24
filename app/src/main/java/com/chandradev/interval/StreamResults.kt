@@ -28,7 +28,7 @@ private data class SourceBatch(val streams: List<StreamChoice>, val failed: Bool
 
 @Composable
 internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvdb: Int?,
-    library: Library, onRecord: (Progress) -> Unit, onEpisode: (EpisodeId) -> Unit, close: () -> Unit) {
+    library: Library, onRecord: (Progress) -> Unit, onEpisode: (EpisodeId) -> Unit, close: () -> Unit, request: ResumeRequest? = null) {
     BackHandler(onBack = close)
     val context = LocalContext.current
     val accent = if (title.series) showColor else movieColor
@@ -64,12 +64,14 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
             catch (_: Exception) { SourceBatch(emptyList(), true) }
         }
     }
-    var autoSource by remember { mutableStateOf<String?>(null) }
+    var autoSource by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(request?.source) }
+    var exact by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(request?.stream) }
     var lastSource by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(-1) }
     val launch = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        library.continuing.refresh()
         result.data?.let { data ->
             val number = data.getIntExtra("episode", 0)
-            if (number > 0 && data.getBooleanExtra("auto", false)) autoSource = library.addons.getOrNull(lastSource)?.manifest
+            if (number > 0 && data.getBooleanExtra("auto", false)) autoSource = library.addons.getOrNull(lastSource)?.manifest?.let(::sourceId)
             if (number > 0) onEpisode(EpisodeId(data.getIntExtra("season", 1), number))
         }
         resume = library.resumePoint(playbackKey)
@@ -83,6 +85,7 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
         }
     }
     var episodeName by remember(playbackKey) { mutableStateOf<String?>(null) }
+    var available by remember(playbackKey) { mutableStateOf(episode == null || resume > 0 || request?.stream != null) }
     var still by remember(playbackKey) { mutableStateOf<String?>(null) }
     val api = LocalConnections.current
     LaunchedEffect(playbackKey, api.revision, title.tmdbId, tvdb, refresh) {
@@ -91,6 +94,12 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
             if (id == null || !api.enabled(provider) || provider == Provider.TVDB && episode.season == 0) continue
             try {
                 val row = api.season(provider, id, episode.season).optJSONObject(episode.number.toString()) ?: continue
+                val air = row.text("date")?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+                if (air != null && air.isAfter(java.time.LocalDate.now())) {
+                    autoSource = null
+                    return@LaunchedEffect
+                }
+                if (air != null) available = true
                 episodeName = episodeName ?: row.text("name")
                 still = still ?: row.text("image")
                 if (episodeName != null && still != null) break
@@ -98,10 +107,13 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
         }
     }
     val play: (StreamChoice, StreamAddon) -> Unit = { stream, addon ->
+        autoSource = null
+        exact = null
         lastSource = library.addons.indexOfFirst { it.manifest == addon.manifest }
         val name = listOfNotNull(title.name, episode?.key, episodeName).joinToString(" · ")
         if (stream.youtube) context.startActivity(TrailerActivity.intentFor(context, stream.url, name))
         else launch.launch(StreamActivity.intent(context, name, playbackKey, stream)
+            .putExtra("sourceId", sourceId(addon.manifest)).putExtra("streamId", stream.identity())
             .putExtra("imdb", imdb).putStringArrayListExtra("captions", ArrayList(stream.subtitles.take(60).map { it.encode() }))
             .putExtra("title", title.name).putExtra("overview", title.overview.take(3000))
             .putExtra("logo", guide?.logo ?: title.facts.logo)
@@ -111,13 +123,16 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
             .putExtra("specials", guide?.specials?.count ?: 0).putExtra("reduceMotion", library.reduceMotion)
             .putExtra("detail", listOf(stream.name, stream.description).joinToString("\n")))
     }
-    LaunchedEffect(playbackKey, autoSource, batches.size, episodeName) {
+    LaunchedEffect(playbackKey, autoSource, batches.size, available, imdb) {
         val manifest = autoSource ?: return@LaunchedEffect
-        val addon = providers.firstOrNull { it.first.manifest == manifest }?.first
+        if (!available || imdb.isNullOrBlank()) return@LaunchedEffect
+        val addon = providers.firstOrNull { sourceId(it.first.manifest) == manifest }?.first
         if (addon == null) { autoSource = null; return@LaunchedEffect }
         val batch = batches[addon] ?: return@LaunchedEffect
         autoSource = null
-        batch.streams.firstOrNull { !it.youtube }?.let { play(it, addon) }
+        val match = exact
+        exact = null
+        batch.streams.firstOrNull { !it.youtube && (match == null || it.identity() == match) }?.let { play(it, addon) }
     }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
