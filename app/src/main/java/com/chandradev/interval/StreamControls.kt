@@ -82,7 +82,7 @@ internal fun heartbeat(phase: Float): Float {
 @Composable
 internal fun BufferingArt(media: PlaybackInfo, message: String, compact: Boolean = false) {
     val phase = if (media.reduceMotion) null else rememberInfiniteTransition(label = "Heartbeat")
-        .animateFloat(0f, 1f, infiniteRepeatable(tween(1260, easing = LinearEasing)), label = "Beat phase")
+        .animateFloat(0f, 1f, infiniteRepeatable(tween(2000, easing = LinearEasing)), label = "Beat phase")
     Box(if (compact) Modifier.fillMaxWidth() else Modifier.fillMaxSize().background(Color.Black),
         contentAlignment = Alignment.Center) {
         if (!compact) {

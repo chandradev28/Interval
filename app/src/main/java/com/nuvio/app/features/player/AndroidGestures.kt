@@ -98,10 +98,16 @@ internal fun GestureSurface(state: TrailerPlaybackState, toggle: () -> Unit) {
 }
 
 @Composable
-internal fun TrackActions(state: TrailerPlaybackState, modifier: Modifier, open: Boolean, expand: (Boolean) -> Unit) {
+internal fun TrackActions(state: TrailerPlaybackState, open: Boolean, expand: (Boolean) -> Unit) {
     val controller = state.controller ?: return
-    Box(modifier) {
-        IconButton({ expand(true) }) { Icon(Icons.Rounded.Tune, "Playback settings", tint = Color.White) }
+    Box {
+        PlayerHeaderIconButton(
+            icon = Icons.Rounded.Tune,
+            contentDescription = "Playback settings",
+            buttonSize = 48.dp,
+            iconSize = 24.dp,
+            onClick = { expand(true) },
+        )
         DropdownMenu(open, { expand(false) }) {
             fun option(action: () -> Unit) { expand(false); action() }
             for (speed in listOf(.5f, 1f, 1.25f, 1.5f, 2f)) {

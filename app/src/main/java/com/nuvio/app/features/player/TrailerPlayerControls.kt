@@ -6,7 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -33,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
@@ -52,8 +51,8 @@ internal fun TrailerPlayerControls(
     var optionsOpen by remember { mutableStateOf(false) }
     val isScrubbing = state.scrubPositionMs != null
     val fullscreen = onExitFullscreen != null
-    LaunchedEffect(controlsVisible, state.snapshot.isPlaying, isScrubbing) {
-        if (controlsVisible && state.snapshot.isPlaying && !isScrubbing) {
+    LaunchedEffect(controlsVisible, state.snapshot.isPlaying, isScrubbing, optionsOpen) {
+        if (controlsVisible && state.snapshot.isPlaying && !isScrubbing && !optionsOpen) {
             delay(3_000L)
             controlsVisible = false
         }
@@ -72,18 +71,19 @@ internal fun TrailerPlayerControls(
             exit = fadeOut(),
         ) {
             Box(Modifier.fillMaxSize()) {
-                if (fullscreen) {
+                if (fullscreen || canControlPlayback) {
                     Row(
                         modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()
                             .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.7f), Color.Transparent)))
                             .windowInsetsPadding(WindowInsets.safeContent.only(WindowInsetsSides.Top))
                             .padding(horizontal = horizontalPadding)
                             .padding(top = metrics.verticalPadding / 4),
-                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
+                        if (fullscreen) Text(
                             text = title,
-                            modifier = Modifier.weight(1f).padding(end = 10.dp),
+                            modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.titleLarge.copy(
                                 fontSize = metrics.titleSize,
                                 lineHeight = metrics.titleSize * 1.16f,
@@ -93,12 +93,13 @@ internal fun TrailerPlayerControls(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        PlayerHeaderIconButton(
+                        if (canControlPlayback) TrackActions(state, optionsOpen) { optionsOpen = it }
+                        if (onExitFullscreen != null) PlayerHeaderIconButton(
                             icon = Icons.Rounded.FullscreenExit,
                             contentDescription = "Exit fullscreen",
-                            buttonSize = metrics.headerIconSize + 16.dp,
+                            buttonSize = 48.dp,
                             iconSize = metrics.headerIconSize,
-                            onClick = { onExitFullscreen?.invoke() },
+                            onClick = onExitFullscreen,
                         )
                     }
                 }
@@ -115,7 +116,6 @@ internal fun TrailerPlayerControls(
                                 { controlsVisible = true; state.togglePlayback() })
                         }
                     }
-                    TrackActions(state, Modifier.align(Alignment.TopEnd).padding(end = horizontalPadding, top = 52.dp), optionsOpen) { optionsOpen = it }
                     Box(
                         modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                             .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f))))
