@@ -118,7 +118,9 @@ internal fun PlatformPlayerSurface(sourceUrl: String, sourceAudioUrl: String?, h
         onControllerReady(controller)
         runCatching {
             val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers)
-            val factory = DefaultMediaSourceFactory(http)
+            val factory = if (sourceUrl.startsWith("file:"))
+                DefaultMediaSourceFactory(androidx.media3.datasource.FileDataSource.Factory())
+            else DefaultMediaSourceFactory(http)
             val video = factory.createMediaSource(MediaItem.fromUri(sourceUrl))
             player.setAudioAttributes(AudioAttributes.DEFAULT, true)
             player.setHandleAudioBecomingNoisy(true)

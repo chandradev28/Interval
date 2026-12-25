@@ -56,6 +56,7 @@ class StreamActivity : ComponentActivity() {
         val headers = intent.getBundleExtra("headers") ?: Bundle()
         val source = TrailerPlaybackSource(url, headers = headers.keySet().associateWith { headers.getString(it).orEmpty() })
         val prefs = getSharedPreferences("library", MODE_PRIVATE)
+        val engine = playbackEngine(prefs)
         enableEdgeToEdge()
         WindowCompat.getInsetsController(window, window.decorView).apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -65,7 +66,7 @@ class StreamActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 val segments = produceState<EpisodeSegments?>(null, media) { value = episodeSegments(media) }
                 var attempt by remember { mutableIntStateOf(0) }
-                var mpv by remember { mutableStateOf(false) }
+                var mpv by remember { mutableStateOf(engine == Engine.MPV) }
                 androidx.compose.runtime.key(attempt, mpv) {
                     val state = remember {
                         TrailerPlaybackState().apply {
@@ -97,14 +98,14 @@ class StreamActivity : ComponentActivity() {
                     LaunchedEffect(state) { while (true) { delay(5000); save() } }
                     LaunchedEffect(state.snapshot.isEnded) { if (state.snapshot.isEnded) save() }
                     LaunchedEffect(state.error) {
-                        if (!mpv && state.error != null) {
+                        if (engine == Engine.AUTO && !mpv && state.error != null) {
                             save()
                             mpv = true
                         }
                     }
                     TrailerPlayer(source.copy(mpv = mpv), state, false, null, {
                         save()
-                        mpv = false
+                        mpv = engine == Engine.MPV
                         attempt++
                     }, Modifier.fillMaxSize(), overlay = { buffering, failed ->
                         if (!inPopup) StreamControls(state, media, buffering, failed,

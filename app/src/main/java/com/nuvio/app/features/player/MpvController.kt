@@ -41,7 +41,9 @@ internal class MpvController(context: Context, private val headers: Map<String,S
     suspend fun load(url: String) {
         surfaceReady.await()
         withContext(mpvDispatcher) {
-            if (!released.get()) mpv.command("loadfile", url, "replace")
+            // Java file URIs use file:/path, which libmpv treats as a relative path.
+            val path = if (url.startsWith("file:")) java.io.File(java.net.URI(url)).absolutePath else url
+            if (!released.get()) mpv.command("loadfile", path, "replace")
         }
     }
 
@@ -64,9 +66,12 @@ internal class MpvController(context: Context, private val headers: Map<String,S
         speed = rate
         executeMpv { mpv.setPropertyDouble("speed", rate.toDouble()) }
     }
-    fun captionStyle(size: Int, lift: Int, mono: Boolean, yellow: Boolean) = executeMpv {
+    fun captionStyle(size: Int, lift: Int, mono: Boolean, color: Int, opacity: Int, bold: Boolean, shadow: Boolean) = executeMpv {
         mpv.setPropertyString("sub-font", if (mono) "monospace" else "sans-serif")
-        mpv.setPropertyString("sub-color", if (yellow) "#FFFF00" else "#FFFFFF")
+        mpv.setPropertyString("sub-color", "#%06X".format(color and 0xffffff))
+        mpv.setPropertyString("sub-back-color", "#%02X000000".format(opacity * 255 / 100))
+        mpv.setPropertyBoolean("sub-bold", bold)
+        mpv.setPropertyDouble("sub-shadow-offset", if (shadow) 2.0 else 0.0)
         mpv.setPropertyDouble("sub-font-size", size * 2.0)
         mpv.setPropertyDouble("sub-pos", 100.0 - lift / 3.5)
     }
@@ -75,7 +80,7 @@ internal class MpvController(context: Context, private val headers: Map<String,S
     fun select(kind: String, id: Int?) = executeMpv {
         mpv.setPropertyString(if (kind == "audio") "aid" else "sid", id?.toString() ?: "no")
     }
-    data class Track(val id: Int, val label: String, val selected: Boolean)
+    data class Track(val id: Int, val label: String, val selected: Boolean, val language: String?, val forced: Boolean)
     suspend fun tracks(kind: String) = withContext(mpvDispatcher) {
         if (released.get()) return@withContext emptyList<Track>()
         (0 until (mpv.getPropertyInt("track-list/count") ?: 0)).mapNotNull { index ->
@@ -84,7 +89,8 @@ internal class MpvController(context: Context, private val headers: Map<String,S
             val id = mpv.getPropertyInt(prefix + "id") ?: return@mapNotNull null
             val label = listOfNotNull(mpv.getPropertyString(prefix + "lang"), mpv.getPropertyString(prefix + "title"),
                 mpv.getPropertyString(prefix + "codec")).joinToString(" · ").ifBlank { "Track $id" }
-            Track(id, label, mpv.getPropertyBoolean(prefix + "selected") == true)
+            Track(id, label, mpv.getPropertyBoolean(prefix + "selected") == true,
+                mpv.getPropertyString(prefix + "lang"), mpv.getPropertyBoolean(prefix + "forced") == true)
         }
     }
     fun cycle(track: String) = executeMpv { mpv.command("cycle", track) }

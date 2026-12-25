@@ -24,7 +24,7 @@ import coil3.compose.AsyncImage
 import com.nuvio.app.features.player.formatPlaybackTime
 import kotlinx.coroutines.*
 
-private data class SourceBatch(val streams: List<StreamChoice>, val failed: Boolean = false)
+private data class SourceBatch(val streams: List<StreamChoice>, val error: String? = null)
 
 @Composable
 internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvdb: Int?,
@@ -42,6 +42,10 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
     }
     var selected by remember(providers) { mutableStateOf<StreamAddon?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
+    var offlineRevision by remember { mutableIntStateOf(0) }
+    val saved = savedVideos(playbackKey, offlineRevision)
+    val offline = saved?.firstOrNull()
+    var download by remember(playbackKey) { mutableStateOf<StreamChoice?>(null) }
     var resume by remember(playbackKey) { mutableLongStateOf(library.resumePoint(playbackKey)) }
     val batches = remember(providers, refresh) { mutableStateMapOf<StreamAddon, SourceBatch>() }
     val retries = remember(providers, refresh) { mutableStateMapOf<StreamAddon, Int>() }
@@ -56,12 +60,12 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
                 })
             }
         }
-        LaunchedEffect(endpoint, refresh, retries[addon]) {
+        LaunchedEffect(providers, endpoint, refresh, retries[addon]) {
             batches.remove(addon)
             batches[addon] = try {
                 SourceBatch(loadStreams(endpoint))
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { SourceBatch(emptyList(), true) }
+            catch (e: Exception) { SourceBatch(emptyList(), addonError(e)) }
         }
     }
     var autoSource by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(request?.source) }
@@ -71,7 +75,7 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
         library.continuing.refresh()
         result.data?.let { data ->
             val number = data.getIntExtra("episode", 0)
-            if (number > 0 && data.getBooleanExtra("auto", false)) autoSource = library.addons.getOrNull(lastSource)?.manifest?.let(::sourceId)
+            if (number > 0 && data.getBooleanExtra("auto", false)) autoSource = if (lastSource == -2) OFFLINE_SOURCE else library.addons.getOrNull(lastSource)?.manifest?.let(::sourceId)
             if (number > 0) onEpisode(EpisodeId(data.getIntExtra("season", 1), number))
         }
         resume = library.resumePoint(playbackKey)
@@ -106,14 +110,21 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
             } catch (e: CancellationException) { throw e } catch (_: Exception) { continue }
         }
     }
-    val play: (StreamChoice, StreamAddon) -> Unit = { stream, addon ->
+    val name = listOfNotNull(title.name, episode?.key, episodeName).joinToString(" · ")
+    download?.let { choice ->
+        val tracks = remember(choice) { mutableStateListOf<CaptionLink>().apply { addAll(choice.subtitles) } }
+        LaunchedEffect(choice, imdb) {
+            addCaptionSources(library.addons, imdb, episode, tracks)
+        }
+        DownloadPrompt(name, playbackKey, choice, tracks, { download = null }, { offlineRevision++ })
+    }
+    val play: (StreamChoice, StreamAddon?) -> Unit = { stream, addon ->
         autoSource = null
         exact = null
-        lastSource = library.addons.indexOfFirst { it.manifest == addon.manifest }
-        val name = listOfNotNull(title.name, episode?.key, episodeName).joinToString(" · ")
+        lastSource = if (addon == null) -2 else library.addons.indexOfFirst { it.manifest == addon.manifest }
         if (stream.youtube) context.startActivity(TrailerActivity.intentFor(context, stream.url, name))
         else launch.launch(StreamActivity.intent(context, name, playbackKey, stream)
-            .putExtra("sourceId", sourceId(addon.manifest)).putExtra("streamId", stream.identity())
+            .putExtra("sourceId", if (addon == null) OFFLINE_SOURCE else sourceId(addon.manifest)).putExtra("streamId", stream.identity())
             .putExtra("imdb", imdb).putStringArrayListExtra("captions", ArrayList(stream.subtitles.take(60).map { it.encode() }))
             .putExtra("title", title.name).putExtra("overview", title.overview.take(3000))
             .putExtra("logo", guide?.logo ?: title.facts.logo)
@@ -123,8 +134,17 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
             .putExtra("specials", guide?.specials?.count ?: 0).putExtra("reduceMotion", library.reduceMotion)
             .putExtra("detail", listOf(stream.name, stream.description).joinToString("\n")))
     }
-    LaunchedEffect(playbackKey, autoSource, batches.size, available, imdb) {
+    val local = offline?.file?.let { file ->
+        StreamChoice(offline.entry.description, file.toURI().toString(), false, emptyMap(),
+            subtitles = listOfNotNull(offline.caption))
+    }
+    LaunchedEffect(playbackKey, autoSource, batches.size, available, imdb, saved) {
         val manifest = autoSource ?: return@LaunchedEffect
+        if (saved == null) return@LaunchedEffect
+        if (local != null) {
+            play(local, null)
+            return@LaunchedEffect
+        }
         if (!available || imdb.isNullOrBlank()) return@LaunchedEffect
         val addon = providers.firstOrNull { sourceId(it.first.manifest) == manifest }?.first
         if (addon == null) { autoSource = null; return@LaunchedEffect }
@@ -173,6 +193,11 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
                                 }
                             }
                         }
+                        if (offline != null) item("download") {
+                            Box(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                                SavedRow(offline, null, { offlineRevision++ }, local?.let { choice -> { play(choice, null) } })
+                            }
+                        }
                         item("sources") {
                             Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically) {
@@ -216,8 +241,8 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
                                     Text(addon.name, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                                     when {
                                         batch == null -> CircularProgressIndicator(Modifier.size(18.dp), color = accent, strokeWidth = 2.dp)
-                                        batch.failed -> TextButton({ retries[addon] = (retries[addon] ?: 0) + 1 }) {
-                                            Text("Failed · Retry", color = sun)
+                                        batch.error != null -> TextButton({ retries[addon] = (retries[addon] ?: 0) + 1 }) {
+                                            Text(batch.error + " · Retry", color = sun, fontSize = 13.sp)
                                         }
                                         batch.streams.isEmpty() -> Text("No playable sources", color = muted, fontSize = 13.sp)
                                         else -> Text(batch.streams.size.toString(), color = muted)
@@ -244,6 +269,11 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
                                         Text(addon.name, Modifier.padding(top = 5.dp), color = muted, fontSize = 11.sp,
                                             lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                        if (saved?.isEmpty() == true && choice.downloadable()) {
+                                            IconButton({ download = choice }) {
+                                                Icon(Icons.Rounded.Download, "Download " + choice.name, tint = sun)
+                                            }
+                                        }
                                     }
                                 }
                             }

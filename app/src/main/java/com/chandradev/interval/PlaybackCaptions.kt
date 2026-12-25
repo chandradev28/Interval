@@ -8,8 +8,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import com.nuvio.app.features.player.*
 import kotlinx.coroutines.*
@@ -58,7 +56,13 @@ internal fun readCues(body: String): List<LineCue> {
     }.sortedBy { it.start }
 }
 
-private suspend fun download(link: CaptionLink) = withContext(Dispatchers.IO) {
+internal suspend fun loadCaptions(link: CaptionLink): List<LineCue> = withContext(Dispatchers.IO) {
+    // file: links are created by the private Downloads store. Add-ons only accept HTTPS.
+    if (link.url.startsWith("file:")) {
+        val file = java.io.File(URI(link.url))
+        require(file.length() in 1..2_000_000L)
+        return@withContext readCues(file.readText()).also { require(it.isNotEmpty()) }
+    }
     val c = httpsUrl(link.url).toURL().openConnection() as HttpsURLConnection
     try {
         c.connectTimeout = 5000
@@ -85,11 +89,25 @@ internal class CaptionState(val prefs: SharedPreferences) {
     var offset by mutableIntStateOf(0)
     var sync by mutableStateOf(true)
     var size by mutableIntStateOf(prefs.getInt("captionSize",20))
-    var yellow by mutableStateOf(prefs.getBoolean("captionYellow",false))
+    var initialized = false
+    var manual = false
+    var tone by mutableStateOf(prefs.getString("captionTone", null) ?: if (prefs.getBoolean("captionYellow", false)) "Yellow" else "White")
+    val color get() = captionColors[tone] ?: Color.White
+    var bold by mutableStateOf(prefs.getBoolean("captionBold", false))
+    var shadow by mutableStateOf(prefs.getBoolean("captionShadow", true))
+    var opacity by mutableIntStateOf(prefs.getInt("captionOpacity", 50))
+    var mode by mutableStateOf(prefs.getString("captionMode", "auto") ?: "auto")
+    var language by mutableStateOf(prefs.getString("captionLanguage", "").orEmpty())
     var mono by mutableStateOf(prefs.getBoolean("captionMono",false))
     var lift by mutableIntStateOf(prefs.getInt("captionLift",24))
     fun save() { prefs.edit().putInt("captionSize",size).putInt("captionLift",lift)
-        .putBoolean("captionYellow",yellow).putBoolean("captionMono",mono).apply() }
+        .putString("captionTone", tone).putBoolean("captionMono",mono).putBoolean("captionBold", bold)
+        .putInt("captionOpacity", opacity).putBoolean("captionShadow", shadow)
+        .putString("captionMode", mode).putString("captionLanguage", language).apply() }
+    fun restore() {
+        size = 20; lift = 24; mono = false; tone = "White"; bold = false; shadow = true; opacity = 50
+        save()
+    }
     fun reset() { link = null; cues = emptyList(); offset = 0 }
 }
 
@@ -100,15 +118,17 @@ internal fun BoxScope.CaptionOverlay(c: CaptionState, state: TrailerPlaybackStat
     val engine = state.controller ?: return
     val view = engine.view?.subtitleView
     val external = c.link != null
-    DisposableEffect(engine, view, external, c.yellow, c.size, c.lift, c.mono) {
+    DisposableEffect(engine, view, external, c.color, c.size, c.lift, c.mono, c.bold, c.opacity, c.shadow) {
+        view?.setApplyEmbeddedStyles(false)
         view?.visibility = if (external) android.view.View.INVISIBLE else android.view.View.VISIBLE
         view?.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, c.size.toFloat())
         view?.setBottomPaddingFraction(c.lift/350f)
-        view?.setStyle(androidx.media3.ui.CaptionStyleCompat(if(c.yellow) android.graphics.Color.YELLOW else android.graphics.Color.WHITE,
-            android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT, 1, android.graphics.Color.BLACK,
-            if(c.mono) android.graphics.Typeface.MONOSPACE else android.graphics.Typeface.DEFAULT))
+        view?.setStyle(androidx.media3.ui.CaptionStyleCompat(c.color.toArgb(),
+            Color.Black.copy(c.opacity / 100f).toArgb(), android.graphics.Color.TRANSPARENT,
+            if (c.shadow) androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW else 0, android.graphics.Color.BLACK,
+            android.graphics.Typeface.create(if (c.mono) "monospace" else "sans-serif", if (c.bold) 1 else 0)))
         if (engine is MpvController) {
-            engine.captionStyle(c.size, c.lift, c.mono, c.yellow)
+            engine.captionStyle(c.size, c.lift, c.mono, c.color.toArgb(), c.opacity, c.bold, c.shadow)
             engine.captionsVisible(!external)
         }
         onDispose { view?.visibility = android.view.View.VISIBLE; (engine as? MpvController)?.captionsVisible(true) }
@@ -144,17 +164,14 @@ internal fun BoxScope.CaptionOverlay(c: CaptionState, state: TrailerPlaybackStat
     val at = now - c.offset
     val i = c.cues.binarySearchBy(at) { it.start }
     val cue = c.cues.getOrNull(if (i<0) -i-2 else i) ?: return
-    if (at < cue.end) Text(cue.text, Modifier.align(Alignment.BottomCenter).padding(bottom = c.lift.dp)
-        .background(Color.Black.copy(.64f)).padding(horizontal=8.dp), color = if(c.yellow) Color.Yellow else Color.White,
-        fontFamily = if(c.mono) FontFamily.Monospace else outfit, textAlign = TextAlign.Center,
-        fontSize = c.size.sp, lineHeight = (c.size+4).sp)
+    if (at < cue.end) SubtitleText(c, cue.text, Modifier.align(Alignment.BottomCenter).padding(bottom = c.lift.dp))
 }
 
 @Composable
 internal fun CaptionOptions(c: CaptionState, state: TrailerPlaybackState, media: PlaybackInfo, dismiss: () -> Unit) {
     var embedded by remember { mutableStateOf(false) }
     if (embedded) {
-        state.controller?.let { TrackPanel(it, PlaybackMenu.Captions) { c.reset(); dismiss() } }
+        state.controller?.let { TrackPanel(it, PlaybackMenu.Captions) { c.manual = true; c.reset(); dismiss() } }
         return
     }
     var message by remember { mutableStateOf("Loading subtitles…") }
@@ -162,31 +179,20 @@ internal fun CaptionOptions(c: CaptionState, state: TrailerPlaybackState, media:
     var pending by remember { mutableStateOf<Job?>(null) }
     val links = remember { mutableStateListOf<CaptionLink>().apply { addAll(media.captions) } }
     LaunchedEffect(media) {
-        val type = if (media.season < 0) "movie" else "series"
-        val id = media.imdb.orEmpty()
-        if (id.matches(Regex("tt[0-9]+"))) {
-            val key = if (media.season < 0) id else id + ":" + media.season + ":" + media.episode
-            val addons = readAddons(c.prefs.getString("stream-addons","[]") ?: "[]")
-            coroutineScope {
-                addons.filter { it.enabled && type in it.subtitleTypes && (it.subtitlePrefixes.isEmpty() ||
-                    it.subtitlePrefixes.any { prefix -> id.startsWith(prefix) }) }.forEach { addon ->
-                    launch {
-                        try {
-                            val endpoint = URI(addon.manifest).resolve("subtitles/$type/$key.json").toString()
-                            for (link in captionLinks(addonRequest(endpoint))) {
-                                if (links.none { it.url == link.url }) links.add(link.copy(label = link.label + " · " + addon.name))
-                            }
-                        } catch (e: CancellationException) { throw e } catch (_: Exception) { }
-                    }
-                }
-            }
-        }
+        val episode = if (media.season < 0) null else EpisodeId(media.season, media.episode)
+        addCaptionSources(readAddons(c.prefs.getString("stream-addons","[]") ?: "[]"), media.imdb, episode, links)
         if (pending == null) message = if (links.isEmpty()) "No add-on subtitles available" else ""
     }
     LazyColumn {
         item {
             Option("Embedded tracks & Off", c.link == null) { embedded = true }
-            Option("Yellow text", c.yellow) { c.yellow = !c.yellow; c.save() }
+            Option("Color · " + c.tone, false) {
+                val names = captionColors.keys.toList()
+                c.tone = names[(names.indexOf(c.tone) + 1) % names.size]; c.save()
+            }
+            Option("Background · " + c.opacity + "%", false) { c.opacity = (c.opacity + 25) % 125; c.save() }
+            Option("Bold", c.bold) { c.bold = !c.bold; c.save() }
+            Option("Text shadow", c.shadow) { c.shadow = !c.shadow; c.save() }
             Option("Monospace", c.mono) { c.mono = !c.mono; c.save() }
             Option("Size · " + c.size + " sp", false) { c.size = if(c.size >= 32) 16 else c.size+4; c.save() }
             Option("Bottom margin · " + c.lift, false) { c.lift = (c.lift+24)%120; c.save() }
@@ -207,7 +213,8 @@ internal fun CaptionOptions(c: CaptionState, state: TrailerPlaybackState, media:
                 pending = scope.launch {
                     message = "Loading…"
                     try {
-                        c.cues = download(link)
+                        c.cues = loadCaptions(link)
+                        c.manual = true
                         c.link = link
                         c.offset = 0
                         dismiss()
@@ -215,6 +222,26 @@ internal fun CaptionOptions(c: CaptionState, state: TrailerPlaybackState, media:
                         message = "Could not load this track. Try an SRT or WebVTT track."
                     }
                 }
+            }
+        }
+    }
+}
+
+internal suspend fun addCaptionSources(addons: List<StreamAddon>, imdb: String?, episode: EpisodeId?,
+    links: MutableList<CaptionLink>) {
+    if (imdb == null || !imdb.matches(Regex("tt[0-9]+"))) return
+    val type = if (episode == null) "movie" else "series"
+    val key = if (episode == null) imdb else imdb + ":" + episode.season + ":" + episode.number
+    coroutineScope {
+        addons.filter { it.enabled && type in it.subtitleTypes && (it.subtitlePrefixes.isEmpty() ||
+            it.subtitlePrefixes.any { prefix -> imdb.startsWith(prefix) }) }.forEach { addon ->
+            launch {
+                try {
+                    val endpoint = resourceUrl(addon.manifest, "subtitles/$type/$key.json")
+                    for (link in captionLinks(addonRequest(endpoint))) {
+                        if (links.none { it.url == link.url }) links.add(link.copy(label = link.label + " · " + addon.name))
+                    }
+                } catch (e: CancellationException) { throw e } catch (_: Exception) { }
             }
         }
     }

@@ -258,7 +258,7 @@ internal class Library(private val prefs: SharedPreferences) {
         known[title.id] = title
         if (recent.size >= 80 && title.id !in recent) {
             val expired = recent.firstOrNull { it !in saved && it !in favorites && it !in watched && it !in liked && it !in disliked &&
-                !continuing.active(it) && rating(it) == 0 && ids("episodes-$it").isEmpty() }
+                !prefs.contains("offline-title-$it") && !continuing.active(it) && rating(it) == 0 && ids("episodes-$it").isEmpty() }
             if (expired != null) {
                 recent.remove(expired)
                 edit.remove("title-$expired")

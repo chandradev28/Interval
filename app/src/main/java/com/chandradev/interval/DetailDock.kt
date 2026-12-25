@@ -100,7 +100,7 @@ internal fun BoxScope.IntervalDock(
         Section.Search -> "Search"
         Section.Calendar -> "Calendar"
         Section.Guide -> "Profile"
-        Section.Watchlist, Section.Watched, Section.Favorites, Section.Explore, Section.Upcoming -> "Library"
+        Section.Downloads, Section.Watchlist, Section.Watched, Section.Favorites, Section.Explore, Section.Upcoming -> "Library"
         Section.Directory -> "Browse"
         else -> "Home"
     }
@@ -221,8 +221,9 @@ internal fun BoxScope.IntervalDock(
 @Composable
 private fun LibraryMenu(open: Boolean, close: () -> Unit, navigate: (Section) -> Unit) {
     ActionMenu(open, close) {
-        listOf(Section.Watchlist, Section.Watched, Section.Favorites, Section.Calendar, Section.Explore).forEach { section ->
+        listOf(Section.Watchlist, Section.Downloads, Section.Watched, Section.Favorites, Section.Calendar, Section.Explore).forEach { section ->
             val icon = when (section) {
+                Section.Downloads -> Icons.Rounded.Download
                 Section.Watchlist -> Icons.Rounded.BookmarkBorder
                 Section.Watched -> Icons.Rounded.CheckCircleOutline
                 Section.Favorites -> Icons.Rounded.FavoriteBorder

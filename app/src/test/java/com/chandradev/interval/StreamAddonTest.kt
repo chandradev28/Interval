@@ -82,4 +82,24 @@ class StreamAddonTest {
         assertEquals(listOf("https://example.org/a.m3u8","abcdefghijk"),choices.map { it.url })
         assertThrows(IllegalArgumentException::class.java) { manifestUrl("http://example.org/manifest.json") }
     }
+
+    @Test fun preservesConfiguredQueriesForStreamAndSubtitleRequests() {
+        val url = manifestUrl("stremio://example.org/config/manifest.json?key=a%2Fb&region=IN")
+        val addon = StreamAddon("Test", url, listOf("movie", "series"), emptyList())
+        assertEquals("https://example.org/config/stream/movie/tt123.json?key=a%2Fb&region=IN",
+            addon.endpoint(false, "tt123", null))
+        assertEquals("https://example.org/config/subtitles/series/tt123:1:2.json?key=a%2Fb&region=IN",
+            resourceUrl(url, "subtitles/series/tt123:1:2.json"))
+    }
+
+    @Test fun separatesEmptyStreamsFromErrorsAndUnsupportedLinks() {
+        assertTrue(streamResults(JSONObject("""{"streams":[]}""")).isEmpty())
+        assertThrows(AddonFailure::class.java) { streamResults(JSONObject("""{"error":"failed"}""")) }
+        assertThrows(AddonFailure::class.java) { streamResults(JSONObject("""{"streams":[{"infoHash":"abc"}]}""")) }
+        val data = JSONObject("""{"streams":[{"url":"https://example.org/My Video.mp4?token=a%2Fb"}]}""")
+        assertEquals("https://example.org/My%20Video.mp4?token=a%2Fb", streamResults(data).single().url)
+        assertTrue(responseFailure(503).transient)
+        assertFalse(responseFailure(429).transient)
+        assertFalse(responseFailure(403).transient)
+    }
 }

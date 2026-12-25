@@ -78,7 +78,7 @@ internal fun AddonSettings(library: Library) {
                         if (rows.any { it.manifest == addon.manifest }) error = "Already installed."
                         else { library.updateAddons(library.addons + addon); adding = false }
                     } catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { error = "Check the HTTPS manifest URL and movie or series stream or subtitle support." }
+                    catch (e: Exception) { error = addonError(e) + ". Check the configured manifest URL." }
                     finally { busy = false }
                 }
             }, enabled = !busy && link.isNotBlank()) { Text(if (busy) "Checking…" else "Install") }

@@ -217,7 +217,8 @@ private fun Browse(
     }
     Column(Modifier.fillMaxSize().background(pageColor)) {
         MovieHeader(section, library.photo, onProfile, back)
-        if (section in listOf(Section.Explore, Section.Upcoming, Section.Calendar)) {
+        if (section == Section.Downloads) DownloadsPage(library, open)
+        else if (section in listOf(Section.Explore, Section.Upcoming, Section.Calendar)) {
             if (LocalConnections.current.enabled(Provider.TMDB)) {
                 if (section == Section.Calendar) ReleaseCalendar(library, open)
                 else GuideBrowser(section, library, lift, open)

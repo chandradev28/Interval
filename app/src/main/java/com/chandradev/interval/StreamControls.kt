@@ -103,6 +103,7 @@ internal fun StreamControls(state: TrailerPlaybackState, media: PlaybackInfo, bu
     failed: Boolean, intro: LongRange?, popup: () -> Unit, close: () -> Unit, choose: (EpisodeId, Boolean) -> Unit) {
     val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("library", 0)
     val captions = remember(media) { CaptionState(prefs) }
+    InitialCaptions(captions, state, media)
     var autoplay by remember { mutableStateOf(prefs.getBoolean("autoplayNext", true)) }
     var shown by remember { mutableStateOf(true) }
     var locked by remember { mutableStateOf(false) }

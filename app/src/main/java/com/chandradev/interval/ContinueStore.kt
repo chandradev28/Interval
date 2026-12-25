@@ -41,6 +41,9 @@ internal class ContinueStore(private val prefs: SharedPreferences) {
 
     private var pending: ResumeRequest? = null
     fun consume(id: String) = pending?.takeIf { it.id == id }.also { pending = null }
+    fun offline(id: String, key: String) {
+        pending = ResumeRequest(id, key, OFFLINE_SOURCE, null)
+    }
     fun request(item: ContinueItem, auto: Boolean, episodes: Boolean = false) {
         val id = item.title.id
         pending = ResumeRequest(id, item.key.takeUnless { episodes },

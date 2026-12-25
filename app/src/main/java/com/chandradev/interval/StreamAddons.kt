@@ -1,7 +1,15 @@
 package com.chandradev.interval
 
 import java.net.URI
-import javax.net.ssl.HttpsURLConnection
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.UnknownHostException
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import okhttp3.*
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -15,7 +23,7 @@ internal data class StreamAddon(val name: String, val manifest: String, val type
         if (type !in types || !imdb.matches(Regex("tt[0-9]+")) || series != (episode != null)) return null
         if (prefixes.isNotEmpty() && prefixes.none { imdb.startsWith(it) }) return null
         val id = if (episode == null) imdb else "$imdb:${episode.season}:${episode.number}"
-        return URI(manifest).resolve("stream/$type/$id.json").toString()
+        return resourceUrl(manifest, "stream/$type/$id.json")
     }
     fun json() = JSONObject().put("name",name).put("manifest",manifest).put("types",JSONArray(types))
         .put("prefixes", JSONArray(prefixes)).put("enabled",enabled).put("logo",logo).put("logoChecked",logoChecked)
@@ -62,9 +70,17 @@ internal fun httpsUrl(value: String): URI {
 
 internal fun manifestUrl(input: String): String {
     val raw = input.trim().replaceFirst(Regex("^stremio://",RegexOption.IGNORE_CASE), "https://")
-    val uri = httpsUrl(raw)
-    require(uri.path.endsWith("/manifest.json") && uri.rawQuery == null)
-    return uri.normalize().toASCIIString()
+    val url = requireNotNull(raw.toHttpUrlOrNull())
+    require(url.isHttps && url.username.isEmpty() && url.password.isEmpty() && url.fragment == null)
+    require(url.encodedPath.endsWith("/manifest.json"))
+    return url.toUri().toASCIIString()
+}
+
+// Resolve only add-on endpoints against the configured path. Never copy its query to artwork.
+internal fun resourceUrl(manifest: String, path: String): String {
+    val uri = httpsUrl(manifest)
+    val base = manifest.substringBefore('?').substringBeforeLast('/')
+    return base + "/" + path + (uri.rawQuery?.let { "?" + it } ?: "")
 }
 
 internal fun parseAddon(manifest: String, data: JSONObject): StreamAddon {
@@ -93,28 +109,81 @@ internal fun parseAddon(manifest: String, data: JSONObject): StreamAddon {
         subtitlePrefixes = subs?.strings("idPrefixes").orEmpty().ifEmpty { data.strings("idPrefixes") })
 }
 
-internal suspend fun addonRequest(url: String) = withContext(Dispatchers.IO) {
-    val connection = httpsUrl(url).toURL().openConnection() as HttpsURLConnection
-    try {
-        connection.connectTimeout = 5000
-        connection.readTimeout = 8000
-        connection.instanceFollowRedirects = false
-        connection.useCaches = false
-        require(connection.responseCode == 200)
-        val body = connection.inputStream.bufferedReader().use { reader ->
-            val block = CharArray(8192)
-            buildString {
-                while (true) {
-                    currentCoroutineContext().ensureActive()
-                    val count = reader.read(block)
-                    if (count < 0) break
-                    require(length + count <= 2_000_000)
-                    append(block, 0, count)
+private val addonClient by lazy {
+    OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .callTimeout(55, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(false)
+        .build()
+}
+
+internal class AddonFailure(val reason: String, val transient: Boolean = false) : IOException(reason)
+
+internal fun addonError(error: Exception): String = when (error) {
+    is AddonFailure -> error.reason
+    is UnknownHostException -> "Host unavailable"
+    is SSLException -> "Secure connection failed"
+    is InterruptedIOException -> "Request timed out"
+    is org.json.JSONException -> "Invalid add-on response"
+    is IOException -> "Connection failed"
+    else -> "Check the add-on configuration"
+}
+
+internal fun responseFailure(code: Int) = AddonFailure(when (code) {
+    401, 403 -> "Access denied ($code)"
+    404 -> "Endpoint not found"
+    429 -> "Rate limited. Try later"
+    in 300..399 -> "Redirect blocked"
+    else -> "Server error ($code)"
+}, code in setOf(502, 503, 504))
+
+private suspend fun fetchAddon(request: Request): JSONObject = suspendCancellableCoroutine { result ->
+    val call = addonClient.newCall(request)
+    result.invokeOnCancellation { call.cancel() }
+    call.enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) = result.resumeWithException(e)
+
+        override fun onResponse(call: Call, response: Response) {
+            val json = try {
+                response.use {
+                    if (!it.isSuccessful) throw responseFailure(it.code)
+                    val body = it.body ?: throw AddonFailure("Empty response")
+                    val text = body.charStream().use { reader ->
+                        val block = CharArray(8192)
+                        buildString {
+                            while (result.isActive) {
+                                val count = reader.read(block)
+                                if (count < 0) break
+                                if (length + count > 8_000_000) throw AddonFailure("Response too large")
+                                append(block, 0, count)
+                            }
+                        }
+                    }
+                    if (!result.isActive) return
+                    if (text.trimStart().startsWith("<")) throw AddonFailure("Add-on returned a web page")
+                    JSONObject(text)
                 }
+            } catch (e: Exception) {
+                result.resumeWithException(e)
+                return
             }
+            result.resume(json)
         }
-        JSONObject(body)
-    } finally { connection.disconnect() }
+    })
+}
+
+internal suspend fun addonRequest(url: String): JSONObject {
+    val request = Request.Builder().url(httpsUrl(url).toString())
+        .header("Accept", "application/json").header("User-Agent", "Interval/Android").build()
+    return try {
+        fetchAddon(request)
+    } catch (e: AddonFailure) {
+        if (!e.transient) throw e
+        delay(800)
+        fetchAddon(request)
+    }
 }
 
 internal suspend fun loadAddon(input: String): StreamAddon {
@@ -124,7 +193,9 @@ internal suspend fun loadAddon(input: String): StreamAddon {
 
 internal fun parseStreams(data: JSONObject) = data.rows("streams").mapNotNull { row ->
     val yt = row.text("ytId")?.takeIf { videoId.matches(it) }
-    val url = yt ?: row.text("url")?.takeIf { runCatching { httpsUrl(it) }.isSuccess } ?: return@mapNotNull null
+    val url = yt ?: row.text("url")?.toHttpUrlOrNull()?.takeIf {
+        it.isHttps && it.username.isEmpty() && it.password.isEmpty() && it.fragment == null
+    }?.toUri()?.toASCIIString() ?: return@mapNotNull null
     val request = row.optJSONObject("behaviorHints")?.optJSONObject("proxyHeaders")?.optJSONObject("request")
     val headers = buildMap<String,String> {
         for (key in listOf("User-Agent","Referer","Origin")) {
@@ -144,4 +215,14 @@ internal fun parseStreams(data: JSONObject) = data.rows("streams").mapNotNull { 
         url, yt != null, headers, tags, lines.drop(1).joinToString("\n").take(1200), captionLinks(row))
 }.distinctBy { it.url }.take(60)
 
-internal suspend fun loadStreams(url: String) = parseStreams(addonRequest(url))
+internal fun streamResults(data: JSONObject): List<StreamChoice> {
+    val entries = data.optJSONArray("streams") ?: throw AddonFailure("Invalid stream response")
+    val streams = parseStreams(data)
+    if (streams.isEmpty() && entries.length() > 0) throw AddonFailure("No supported stream links")
+    if (streams.isEmpty() && !data.isNull("error")) throw AddonFailure("Add-on reported an error")
+    return streams
+}
+
+internal suspend fun loadStreams(url: String) = withContext(Dispatchers.Default) {
+    streamResults(addonRequest(url))
+}
