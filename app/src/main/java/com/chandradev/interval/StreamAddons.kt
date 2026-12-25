@@ -32,7 +32,7 @@ internal data class StreamAddon(val name: String, val manifest: String, val type
 
 internal data class StreamChoice(val name: String, val url: String, val youtube: Boolean, val headers: Map<String,String>,
     val badges: List<String> = emptyList(), val description: String = "", val subtitles: List<CaptionLink> = emptyList(),
-    val mimeType: String? = null)
+    val mimeType: String? = null, val filename: String? = null)
 
 internal fun firstEpisode(counts: List<Int>, specials: Int): EpisodeId? {
     val index = counts.indexOfFirst { it > 0 }
@@ -267,7 +267,7 @@ internal fun parseStreams(data: JSONObject, endpoint: String? = null) = data.row
         tags.add(String.format(java.util.Locale.US, "%.1f GB", size / 1e9))
     StreamChoice(lines.firstOrNull().orEmpty()
         .take(220).ifBlank { if (yt != null) "YouTube" else URI(url).host },
-        url, yt != null, headers, tags, lines.drop(1).joinToString("\n").take(1200), captionLinks(row), mime)
+        url, yt != null, headers, tags, lines.drop(1).joinToString("\n").take(1200), captionLinks(row), mime, hint?.text("filename")?.take(512))
 }.distinctBy { Triple(it.url, it.headers, it.mimeType) }.take(60)
 
 internal fun streamResults(data: JSONObject, endpoint: String? = null): List<StreamChoice> {

@@ -140,6 +140,7 @@ internal fun parseGuide(json: JSONObject, original: Title, market: String = "IN"
     val rating = if (vote > 0) String.format(Locale.US, "%.1f", vote / 2.0) else null
     val first = json.text(if (tv) "first_air_date" else "release_date")
     val facts = old.copy(
+        anime = old.anime || json.isAnimeMetadata(),
         tvdbId = json.optJSONObject("external_ids")?.optInt("tvdb_id")?.takeIf { it > 0 } ?: old.tvdbId,
         imdb = json.optJSONObject("external_ids")?.text("imdb_id") ?: json.text("imdb_id") ?: old.imdb,
         date = displayDate(first) ?: old.date,

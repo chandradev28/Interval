@@ -127,6 +127,7 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
         launch.launch(StreamActivity.intent(context, name, playbackKey, stream)
             .putExtra("sourceId", if (addon == null) OFFLINE_SOURCE else sourceId(addon.manifest)).putExtra("streamId", stream.identity())
             .putExtra("imdb", imdb).putStringArrayListExtra("captions", ArrayList(stream.subtitles.map { it.encode() }))
+            .putExtra("anime", title.facts.anime || title.genre.split(',').any { it.trim().equals("Anime", true) })
             .putExtra("title", title.name).putExtra("overview", (episodeOverview ?: title.overview).take(3000))
             .putExtra("provider", addon?.name ?: "Offline").putExtra("tmdb", title.tmdbId ?: 0)
             .putExtra("tvdb", title.facts.tvdbId ?: tvdb ?: 0).putExtra("backdrop", title.facts.backdrop)

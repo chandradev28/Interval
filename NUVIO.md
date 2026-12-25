@@ -6,6 +6,8 @@ The MPV fallback uses NuvioMobile's TextureView path from MpvSurfaceView.android
 
 The Android stream transport adapts [PlayerPlaybackNetworking.kt](https://github.com/NuvioMedia/NuvioMobile/blob/d1f88ea796741f3196017aa3026efc6de9c62970/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerPlaybackNetworking.kt) and MPV certificate setup from PlayerEngine.android.kt at the same revision. Interval verifies TLS certificates and uses Media3 for streams that require cookies or authorization so credentials stay on the original HTTPS origin.
 
+PlayerOptions and ExternalPlayback adapt the engine selection rules and Android intent conventions from NuvioMobile's AutoPlaybackEngineResolver, ExternalPlayerPlatform.android and ExternalPlayerActivityContract at d1f88ea. Interval uses its own title metadata for anime detection. The external player controls which subtitles, resume points and playback results it supports.
+
 Interval also adapts the full Android YouTube extractor, request platform and letterbox detector from NuvioMobile 6ae0851 under the same license. Interval uses OkHttp DNS, shorter trailer timeouts and its own Media3 playback and fallback flow.
 
 The ASS/SSA overlay uses the unchanged [NuvioMobile libass AAR](https://github.com/NuvioMedia/NuvioMobile/blob/d1f88ea796741f3196017aa3026efc6de9c62970/composeApp/libs/nuvio-libass-release.aar) (Git blob a4bcd07b88fad4a10dd142b6c8f065534d37fe64). See [nuvio-libass source](https://github.com/NuvioMedia/nuvio-libass) and [attribution](app/libs/ATTRIBUTION.md). The existing MPV dependency supplies libc++_shared.

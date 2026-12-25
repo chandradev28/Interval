@@ -34,7 +34,7 @@ private enum class Panel(val label: String, val icon: Int = 0) {
     Networks("TV Networks", R.drawable.setting_network), Region("Region", R.drawable.setting_region),
     Countries("Watch Provider Countries"), FavoriteServices("Favorite Watch Providers"),
     ReleaseCountry("Release Date Region"), DigitalCountry("Digital Release Fallback"),
-    Playback("Playback"), Subtitles("Subtitles"), Guide("TV Guide"), GuideProviders("Watch Providers"), Addons("Content and Discovery"), Integrations("Integrations"), Misc("Miscellaneous")
+    Playback("Player"), Downloads("Downloads"), Subtitles("Subtitles"), Guide("TV Guide"), GuideProviders("Watch Providers"), Addons("Content and Discovery"), Integrations("Integrations"), Misc("Miscellaneous")
 }
 
 private val Panel.largeHeading get() = this in setOf(Panel.Content, Panel.Region, Panel.Providers,
@@ -71,7 +71,6 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
     val leave: () -> Unit = {
         when (page) {
             Panel.Root -> back()
-            Panel.Subtitles -> page = Panel.Playback
             Panel.GuideProviders -> page = Panel.Guide
             Panel.Countries, Panel.FavoriteServices -> page = Panel.Providers
             Panel.ReleaseCountry, Panel.DigitalCountry -> page = Panel.Region
@@ -83,7 +82,7 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
     val connections = LocalConnections.current
     SettingsSurface {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-            if (page != Panel.Networks) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(52.dp), contentAlignment = Alignment.CenterStart) {
+            if (page != Panel.Networks && page != Panel.Playback) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(52.dp), contentAlignment = Alignment.CenterStart) {
                 Box(Modifier.size(44.dp).actionSurface(pill, if (LocalNight.current) actionColor else Color.White)
                     .border(1.dp, pageText.copy(.08f), pill).clickable(role = Role.Button, onClick = leave),
                     contentAlignment = Alignment.Center) {
@@ -99,7 +98,9 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
                     (fadeOut(tween(ms)) + slideOutHorizontally(tween(ms)) { -step * it / 7 })
             }, label = "Settings panel") { panel ->
                 holder.SaveableStateProvider(panel.name) {
-                    if (panel.largeHeading) {
+                    if (panel == Panel.Playback) {
+                        PlayerSettings(leave)
+                    } else if (panel.largeHeading) {
                         ProvideTextStyle(LocalTextStyle.current.copy(fontFamily = outfit, letterSpacing = (-.15).sp)) {
                             when (panel) {
                                 Panel.Content -> ContentPreferences(library, { posters = true }, navigate)
@@ -136,13 +137,15 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
                                     AppearancePicker(library)
                                 }
                                 SettingsGroup("More") {
-                                    SettingsLink(Icons.Rounded.PlayCircle, "Playback", showColor) { page = Panel.Playback }
+                                    SettingsLink(Icons.Rounded.PlayCircle, Panel.Playback.label, showColor) { page = Panel.Playback }
+                                    SettingsLink(Icons.Rounded.ClosedCaption, Panel.Subtitles.label, movieColor) { page = Panel.Subtitles }
+                                    SettingsLink(Icons.Rounded.Download, Panel.Downloads.label, movieColor) { page = Panel.Downloads }
                                     SettingsLink(Icons.Rounded.VideoLibrary, "Content and Discovery", movieColor) { page = Panel.Addons }
                                     SettingsLink(Icons.Rounded.Extension, "Integrations", Color(0xff9a75fa)) { page = Panel.Integrations }
                                     SettingsLink(Icons.Rounded.MoreHoriz, "Miscellaneous", Color(0xff93949e), last = true) { page = Panel.Misc }
                                 }
                             }
-                            Panel.Playback -> PlaybackPreferences { page = Panel.Subtitles }
+                            Panel.Downloads -> DownloadPreferences()
                             Panel.Subtitles -> {
                                 val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("library", 0)
                                 SubtitleSettings(remember { CaptionState(prefs) })

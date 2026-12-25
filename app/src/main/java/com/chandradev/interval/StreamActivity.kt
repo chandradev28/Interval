@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
@@ -24,7 +25,7 @@ class StreamActivity : ComponentActivity() {
     companion object {
         internal fun intent(context: Context, name: String, key: String, stream: StreamChoice) =
             Intent(context, StreamActivity::class.java).putExtra("name", name).putExtra("key", key)
-                .putExtra("youtube", stream.youtube)
+                .putExtra("youtube", stream.youtube).putExtra("filename", stream.filename)
                 .putExtra("mimeType", stream.mimeType).putExtra("url", stream.url).putExtra("headers", Bundle().apply {
                     stream.headers.forEach { (header, value) -> putString(header, value) }
                 })
@@ -54,6 +55,35 @@ class StreamActivity : ComponentActivity() {
     }
 
     private var persist: (() -> Unit)? = null
+    private var externalPending = false
+
+    private fun saveProgress(key: String, position: Long, duration: Long, done: Boolean) {
+        val id = key.substringBeforeLast(':')
+        val edit = getSharedPreferences("library", MODE_PRIVATE).edit()
+        if (duration > 0) edit.putLong("duration-$key", duration)
+        edit.putLong("position-$key", if (done) 0L else position)
+            .putString("cw-key-$id", key.substringAfterLast(':'))
+            .putString("cw-source-$id", intent.getStringExtra("sourceId"))
+            .putString("cw-stream-$id", intent.getStringExtra("streamId"))
+            .putLong("cw-time-$id", System.currentTimeMillis())
+            .remove("cw-hidden-$id").apply()
+    }
+
+    private val externalPlayer = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        externalPending = false
+        val key = intent.getStringExtra("key")
+        val progress = runCatching { result.data?.playerReturn(result.resultCode == RESULT_OK) }.getOrNull()
+        if (key != null && progress != null) {
+            saveProgress(key, progress.position, progress.duration, progress.completed)
+            if (progress.completed) setResult(RESULT_OK)
+        }
+        finish()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("external-pending", externalPending)
+        super.onSaveInstanceState(outState)
+    }
 
     override fun finish() {
         persist?.invoke()
@@ -77,8 +107,34 @@ class StreamActivity : ComponentActivity() {
         val prefs = getSharedPreferences("library", MODE_PRIVATE)
         val viewing = getSharedPreferences("watch-time", MODE_PRIVATE)
         val youtube = intent.getBooleanExtra("youtube", false) && videoId.matches(url)
-        // An extracted YouTube source may require separate audio and video tracks.
-        val engine = if (youtube || original.headers.keys.any(::credentialHeader)) Engine.MEDIA3 else playbackEngine(prefs)
+        val options = playerOptions(prefs)
+        externalPending = savedInstanceState?.getBoolean("external-pending") == true
+        if (externalPending) return
+        if (options.external && savedInstanceState == null && original.headers.keys.none(::credentialHeader)) {
+            try {
+                val target = if (youtube) Intent(Intent.ACTION_VIEW, android.net.Uri.parse(watchTrailerUrl(url)))
+                    else externalVideo(original, intent.getStringExtra("name") ?: media.title,
+                        prefs.getLong("position-$key", 0L), media.captions)
+                externalPending = true
+                try {
+                    externalPlayer.launch(target)
+                } catch (e: android.content.ActivityNotFoundException) {
+                    // Some players only register video/*, including for HLS and DASH.
+                    if (youtube || target.type == "video/*") throw e
+                    externalPlayer.launch(target.setDataAndType(target.data, "video/*"))
+                }
+                return
+            } catch (_: RuntimeException) {
+                externalPending = false
+                android.widget.Toast.makeText(this, "No compatible player found. Playing in Interval.",
+                    android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        // Only Media3 handles separate YouTube audio or origin-scoped credentials.
+        fun needsMedia3(source: TrailerPlaybackSource) = youtube || source.headers.keys.any(::credentialHeader)
+        val metadata = listOfNotNull(media.detail, intent.getStringExtra("filename")).joinToString(" ")
+        fun primary(source: TrailerPlaybackSource) = options.initialEngine(
+            intent.getBooleanExtra("anime", false), metadata, needsMedia3(source))
         fun embed() {
             startActivity(TrailerActivity.intentFor(this, url, media.title).putExtra("embedOnly", true))
             finish()
@@ -108,9 +164,9 @@ class StreamActivity : ComponentActivity() {
                 }
                 var triedRenewal by remember { mutableStateOf(false) }
                 var attempt by remember { mutableIntStateOf(0) }
-                var mpv by remember { mutableStateOf(engine == Engine.MPV) }
+                var engine by remember { mutableStateOf(primary(original)) }
                 var previousError by remember { mutableStateOf<String?>(null) }
-                androidx.compose.runtime.key(attempt, mpv) {
+                androidx.compose.runtime.key(attempt, engine) {
                     val state = remember {
                         TrailerPlaybackState().apply {
                             snapshot = PlayerPlaybackSnapshot(positionMs = prefs.getLong("position-$key", 0L))
@@ -124,15 +180,8 @@ class StreamActivity : ComponentActivity() {
                     fun save() {
                         val frame = state.snapshot
                         if (frame.seeking || !frame.rendered || frame.positionMs <= 0 && !frame.isEnded || frame.durationMs in 1L..30_000L) return
-                        val id = key.substringBeforeLast(':')
                         val done = complete()
-                        prefs.edit().putLong("position-$key", if (done) 0L else frame.positionMs)
-                            .putLong("duration-$key", frame.durationMs)
-                            .putString("cw-key-$id", key.substringAfterLast(':'))
-                            .putString("cw-source-$id", intent.getStringExtra("sourceId"))
-                            .putString("cw-stream-$id", intent.getStringExtra("streamId"))
-                            .putLong("cw-time-$id", System.currentTimeMillis())
-                            .remove("cw-hidden-$id").apply()
+                        saveProgress(key, frame.positionMs, frame.durationMs, done)
                         if (!choosing) setResult(if (done) RESULT_OK else RESULT_CANCELED)
                     }
                     DisposableEffect(state) {
@@ -158,24 +207,25 @@ class StreamActivity : ComponentActivity() {
                             catch (_: Exception) { null }
                             triedRenewal = true
                             if (replacement != null) {
-                                if (replacement.headers.keys.any(::credentialHeader)) mpv = false
                                 source = TrailerPlaybackSource(replacement.url, headers = replacement.headers,
                                     mimeType = replacement.mimeType)
+                                if (needsMedia3(source)) engine = Engine.MEDIA3
                                 attempt++
+                                return@LaunchedEffect
                             }
-                        } else if (previousError == null && !state.linkExpired &&
-                            (mpv || engine == Engine.AUTO && source.headers.keys.none(::credentialHeader))) {
+                        }
+                        options.fallback(engine, previousError != null, needsMedia3(source))?.let { alternate ->
                             previousError = state.error
-                            mpv = !mpv
+                            engine = alternate
                         }
                     }
                     if (renew) Opening(media, "Refreshing link…")
-                    else TrailerPlayer(source.copy(mpv = mpv), state, false,
+                    else TrailerPlayer(source.copy(mpv = engine == Engine.MPV), state, false,
                         previousError?.let { first -> state.error?.let { second -> "$first\n$second" } }, {
                         save()
                         previousError = null
                         triedRenewal = false
-                        mpv = engine == Engine.MPV && source.headers.keys.none(::credentialHeader)
+                        engine = primary(source)
                         attempt++
                     }, Modifier.fillMaxSize(), overlay = { opening, failed ->
                         if (!inPopup) StreamControls(state, media, opening, failed,

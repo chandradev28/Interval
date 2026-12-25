@@ -1,28 +1,13 @@
 package com.chandradev.interval
 
 import android.content.Context
-import android.content.SharedPreferences
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.*
-import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.*
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.*
 import androidx.media3.common.C
 import androidx.media3.common.TrackSelectionOverride
 import com.nuvio.app.features.player.*
 import java.util.Locale
-
-internal enum class Engine(val label: String) { AUTO("Automatic"), MEDIA3("Media3 • ExoPlayer"), MPV("MPV") }
-internal fun playbackEngine(prefs: SharedPreferences) =
-    Engine.entries.firstOrNull { it.name == prefs.getString("engine", null) } ?: Engine.AUTO
 
 internal val captionColors = linkedMapOf("White" to Color.White, "Yellow" to Color.Yellow,
     "Cyan" to Color.Cyan, "Green" to Color(0xff97ff97), "Peach" to Color(0xffffbd96), "Black" to Color.Black,
@@ -39,19 +24,9 @@ internal fun languageMatches(language: String, label: String?): Boolean {
 }
 
 @Composable
-internal fun PlaybackPreferences(open: () -> Unit) {
+internal fun DownloadPreferences() {
     val prefs = LocalContext.current.getSharedPreferences("library", Context.MODE_PRIVATE)
-    var engine by remember { mutableStateOf(playbackEngine(prefs)) }
     var wifi by remember { mutableStateOf(prefs.getBoolean("wifi-download", false)) }
-    SettingsGroup("Playback Engine") {
-        Engine.entries.forEach { value ->
-            SettingsOption(value.label, engine == value) {
-                engine = value
-                prefs.edit().putString("engine", value.name).apply()
-            }
-        }
-    }
-    SettingsHint("Automatic starts with Media3 and tries MPV if playback fails. Applies to streams and downloads.")
     SettingsGroup("Downloads") {
         Preference("Unmetered networks only", wifi) {
             wifi = !wifi
@@ -59,9 +34,6 @@ internal fun PlaybackPreferences(open: () -> Unit) {
         }
     }
     SettingsHint("Applies to new downloads. Manage saved videos in Library → Downloads.")
-    SettingsGroup("Accessibility") {
-        SettingsLink(Icons.Rounded.ClosedCaption, "Subtitles", movieColor, last = true, action = open)
-    }
 }
 
 // Resolve the initial choice once per playback, so buffering never overrides a manual selection.
