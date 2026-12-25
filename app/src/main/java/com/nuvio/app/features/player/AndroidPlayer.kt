@@ -26,6 +26,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.*
+import com.chandradev.interval.AudioActivity
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.HttpDataSource
@@ -41,6 +45,7 @@ internal data class PlayerPlaybackSnapshot(val positionMs: Long = 0, val duratio
     val isPlaying: Boolean = false, val isEnded: Boolean = false, val isLoading: Boolean = true,
     val rendered: Boolean = false, val buffering: Boolean = false, val seeking: Boolean = false)
 internal interface PlayerEngineController {
+    val activity: AudioActivity? get() = null
     val view: PlayerView? get() = null
     val exo: ExoPlayer? get() = null
     val isCurrentMediaItemSeekable: Boolean
@@ -51,7 +56,7 @@ internal interface PlayerEngineController {
     fun seekTo(time: Long)
 }
 
-private class MediaController(override val exo: ExoPlayer) : PlayerEngineController {
+private class MediaController(override val exo: ExoPlayer, override val activity: AudioActivity) : PlayerEngineController {
     override var view: PlayerView? = null
     override val isCurrentMediaItemSeekable get() = exo.isCurrentMediaItemSeekable
     override val speed get() = exo.playbackParameters.speed
@@ -86,8 +91,14 @@ internal fun PlatformPlayerSurface(sourceUrl: String, sourceAudioUrl: String?, h
     val resumeEvent = if (pipCapable) Lifecycle.Event.ON_START else Lifecycle.Event.ON_RESUME
     val snapshot by rememberUpdatedState(onSnapshot)
     val fail by rememberUpdatedState(onError)
+    val activity = remember(sourceUrl, sourceAudioUrl, headers) { AudioActivity() }
     val player = remember(sourceUrl, sourceAudioUrl, headers) {
-        val renderersFactory = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
+        val renderersFactory = object : DefaultRenderersFactory(context) {
+            override fun buildAudioSink(ctx: android.content.Context, floatOutput: Boolean, playbackParams: Boolean): AudioSink {
+                if (!pipCapable) return requireNotNull(super.buildAudioSink(ctx, floatOutput, playbackParams))
+                return DefaultAudioSink.Builder(ctx).setAudioProcessors(arrayOf(TeeAudioProcessor(activity))).build()
+            }
+        }.setEnableDecoderFallback(true)
         val loadControl = DefaultLoadControl.Builder()
             .setTargetBufferBytes(100 * 1024 * 1024)
             .setBufferDurationsMs(DefaultLoadControl.DEFAULT_MIN_BUFFER_MS, 70_000,
@@ -96,7 +107,7 @@ internal fun PlatformPlayerSurface(sourceUrl: String, sourceAudioUrl: String?, h
     }
     val trailer = androidx.activity.compose.LocalActivity.current is com.chandradev.interval.TrailerActivity
     val format = remember(player) { PlaybackFormat(sourceUrl) }
-    val controller = remember(player) { MediaController(player) }
+    val controller = remember(player) { MediaController(player, activity) }
     var ratio by remember(player) { mutableFloatStateOf(16f / 9f) }
     var rendered by remember(player) { mutableStateOf(false) }
     var foreground by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(if (pipCapable) Lifecycle.State.STARTED else Lifecycle.State.RESUMED)) }
@@ -179,6 +190,7 @@ internal fun PlatformPlayerSurface(sourceUrl: String, sourceAudioUrl: String?, h
                     break
                 }
             } else bufferingSince = 0L
+            activity.position = player.currentPosition
             snapshot(PlayerPlaybackSnapshot(player.currentPosition, player.duration.coerceAtLeast(0L),
                 player.isPlaying, player.playbackState == Player.STATE_ENDED,
                 buffering || (!rendered && player.playbackState != Player.STATE_READY),

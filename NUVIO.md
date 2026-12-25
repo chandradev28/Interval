@@ -5,3 +5,5 @@ Interval combines the trailer surface, state and overlay with the full player ge
 The MPV fallback uses NuvioMobile's TextureView path from MpvSurfaceView.android.kt (6ae0851), adapted for the Android-only native bindings in mpv-android-lib 0.1.12. See the [binding project](https://github.com/abdallahmehiz/mpv-android-lib) for its license and native dependencies.
 
 Interval also adapts the full Android YouTube extractor, request platform and letterbox detector from NuvioMobile 6ae0851 under the same license. Interval uses OkHttp DNS, shorter trailer timeouts and its own Media3 playback and fallback flow.
+
+The ASS/SSA overlay uses the unchanged [NuvioMobile libass AAR](https://github.com/NuvioMedia/NuvioMobile/blob/d1f88ea796741f3196017aa3026efc6de9c62970/composeApp/libs/nuvio-libass-release.aar) (Git blob a4bcd07b88fad4a10dd142b6c8f065534d37fe64). See [nuvio-libass source](https://github.com/NuvioMedia/nuvio-libass) and [attribution](app/libs/ATTRIBUTION.md). The existing MPV dependency supplies libc++_shared.

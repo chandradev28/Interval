@@ -34,7 +34,7 @@ private enum class Panel(val label: String, val icon: Int = 0) {
     Networks("TV Networks", R.drawable.setting_network), Region("Region", R.drawable.setting_region),
     Countries("Watch Provider Countries"), FavoriteServices("Favorite Watch Providers"),
     ReleaseCountry("Release Date Region"), DigitalCountry("Digital Release Fallback"),
-    Playback("Playback"), Guide("TV Guide"), GuideProviders("Watch Providers"), Addons("Content and Discovery"), Integrations("Integrations"), Misc("Miscellaneous")
+    Playback("Playback"), Subtitles("Subtitles"), Guide("TV Guide"), GuideProviders("Watch Providers"), Addons("Content and Discovery"), Integrations("Integrations"), Misc("Miscellaneous")
 }
 
 private val Panel.largeHeading get() = this in setOf(Panel.Content, Panel.Region, Panel.Providers,
@@ -71,6 +71,7 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
     val leave: () -> Unit = {
         when (page) {
             Panel.Root -> back()
+            Panel.Subtitles -> page = Panel.Playback
             Panel.GuideProviders -> page = Panel.Guide
             Panel.Countries, Panel.FavoriteServices -> page = Panel.Providers
             Panel.ReleaseCountry, Panel.DigitalCountry -> page = Panel.Region
@@ -141,7 +142,11 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
                                     SettingsLink(Icons.Rounded.MoreHoriz, "Miscellaneous", Color(0xff93949e), last = true) { page = Panel.Misc }
                                 }
                             }
-                            Panel.Playback -> PlaybackPreferences()
+                            Panel.Playback -> PlaybackPreferences { page = Panel.Subtitles }
+                            Panel.Subtitles -> {
+                                val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("library", 0)
+                                SubtitleSettings(remember { CaptionState(prefs) })
+                            }
                             Panel.Details -> SettingsGroup("Movies and shows") {
                                 Preference("Show audience scores", library.showScores, library::toggleScores)
                                 SettingsRule()

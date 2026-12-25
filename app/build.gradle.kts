@@ -43,6 +43,7 @@ android {
 kotlin { jvmToolchain(17) }
 
 dependencies {
+    implementation(files("libs/nuvio-libass-release.aar"))
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.github.abdallahmehiz:mpv-android-lib:0.1.12")

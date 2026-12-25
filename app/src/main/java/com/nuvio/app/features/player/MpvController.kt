@@ -70,14 +70,25 @@ internal class MpvController(context: Context, private val headers: Map<String,S
         speed = rate
         executeMpv { mpv.setPropertyDouble("speed", rate.toDouble()) }
     }
-    fun captionStyle(size: Int, lift: Int, mono: Boolean, color: Int, opacity: Int, bold: Boolean, shadow: Boolean) = executeMpv {
-        mpv.setPropertyString("sub-font", if (mono) "monospace" else "sans-serif")
-        mpv.setPropertyString("sub-color", "#%06X".format(color and 0xffffff))
-        mpv.setPropertyString("sub-back-color", "#%02X000000".format(opacity * 255 / 100))
+    fun captionStyle(size: Int, lift: Int, font: String, color: Int, background: Int, bold: Boolean,
+        shadow: Int, alpha: Int, outline: Int, edge: Int, strip: Boolean, styled: Boolean) = executeMpv {
+        fun hex(argb: Int) = "#%08X".format(argb)
+        mpv.setPropertyString("sub-font", when (font) {
+            "Monospace" -> "monospace"
+            "Serif" -> "serif"
+            else -> "sans-serif"
+        })
+        mpv.setPropertyString("sub-color", hex(color))
+        mpv.setPropertyString("sub-back-color", hex(background))
         mpv.setPropertyBoolean("sub-bold", bold)
-        mpv.setPropertyDouble("sub-shadow-offset", if (shadow) 2.0 else 0.0)
+        mpv.setPropertyDouble("sub-shadow-offset", shadow / 2.0)
+        mpv.setPropertyString("sub-shadow-color", hex((alpha * 255 / 100) shl 24))
+        mpv.setPropertyDouble("sub-border-size", outline.toDouble())
+        mpv.setPropertyString("sub-border-color", hex(edge))
         mpv.setPropertyDouble("sub-font-size", size * 2.0)
         mpv.setPropertyDouble("sub-pos", 100.0 - lift / 3.5)
+        mpv.setPropertyBoolean("sub-filter-sdh", strip)
+        mpv.setPropertyString("sub-ass-override", if (styled) "no" else "force")
     }
     fun captionsVisible(visible: Boolean) = executeMpv { mpv.setPropertyBoolean("sub-visibility", visible) }
     fun crop(enabled: Boolean) = executeMpv { mpv.setPropertyDouble("panscan", if (enabled) 1.0 else 0.0) }

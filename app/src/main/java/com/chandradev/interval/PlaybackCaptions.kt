@@ -56,12 +56,12 @@ internal fun readCues(body: String): List<LineCue> {
     }.sortedBy { it.start }
 }
 
-internal suspend fun loadCaptions(link: CaptionLink): List<LineCue> = withContext(Dispatchers.IO) {
+internal suspend fun loadCaptions(link: CaptionLink): CaptionData = withContext(Dispatchers.IO) {
     // file: links are created by the private Downloads store. Add-ons only accept HTTPS.
     if (link.url.startsWith("file:")) {
         val file = java.io.File(URI(link.url))
         require(file.length() in 1..2_000_000L)
-        return@withContext readCues(file.readText()).also { require(it.isNotEmpty()) }
+        return@withContext decodeCaptions(file.readText())
     }
     val c = httpsUrl(link.url).toURL().openConnection() as HttpsURLConnection
     try {
@@ -79,7 +79,7 @@ internal suspend fun loadCaptions(link: CaptionLink): List<LineCue> = withContex
                 }
             }
         }
-        readCues(body).also { require(it.isNotEmpty()) }
+        decodeCaptions(body)
     } finally { c.disconnect() }
 }
 
@@ -87,28 +87,105 @@ internal class CaptionState(val prefs: SharedPreferences) {
     var link by mutableStateOf<CaptionLink?>(null)
     var cues by mutableStateOf<List<LineCue>>(emptyList())
     var offset by mutableIntStateOf(0)
-    var sync by mutableStateOf(true)
-    var size by mutableIntStateOf(prefs.getInt("captionSize",20))
     var initialized = false
     var manual = false
-    var tone by mutableStateOf(prefs.getString("captionTone", null) ?: if (prefs.getBoolean("captionYellow", false)) "Yellow" else "White")
-    val color get() = captionColors[tone] ?: Color.White
+    var script by mutableStateOf<String?>(null)
+    var synced by mutableStateOf(false)
+    var manualOffset by mutableStateOf(false)
+    var size by mutableStateOf(prefs.getInt("captionSize", 20))
+    var lift by mutableStateOf(prefs.getInt("captionLift", 24))
+    var tone by mutableStateOf(prefs.getString("captionTone", if (prefs.getBoolean("captionYellow", false)) "Yellow" else "White") ?: "White")
     var bold by mutableStateOf(prefs.getBoolean("captionBold", false))
     var shadow by mutableStateOf(prefs.getBoolean("captionShadow", true))
-    var opacity by mutableIntStateOf(prefs.getInt("captionOpacity", 50))
+    var opacity by mutableStateOf(prefs.getInt("captionOpacity", 50))
+    var font by mutableStateOf(prefs.getString("captionFont", if (prefs.getBoolean("captionMono", false)) "Monospace" else "Interval") ?: "Interval")
+    var background by mutableStateOf(prefs.getString("captionBackground", "Black") ?: "Black")
+    var radius by mutableStateOf(prefs.getInt("captionRadius", 4))
+    var textOpacity by mutableStateOf(prefs.getInt("captionTextOpacity", 100))
+    var outline by mutableStateOf(prefs.getBoolean("captionOutline", false))
+    var edge by mutableStateOf(prefs.getString("captionEdge", "Black") ?: "Black")
+    var width by mutableStateOf(prefs.getInt("captionWidth", 2))
+    var shadowOpacity by mutableStateOf(prefs.getInt("captionShadowOpacity", 85))
+    var shadowSize by mutableStateOf(prefs.getInt("captionShadowSize", 4))
     var mode by mutableStateOf(prefs.getString("captionMode", "auto") ?: "auto")
-    var language by mutableStateOf(prefs.getString("captionLanguage", "").orEmpty())
-    var mono by mutableStateOf(prefs.getBoolean("captionMono",false))
-    var lift by mutableIntStateOf(prefs.getInt("captionLift",24))
-    fun save() { prefs.edit().putInt("captionSize",size).putInt("captionLift",lift)
-        .putString("captionTone", tone).putBoolean("captionMono",mono).putBoolean("captionBold", bold)
-        .putInt("captionOpacity", opacity).putBoolean("captionShadow", shadow)
-        .putString("captionMode", mode).putString("captionLanguage", language).apply() }
+    var language by mutableStateOf(prefs.getString("captionLanguage", "") ?: "")
+    var secondary by mutableStateOf(prefs.getString("captionSecondary", "") ?: "")
+    var forced by mutableStateOf(prefs.getBoolean("captionForced", false))
+    var preferredOnly by mutableStateOf(prefs.getBoolean("captionPreferredOnly", false))
+    var strip by mutableStateOf(prefs.getBoolean("captionStrip", false))
+    var sync by mutableStateOf(prefs.getBoolean("captionSync", true))
+    var thorough by mutableStateOf(prefs.getBoolean("captionThorough", true))
+    var tolerance by mutableStateOf(prefs.getInt("captionTolerance", 300))
+    var audioSync by mutableStateOf(prefs.getBoolean("captionAudioSync", false))
+    var libass by mutableStateOf(prefs.getBoolean("captionLibass", true))
+    var renderMode by mutableStateOf(prefs.getString("captionRenderMode", "Overlay") ?: "Overlay")
+    var resolution by mutableStateOf(prefs.getInt("captionResolution", 100))
+    val color get() = (captionColors[tone] ?: Color.White).copy(textOpacity / 100f)
+    val bg get() = (captionColors[background] ?: Color.Black).copy(opacity / 100f)
+    val stroke get() = captionColors[edge] ?: Color.Black
+    val preferred get() = listOf(language, secondary).map {
+        if (it == "device") java.util.Locale.getDefault().language else it
+    }.filter { it.isNotBlank() }.distinct()
+    fun visible(label: String?) = !preferredOnly || preferred.isEmpty() || preferred.any { languageMatches(it, label) }
+    fun save() {
+        prefs.edit()
+            .putInt("captionSize", size)
+            .putInt("captionLift", lift)
+            .putString("captionTone", tone)
+            .putBoolean("captionBold", bold)
+            .putBoolean("captionShadow", shadow)
+            .putInt("captionOpacity", opacity)
+            .putString("captionFont", font)
+            .putString("captionBackground", background)
+            .putInt("captionRadius", radius)
+            .putInt("captionTextOpacity", textOpacity)
+            .putBoolean("captionOutline", outline)
+            .putString("captionEdge", edge)
+            .putInt("captionWidth", width)
+            .putInt("captionShadowOpacity", shadowOpacity)
+            .putInt("captionShadowSize", shadowSize)
+            .putString("captionMode", mode)
+            .putString("captionLanguage", language)
+            .putString("captionSecondary", secondary)
+            .putBoolean("captionForced", forced)
+            .putBoolean("captionPreferredOnly", preferredOnly)
+            .putBoolean("captionStrip", strip)
+            .putBoolean("captionSync", sync)
+            .putBoolean("captionThorough", thorough)
+            .putInt("captionTolerance", tolerance)
+            .putBoolean("captionAudioSync", audioSync)
+            .putBoolean("captionLibass", libass)
+            .putString("captionRenderMode", renderMode)
+            .putInt("captionResolution", resolution)
+            .apply()
+    }
     fun restore() {
-        size = 20; lift = 24; mono = false; tone = "White"; bold = false; shadow = true; opacity = 50
+        size = 20
+        lift = 24
+        tone = "White"
+        bold = false
+        shadow = true
+        opacity = 50
+        font = "Interval"
+        background = "Black"
+        radius = 4
+        textOpacity = 100
+        outline = false
+        edge = "Black"
+        width = 2
+        shadowOpacity = 85
+        shadowSize = 4
         save()
     }
-    fun reset() { link = null; cues = emptyList(); offset = 0 }
+    fun reset() {
+        link = null; cues = emptyList(); script = null; offset = 0; synced = false; manualOffset = false
+    }
+    fun use(track: CaptionLink, data: CaptionData) {
+        reset()
+        cues = data.lines
+        script = data.script
+        link = track
+    }
 }
 
 private fun normalizeCue(text: String) = text.lowercase().filter { it.isLetterOrDigit() }
@@ -118,43 +195,71 @@ internal fun BoxScope.CaptionOverlay(c: CaptionState, state: TrailerPlaybackStat
     val engine = state.controller ?: return
     val view = engine.view?.subtitleView
     val external = c.link != null
-    DisposableEffect(engine, view, external, c.color, c.size, c.lift, c.mono, c.bold, c.opacity, c.shadow) {
-        view?.setApplyEmbeddedStyles(false)
-        view?.visibility = if (external) android.view.View.INVISIBLE else android.view.View.VISIBLE
-        view?.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, c.size.toFloat())
-        view?.setBottomPaddingFraction(c.lift/350f)
-        view?.setStyle(androidx.media3.ui.CaptionStyleCompat(c.color.toArgb(),
-            Color.Black.copy(c.opacity / 100f).toArgb(), android.graphics.Color.TRANSPARENT,
-            if (c.shadow) androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW else 0, android.graphics.Color.BLACK,
-            android.graphics.Typeface.create(if (c.mono) "monospace" else "sans-serif", if (c.bold) 1 else 0)))
-        if (engine is MpvController) {
-            engine.captionStyle(c.size, c.lift, c.mono, c.color.toArgb(), c.opacity, c.bold, c.shadow)
+    val exo = engine.exo
+    val now = state.snapshot.positionMs
+    val embedded = if (!external && exo != null) exo.currentCues.cues else emptyList()
+    val useText = embedded.isNotEmpty() && embedded.all { it.text != null }
+    DisposableEffect(view, external, useText) {
+        view?.visibility = if (external || useText) android.view.View.INVISIBLE else android.view.View.VISIBLE
+        onDispose { view?.visibility = android.view.View.VISIBLE }
+    }
+    if (engine is MpvController) {
+        LaunchedEffect(engine, external, c.size, c.lift, c.font, c.color, c.bg, c.bold, c.shadow,
+            c.shadowSize, c.shadowOpacity, c.outline, c.width, c.stroke, c.strip, c.libass) {
+            engine.captionStyle(c.size, c.lift, c.font, c.color.toArgb(), c.bg.toArgb(), c.bold,
+                if (c.shadow) c.shadowSize else 0, c.shadowOpacity, if (c.outline) c.width else 0,
+                c.stroke.toArgb(), c.strip, c.libass)
             engine.captionsVisible(!external)
         }
-        onDispose { view?.visibility = android.view.View.VISIBLE; (engine as? MpvController)?.captionsVisible(true) }
     }
-    if (!external) return
-    val now = state.snapshot.positionMs
-    val exo = engine.exo
-    LaunchedEffect(exo, c.sync, c.link) {
-        if (exo == null || !c.sync) return@LaunchedEffect
+    val position = Modifier.align(Alignment.BottomCenter).padding(bottom = c.lift.dp)
+    if (!external) {
+        if (useText) SubtitleText(c, embedded.joinToString("\n") { it.text.toString() }, position)
+        return
+    }
+    DisposableEffect(engine, c.sync, c.audioSync, c.manualOffset) {
+        engine.activity?.enabled = c.sync && c.audioSync && !c.manualOffset
+        onDispose { engine.activity?.enabled = false }
+    }
+    LaunchedEffect(exo, c.sync, c.link, c.thorough, c.tolerance, c.audioSync, c.manualOffset) {
+        if (exo == null || !c.sync || c.manualOffset) return@LaunchedEffect
         val lines = c.cues
         val anchors = withContext(Dispatchers.Default) {
             lines.groupBy { normalizeCue(it.text) }.filterValues { it.size == 1 }
         }
         var last = ""
         val offsets = mutableListOf<Int>()
+        var nextCheck = 0L
+        var serial = state.seekSerial
         while (isActive) {
+            if (serial != state.seekSerial) {
+                serial = state.seekSerial
+                offsets.clear()
+                nextCheck = 0L
+                last = ""
+            }
             val text = normalizeCue(exo.currentCues.cues.firstOrNull()?.text?.toString().orEmpty())
             if (text.length >= 10 && text != last && exo.isPlaying) {
                 anchors[text]?.singleOrNull()?.let {
                     val delta = exo.currentPosition - it.start
                     if (kotlin.math.abs(delta) < 60000) {
                         offsets.add(delta.toInt())
-                        if (offsets.size > 5) offsets.removeAt(0)
-                        val median = offsets.sorted()[offsets.size/2]
-                        if (offsets.count { v -> kotlin.math.abs(v-median)<500 } >= 3) c.offset = median
+                        if (offsets.size > 7) offsets.removeAt(0)
+                        confidentOffset(offsets, c.thorough, c.tolerance)?.let { shift ->
+                            c.offset = shift
+                            c.synced = true
+                        }
                     }
+                }
+            }
+            val current = exo.currentPosition
+            if (c.audioSync && !c.synced && exo.isPlaying && current >= nextCheck) {
+                nextCheck = current + 5000
+                val activity = engine.activity?.snapshot().orEmpty()
+                val starts = lines.filter { it.start in (current - 90000)..current }.map { it.start }
+                matchAudio(starts, activity)?.let { shift ->
+                    c.offset = if (kotlin.math.abs(shift) > c.tolerance) shift else 0
+                    c.synced = true
                 }
             }
             last = text
@@ -163,15 +268,32 @@ internal fun BoxScope.CaptionOverlay(c: CaptionState, state: TrailerPlaybackStat
     }
     val at = now - c.offset
     val i = c.cues.binarySearchBy(at) { it.start }
-    val cue = c.cues.getOrNull(if (i<0) -i-2 else i) ?: return
-    if (at < cue.end) SubtitleText(c, cue.text, Modifier.align(Alignment.BottomCenter).padding(bottom = c.lift.dp))
+    val cue = c.cues.getOrNull(if (i<0) -i-2 else i)
+    val script = c.script
+    val plain: @Composable () -> Unit = {
+        if (cue != null && at < cue.end) SubtitleText(c, cue.text, position)
+    }
+    if (script != null && c.libass && !c.strip) {
+        val size = exo?.videoSize
+        val aspect = if (size != null && size.height > 0) size.width.toFloat()/size.height else 16f/9f
+        ScriptLayer(c, script, at, aspect, plain)
+    } else plain()
 }
 
 @Composable
 internal fun CaptionOptions(c: CaptionState, state: TrailerPlaybackState, media: PlaybackInfo, dismiss: () -> Unit) {
+    var settings by remember { mutableStateOf(false) }
+    if (settings) {
+        androidx.activity.compose.BackHandler { settings = false }
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Option("� Back to tracks", false) { settings = false }
+            SubtitleSettings(c)
+        }
+        return
+    }
     var embedded by remember { mutableStateOf(false) }
     if (embedded) {
-        state.controller?.let { TrackPanel(it, PlaybackMenu.Captions) { c.manual = true; c.reset(); dismiss() } }
+        state.controller?.let { TrackPanel(it, PlaybackMenu.Captions, c) { c.manual = true; c.reset(); dismiss() } }
         return
     }
     var message by remember { mutableStateOf("Loading subtitles…") }
@@ -186,40 +308,33 @@ internal fun CaptionOptions(c: CaptionState, state: TrailerPlaybackState, media:
     LazyColumn {
         item {
             Option("Embedded tracks & Off", c.link == null) { embedded = true }
-            Option("Color · " + c.tone, false) {
-                val names = captionColors.keys.toList()
-                c.tone = names[(names.indexOf(c.tone) + 1) % names.size]; c.save()
-            }
-            Option("Background · " + c.opacity + "%", false) { c.opacity = (c.opacity + 25) % 125; c.save() }
-            Option("Bold", c.bold) { c.bold = !c.bold; c.save() }
-            Option("Text shadow", c.shadow) { c.shadow = !c.shadow; c.save() }
-            Option("Monospace", c.mono) { c.mono = !c.mono; c.save() }
-            Option("Size · " + c.size + " sp", false) { c.size = if(c.size >= 32) 16 else c.size+4; c.save() }
-            Option("Bottom margin · " + c.lift, false) { c.lift = (c.lift+24)%120; c.save() }
+            Option("Subtitle settings", false) { settings = true }
             if (c.link != null) {
-                if (state.controller?.exo != null) Option("Sync to matching embedded text", c.sync) { c.sync = !c.sync }
+                if (c.synced && !c.manualOffset) Text("Auto synced", color = sun)
+                if (c.manualOffset) Option("Reset timing", false) {
+                    c.offset = 0; c.manualOffset = false; c.synced = false
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton({ c.sync = false; c.offset -= 250 }) { Text("−250 ms",color=sun) }
+                    TextButton({ c.manualOffset = true; c.offset -= 250 }) { Text("−250 ms",color=sun) }
                     Text(c.offset.toString()+" ms")
-                    TextButton({ c.sync = false; c.offset += 250 }) { Text("+250 ms",color=sun) }
+                    TextButton({ c.manualOffset = true; c.offset += 250 }) { Text("+250 ms",color=sun) }
                 }
             }
             Text("Add-on subtitles", Modifier.padding(14.dp), color=muted)
             if(message.isNotEmpty()) Text(message, Modifier.padding(14.dp))
         }
-        itemsIndexed(links) { i, link ->
+        itemsIndexed(links.filter { c.visible(it.label) || it.url.startsWith("file:") }) { i, link ->
             Option(link.label + " · " + (i+1), c.link == link) {
                 pending?.cancel()
                 pending = scope.launch {
                     message = "Loading…"
                     try {
-                        c.cues = loadCaptions(link)
+                        val lines = loadCaptions(link)
                         c.manual = true
-                        c.link = link
-                        c.offset = 0
+                        c.use(link, lines)
                         dismiss()
                     } catch (e: CancellationException) { throw e } catch (_: Exception) {
-                        message = "Could not load this track. Try an SRT or WebVTT track."
+                        message = "Could not load this track. Try an SRT, WebVTT or ASS track."
                     }
                 }
             }

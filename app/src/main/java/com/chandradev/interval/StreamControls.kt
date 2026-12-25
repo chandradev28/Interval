@@ -291,13 +291,13 @@ private fun PlaybackPanel(panel: PlaybackMenu, state: TrailerPlaybackState, medi
                     Option("$rate×", engine?.speed == rate) { engine?.setPlaybackSpeed(rate); dismiss() }
                 }
             }
-            else -> if (engine != null) TrackPanel(engine, panel, dismiss)
+            else -> if (engine != null) TrackPanel(engine, panel, dismiss = dismiss)
         }
     }
 }
 
 @Composable
-internal fun TrackPanel(engine: PlayerEngineController, panel: PlaybackMenu, dismiss: () -> Unit) {
+internal fun TrackPanel(engine: PlayerEngineController, panel: PlaybackMenu, filter: CaptionState? = null, dismiss: () -> Unit) {
     val captions = panel == PlaybackMenu.Captions
     val type = when (panel) {
         PlaybackMenu.Captions -> C.TRACK_TYPE_TEXT
@@ -313,7 +313,7 @@ internal fun TrackPanel(engine: PlayerEngineController, panel: PlaybackMenu, dis
         LazyColumn {
             if (captions) item { Option("Off", tracks?.none { it.selected } == true) { engine.select(kind, null); dismiss() } }
             if (tracks?.isEmpty() == true) item { Text("No embedded tracks", Modifier.padding(14.dp), color = muted) }
-            items(tracks.orEmpty()) { track ->
+            items(tracks.orEmpty().filter { filter?.visible(it.language ?: it.label) != false }) { track ->
                 Option(track.label, track.selected) { engine.select(kind, track.id); dismiss() }
             }
         }
@@ -332,6 +332,7 @@ internal fun TrackPanel(engine: PlayerEngineController, panel: PlaybackMenu, dis
             for (group in groups) for (i in 0 until group.length) {
                 if (!group.isTrackSupported(i)) continue
                 val format = group.getTrackFormat(i)
+                if (filter?.visible(format.language ?: format.label) == false) continue
                 val label = listOfNotNull(format.label, format.language, format.height.takeIf { it > 0 }?.let { "${it}p" },
                     format.sampleMimeType?.substringAfter('/')).distinct().joinToString(" · ")
                 item {

@@ -25,8 +25,9 @@ internal fun playbackEngine(prefs: SharedPreferences) =
     Engine.entries.firstOrNull { it.name == prefs.getString("engine", null) } ?: Engine.AUTO
 
 internal val captionColors = linkedMapOf("White" to Color.White, "Yellow" to Color.Yellow,
-    "Cyan" to Color.Cyan, "Green" to Color(0xff97ff97), "Peach" to Color(0xffffbd96))
-private val languages = listOf("en","hi","ta","te","ml","kn","bn","mr","pa","ur","ja","ko","zh","ar","es","fr","de","it","pt","ru")
+    "Cyan" to Color.Cyan, "Green" to Color(0xff97ff97), "Peach" to Color(0xffffbd96), "Black" to Color.Black,
+    "Red" to Color(0xffff5151), "Blue" to Color(0xff229dff), "Pink" to Color(0xffff75be))
+internal val languages = listOf("en","hi","ta","te","ml","kn","bn","mr","pa","ur","ja","ko","zh","ar","es","fr","de","it","pt","ru")
     .associateWith { Locale.forLanguageTag(it).getDisplayLanguage(Locale.ENGLISH) }
 
 internal fun languageMatches(language: String, label: String?): Boolean {
@@ -38,40 +39,10 @@ internal fun languageMatches(language: String, label: String?): Boolean {
 }
 
 @Composable
-internal fun SubtitleText(c: CaptionState, text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier.background(Color.Black.copy(alpha = c.opacity / 100f), RoundedCornerShape(4.dp))
-        .padding(horizontal = 7.dp, vertical = 1.dp),
-        color = c.color, fontFamily = if (c.mono) FontFamily.Monospace else outfit,
-        textAlign = TextAlign.Center, fontSize = c.size.sp, lineHeight = (c.size + 4).sp,
-        fontWeight = if (c.bold) FontWeight.Bold else FontWeight.Normal,
-        style = LocalTextStyle.current.copy(shadow = if (c.shadow) Shadow(Color.Black,
-            androidx.compose.ui.geometry.Offset(1f, 2f), 4f) else null))
-}
-
-@Composable
-private fun ChoiceRow(label: String, selected: String, options: Map<String, String>, choose: (String) -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    Box {
-        Row(Modifier.fillMaxWidth().clickable { menu = true }.heightIn(min = 56.dp).padding(horizontal = 20.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text(label, Modifier.weight(1f), fontSize = 16.sp)
-            Text(options[selected].orEmpty(), color = accentText, fontSize = 15.sp)
-            Icon(Icons.Rounded.UnfoldMore, null, tint = accentText, modifier = Modifier.size(18.dp))
-        }
-        ActionMenu(menu, { menu = false }) {
-            options.forEach { (key, value) ->
-                ActionItem(Icons.Rounded.ClosedCaption, value, selected == key) { menu = false; choose(key) }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun PlaybackPreferences() {
+internal fun PlaybackPreferences(open: () -> Unit) {
     val prefs = LocalContext.current.getSharedPreferences("library", Context.MODE_PRIVATE)
     var engine by remember { mutableStateOf(playbackEngine(prefs)) }
     var wifi by remember { mutableStateOf(prefs.getBoolean("wifi-download", false)) }
-    val c = remember { CaptionState(prefs) }
     SettingsGroup("Playback Engine") {
         Engine.entries.forEach { value ->
             SettingsOption(value.label, engine == value) {
@@ -88,34 +59,9 @@ internal fun PlaybackPreferences() {
         }
     }
     SettingsHint("Applies to new downloads. Manage saved videos in Library → Downloads.")
-    SettingsGroup("Subtitles") {
-        ChoiceRow("Default tracks", c.mode, mapOf("auto" to "Automatic", "forced" to "Forced only", "off" to "Off")) {
-            c.mode = it; c.save()
-        }
-        ChoiceRow("Language", c.language, mapOf("" to "Player default") + languages) {
-            c.language = it; c.save()
-        }
+    SettingsGroup("Accessibility") {
+        SettingsLink(Icons.Rounded.ClosedCaption, "Subtitles", movieColor, last = true, action = open)
     }
-    SettingsHint("Forced tracks translate selected dialogue. You can switch tracks during playback.")
-    SettingsGroup("Subtitle Appearance") {
-        Box(Modifier.fillMaxWidth().height(118.dp).background(Brush.linearGradient(listOf(
-            Color(0xff192536), Color(0xff705354), Color(0xff192535)))), contentAlignment = Alignment.Center) {
-            SubtitleText(c, "One more episode.")
-        }
-        ChoiceRow("Text color", c.tone, captionColors.keys.associateWith { it }) { c.tone = it; c.save() }
-        ChoiceRow("Size", c.size.toString(), (16..32 step 4).associate { "$it" to "$it sp" }) { c.size = it.toInt(); c.save() }
-        ChoiceRow("Background", c.opacity.toString(), listOf(0, 25, 50, 75, 100).associate { "$it" to "$it%" }) {
-            c.opacity = it.toInt(); c.save()
-        }
-        ChoiceRow("Bottom margin", c.lift.toString(), (0..96 step 24).associate { "$it" to "$it dp" }) {
-            c.lift = it.toInt(); c.save()
-        }
-        Preference("Bold", c.bold) { c.bold = !c.bold; c.save() }
-        Preference("Monospace", c.mono) { c.mono = !c.mono; c.save() }
-        Preference("Text shadow", c.shadow) { c.shadow = !c.shadow; c.save() }
-        SettingsLink(Icons.Rounded.Restore, "Reset appearance", movieColor, last = true) { c.restore() }
-    }
-    SettingsHint("Appearance applies to text subtitles. Image-based tracks retain their original artwork.")
 }
 
 // Resolve the initial choice once per playback, so buffering never overrides a manual selection.
@@ -126,40 +72,64 @@ internal fun InitialCaptions(c: CaptionState, state: TrailerPlaybackState, media
     LaunchedEffect(engine, ready) {
         if (!ready || c.initialized) return@LaunchedEffect
         c.initialized = true
-        val forced = c.mode == "forced"
+        val player = engine.exo
+        val mpv = engine as? MpvController
+        val audio = player?.audioFormat?.language ?: mpv?.tracks("audio")?.firstOrNull { it.selected }?.language
+        val forced = c.mode == "forced" || c.forced && c.preferred.firstOrNull()?.let { languageMatches(it, audio) } == true
         val off = c.mode == "off"
-        val local = media.captions.firstOrNull { it.url.startsWith("file:") }
-        if (!forced && !off) {
-            val track = local ?: media.captions.firstOrNull { languageMatches(c.language, it.label) }
-            if (track != null) {
-                try {
-                    val lines = loadCaptions(track)
-                    if (!c.manual) { c.cues = lines; c.link = track }
-                    return@LaunchedEffect
-                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (_: Exception) { /* Fall back to the embedded tracks. */ }
+        val type = C.TRACK_TYPE_TEXT
+        val tracks = if (off) emptyList() else mpv?.tracks("sub").orEmpty().filter { !forced || it.forced }
+        val options = player?.currentTracks?.groups.orEmpty().filter { it.type == type }.flatMap { group ->
+            (0 until group.length).mapNotNull { i ->
+                val format = group.getTrackFormat(i)
+                if (!group.isTrackSupported(i) || forced && format.selectionFlags and C.SELECTION_FLAG_FORCED == 0) null
+                else (format.language ?: format.label) to TrackSelectionOverride(group.mediaTrackGroup, i)
             }
-            if (c.language.isBlank()) return@LaunchedEffect
+        }
+        fun select(id: Int?, track: TrackSelectionOverride?) {
+            mpv?.select("sub", id)
+            if (player != null) {
+                val params = player.trackSelectionParameters.buildUpon().clearOverridesOfType(type)
+                    .setTrackTypeDisabled(type, track == null)
+                if (track != null) params.setOverrideForType(track)
+                player.trackSelectionParameters = params.build()
+            }
         }
         if (c.manual) return@LaunchedEffect
-        if (engine is MpvController) {
-            val tracks = engine.tracks("sub").filter { !forced || it.forced }
-            val match = tracks.firstOrNull { languageMatches(c.language, it.language) }
-            if (!c.manual) engine.select("sub", if (off) null else (match ?: tracks.firstOrNull().takeIf { forced })?.id)
-        } else engine.exo?.let { player ->
-            val type = C.TRACK_TYPE_TEXT
-            val options = player.currentTracks.groups.filter { it.type == type }.flatMap { group ->
-                (0 until group.length).mapNotNull { i ->
-                    val format = group.getTrackFormat(i)
-                    if (!group.isTrackSupported(i) || forced && format.selectionFlags and C.SELECTION_FLAG_FORCED == 0) null
-                    else format.language to TrackSelectionOverride(group.mediaTrackGroup, i)
-                }
+        if (off) { select(null, null); return@LaunchedEffect }
+        val links = media.captions.toMutableList()
+        if (!forced && c.preferred.isNotEmpty() && links.none { it.url.startsWith("file:") ||
+                languageMatches(c.preferred.first(), it.label) } && tracks.none { languageMatches(c.preferred.first(), it.language) } &&
+                options.none { languageMatches(c.preferred.first(), it.first) }) {
+            val ep = if (media.season < 0) null else EpisodeId(media.season, media.episode)
+            kotlinx.coroutines.withTimeoutOrNull(4000) {
+                addCaptionSources(readAddons(c.prefs.getString("stream-addons", "[]").orEmpty()), media.imdb, ep, links)
             }
-            val match = options.firstOrNull { languageMatches(c.language, it.first) } ?: options.firstOrNull().takeIf { forced }
-            val params = player.trackSelectionParameters.buildUpon().clearOverridesOfType(type)
-                .setTrackTypeDisabled(type, off || match == null)
-            if (!off && match != null) params.setOverrideForType(match.second)
-            player.trackSelectionParameters = params.build()
+        }
+        suspend fun external(link: CaptionLink): Boolean {
+            if (c.manual) return true
+            return try {
+                val data = loadCaptions(link)
+                if (!c.manual) c.use(link, data)
+                true
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { false }
+        }
+        val local = links.firstOrNull { it.url.startsWith("file:") }
+        if (!forced && local != null && external(local)) return@LaunchedEffect
+        for (language in c.preferred) {
+            if (c.manual) return@LaunchedEffect
+            val native = tracks.firstOrNull { languageMatches(language, it.language) }
+            val exo = options.firstOrNull { languageMatches(language, it.first) }?.second
+            if (native != null || exo != null) select(native?.id, exo)
+            if (!forced) for (link in links.filter { it != local && languageMatches(language, it.label) }.take(2)) {
+                if (external(link)) return@LaunchedEffect
+            }
+            if (native != null || exo != null) return@LaunchedEffect
+        }
+        if (!c.manual && (forced || c.preferred.isNotEmpty())) {
+            if (forced && c.preferred.isEmpty()) select(tracks.firstOrNull()?.id, options.firstOrNull()?.second)
+            else select(null, null)
         }
     }
 }
