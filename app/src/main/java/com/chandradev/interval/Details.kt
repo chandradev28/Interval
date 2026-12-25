@@ -97,9 +97,10 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
     val regional = guide?.releases?.dates(library.releasePolicy)
     val title = remember(original, regional) { original.regionalDate(regional?.theatrical) }
     val facts = title.facts
-    LaunchedEffect(title) {
+    LaunchedEffect(title, guide?.cast) {
         withFrameNanos { }
         library.rememberTitle(original)
+        guide?.let { library.rememberCast(original.id, it.cast) }
     }
     val ratings = live.data[Provider.MDBLIST]?.ratings.orEmpty()
     val trailers = guide?.trailers.orEmpty()

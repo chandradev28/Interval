@@ -55,8 +55,13 @@ internal class ContinueStore(private val prefs: SharedPreferences) {
     private val legacy = prefs.all.keys.filter { it.startsWith("position-") }
         .map { it.removePrefix("position-") }.groupBy { it.substringBeforeLast(':') }
 
-    fun active(id: String) = prefs.contains("cw-time-$id") ||
-        legacy[id]?.any { prefs.getLong("position-$it", 0) > 0 } == true
+    fun active(id: String) = prefs.contains("cw-time-$id") || hasPosition(id)
+
+    fun hasPosition(id: String): Boolean {
+        val key = prefs.getString("cw-key-$id", null)
+        if (key != null) return prefs.getLong("position-$id:$key", 0L) > 0
+        return legacy[id]?.any { prefs.getLong("position-$it", 0) > 0 } == true
+    }
 
     fun item(title: Title, progress: Progress, viewed: Long): ContinueItem? {
         val id = title.id

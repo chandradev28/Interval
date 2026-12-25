@@ -55,7 +55,8 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
     }
     val titles = library.titles.filter { type == 0 || it.series == (type == 2) }
     val continuing = remember(titles, library.continuing.revision) {
-        titles.mapNotNull { library.continuing.item(it, library.progress(it), library.lastViewed(it.id)) }
+        titles.filterNot { library.shelf(it)?.inactive == true }
+            .mapNotNull { library.continuing.item(it, library.progress(it), library.lastViewed(it.id)) }
             .sortedByDescending { it.time }
     }
     var showAll by rememberSaveable { mutableStateOf(false) }
@@ -77,7 +78,7 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
     }
     val tracked = titles.filter { it.id in library.saved || it.id in library.favorites ||
         it.id in library.watched || library.progress(it).episodes.isNotEmpty() }
-    val queue = tracked.filter { it.id !in library.watched && (it.id in library.saved ||
+    val queue = tracked.filter { library.shelf(it)?.inactive != true && it.id !in library.watched && (it.id in library.saved ||
         it.id in library.favorites || library.progress(it).episodes.isNotEmpty()) }
     val recent = tracked.filter { it.id in library.watched || library.progress(it).episodes.isNotEmpty() }
         .sortedWith(compareByDescending<Title> { library.lastViewed(it.id) }.thenByDescending { library.progress(it).date?.let { date ->

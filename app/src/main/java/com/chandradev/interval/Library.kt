@@ -261,7 +261,8 @@ internal class Library(private val prefs: SharedPreferences) {
                 !prefs.contains("offline-title-$it") && !continuing.active(it) && rating(it) == 0 && ids("episodes-$it").isEmpty() }
             if (expired != null) {
                 recent.remove(expired)
-                edit.remove("title-$expired")
+                castUpdates.remove(expired)
+                edit.remove("title-$expired").remove("cast-index-$expired")
             }
         }
         recent.add(title.id)
@@ -407,6 +408,53 @@ internal class Library(private val prefs: SharedPreferences) {
 
     var saved by mutableStateOf(ids("saved"))
         private set
+    private val shelves = mutableStateMapOf<String, LibraryShelf>().apply {
+        for (id in saved) {
+            LibraryShelf.entries.firstOrNull { it.name == prefs.getString("shelf-$id", null) }?.let { put(id, it) }
+        }
+    }
+
+    fun shelf(title: Title): LibraryShelf? {
+        val id = title.id
+        val choice = shelves[id]
+        val activeChoice = choice?.takeIf {
+            prefs.getLong("shelf-time-$id", 0L) >= prefs.getLong("cw-time-$id", 0L)
+        }
+        val history = progress(title)
+        return libraryShelf(activeChoice, history.watched, history.episodes.isNotEmpty() ||
+            continuing.hasPosition(id), id in saved || id in favorites)
+    }
+
+    fun moveToShelf(title: Title, shelf: LibraryShelf) {
+        val id = title.id
+        if (shelf == LibraryShelf.All) return
+        if (shelf == LibraryShelf.Watched) {
+            record(id, progress(title).markAll(title.facts, true, today()))
+            return
+        }
+        if (id !in saved) toggleBookmark(title)
+        shelves[id] = shelf
+        prefs.edit().putString("shelf-$id", shelf.name)
+            .putLong("shelf-time-$id", System.currentTimeMillis()).apply()
+        continuing.refresh()
+    }
+
+    private fun clearShelf(id: String) {
+        if (shelves.remove(id) != null) prefs.edit().remove("shelf-$id").remove("shelf-time-$id").apply()
+    }
+
+    private val castUpdates = mutableStateMapOf<String, Set<String>>()
+
+    fun rememberCast(id: String, cast: List<Actor>) {
+        if (cast.isEmpty()) return
+        val names = cast.map { it.name }.toSet()
+        if (names == castNames(id)) return
+        castUpdates[id] = names
+        prefs.edit().putStringSet("cast-index-$id", names).apply()
+    }
+
+    fun castNames(id: String) = castUpdates[id] ?: ids("cast-index-$id")
+
     var pinnedBrands by mutableStateOf(ids("pinned-brands"))
         private set
 
@@ -452,6 +500,7 @@ internal class Library(private val prefs: SharedPreferences) {
         val id = title.id
         if (id !in saved) rememberTitle(title)
         saved = saved.toggle(id)
+        if (id !in saved) clearShelf(id)
         stamp(id, "saved", id in saved)
         prefs.edit().putStringSet("saved", saved).apply()
     }
@@ -486,6 +535,7 @@ internal class Library(private val prefs: SharedPreferences) {
             value.episodes.isEmpty() -> 0L
             else -> lastViewed(id)
         }
+        clearShelf(id)
         progressUpdates[id] = value
         watched = if (value.watched) watched + id else watched - id
         checkSpot(id)

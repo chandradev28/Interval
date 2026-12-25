@@ -129,7 +129,7 @@ internal fun SearchPage(library: Library, background: DockBackdrop?, back: () ->
 }
 
 @Composable
-private fun SearchEditor(query: String, autoFocus: Boolean, change: (String) -> Unit, submit: () -> Unit, close: () -> Unit) {
+internal fun SearchEditor(query: String, autoFocus: Boolean, change: (String) -> Unit, submit: () -> Unit, close: () -> Unit, inLibrary: Boolean = false) {
     val requester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val window = LocalWindowInfo.current
@@ -144,19 +144,25 @@ private fun SearchEditor(query: String, autoFocus: Boolean, change: (String) -> 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         BasicTextField(query, change, Modifier.weight(1f).focusRequester(requester).searchSurface()
-            .heightIn(min = 50.dp).padding(horizontal = 20.dp),
+            .heightIn(min = if (inLibrary) 44.dp else 50.dp).padding(horizontal = if (inLibrary) 12.dp else 20.dp),
             singleLine = true, cursorBrush = SolidColor(sun),
             textStyle = TextStyle(color = Color.White, fontFamily = outfit, fontSize = 16.sp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { submit() }),
             decorationBox = { input ->
-                Box(contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) Text("Search by title or actor", color = Color(0xff818187),
-                        fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    input()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (inLibrary) {
+                        Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = Color.White)
+                        Spacer(Modifier.width(7.dp))
+                    }
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) Text(if (inLibrary) "Search by title or actor…" else "Search by title or actor",
+                            color = Color(0xff96969b), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        input()
+                    }
                 }
             })
-        SearchClose(Modifier.size(50.dp), Color.White, close)
+        SearchClose(Modifier.size(if (inLibrary) 44.dp else 50.dp), if (inLibrary) sun else Color.White, close)
     }
 }
 

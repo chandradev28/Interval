@@ -37,6 +37,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal val sun: Color @Composable get() = LocalAccent.current
+internal val libraryShortcuts = listOf(Section.Watchlist, Section.Downloads, Section.Watched, Section.Favorites, Section.Calendar, Section.Explore)
 private val graphite = Color(0xff202020)
 
 @Composable
@@ -100,7 +101,7 @@ internal fun BoxScope.IntervalDock(
         Section.Search -> "Search"
         Section.Calendar -> "Calendar"
         Section.Guide -> "Profile"
-        Section.Downloads, Section.Watchlist, Section.Watched, Section.Favorites, Section.Explore, Section.Upcoming -> "Library"
+        Section.FullLibrary, Section.Downloads, Section.Watchlist, Section.Watched, Section.Favorites, Section.Explore, Section.Upcoming -> "Library"
         Section.Directory -> "Browse"
         else -> "Home"
     }
@@ -118,7 +119,8 @@ internal fun BoxScope.IntervalDock(
             guide -> navigate(Section.Profile)
             compactLabel == "Search" -> search()
             compactLabel == "Settings" && settings != null -> { scope.launch { settings.animateScrollTo(0) } }
-            compactLabel == "Library" -> menu = true
+            section == Section.FullLibrary -> menu = true
+            compactLabel == "Library" -> navigate(Section.FullLibrary)
             compactLabel == "Home" -> home()
             list != null -> { scope.launch { list.animateScrollToItem(0) } }
             compactLabel == "Profile" -> navigate(Section.Profile)
@@ -160,7 +162,11 @@ internal fun BoxScope.IntervalDock(
                         .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         DockItem("Home", action = home)
                         Box(Modifier.weight(1f)) {
-                            Row { DockItem("Library") { menu = true } }
+                            Row {
+                                DockItem("Library", active = section == Section.FullLibrary) {
+                                    if (section == Section.FullLibrary) menu = true else navigate(Section.FullLibrary)
+                                }
+                            }
                             LibraryMenu(menu, { menu = false }, navigate)
                         }
                         DockItem("Statistics", 1.22f) { stats = true }
@@ -181,7 +187,7 @@ internal fun BoxScope.IntervalDock(
                 else navigate(Section.Spotlight)
             }.semantics { contentDescription = "Discover" }, contentAlignment = Alignment.Center) {
                 DockGlass(backdrop)
-                val goggles = if (collapse >= .5f && section != Section.Spotlight && !guide) Color.White else sun
+                val goggles = if (section == Section.FullLibrary || collapse >= .5f && section != Section.Spotlight && !guide) Color.White else sun
                 Canvas(Modifier.size(diameter * if (guide) .60f else .48f)) {
                     scale(size.width / 32f, pivot = Offset.Zero) {
                         for (x in listOf(7.5f, 24.5f)) {
@@ -221,7 +227,7 @@ internal fun BoxScope.IntervalDock(
 @Composable
 private fun LibraryMenu(open: Boolean, close: () -> Unit, navigate: (Section) -> Unit) {
     ActionMenu(open, close) {
-        listOf(Section.Watchlist, Section.Downloads, Section.Watched, Section.Favorites, Section.Calendar, Section.Explore).forEach { section ->
+        libraryShortcuts.forEach { section ->
             val icon = when (section) {
                 Section.Downloads -> Icons.Rounded.Download
                 Section.Watchlist -> Icons.Rounded.BookmarkBorder
@@ -239,11 +245,13 @@ private fun LibraryMenu(open: Boolean, close: () -> Unit, navigate: (Section) ->
 }
 
 @Composable
-private fun RowScope.DockItem(label: String, weight: Float = 1f, action: () -> Unit) {
-    Column(Modifier.weight(weight).fillMaxHeight().clip(pill).clickable(role = Role.Button, onClick = action),
+private fun RowScope.DockItem(label: String, weight: Float = 1f, active: Boolean = false, action: () -> Unit) {
+    val tint = if (active) sun else Color.White
+    Column(Modifier.weight(weight).fillMaxHeight().padding(vertical = 3.dp).clip(pill)
+        .background(if (active) Color.Black.copy(.72f) else Color.Transparent).clickable(role = Role.Button, onClick = action),
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        DockGlyph(label)
-        Text(label, color = Color.White, fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium,
+        DockGlyph(label, tint)
+        Text(label, color = tint, fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium,
             maxLines = 1, softWrap = false)
     }
 }

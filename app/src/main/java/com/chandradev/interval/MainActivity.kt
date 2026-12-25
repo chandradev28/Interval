@@ -89,6 +89,7 @@ private fun Interval(
     var searchDetail by remember { mutableStateOf<DetailPage?>(null) }
     val dockScroll = remember(section) { DockScroll() }
     var beforeProfile by rememberSaveable { mutableStateOf(Section.Home) }
+    var beforeShortcut by rememberSaveable { mutableStateOf(Section.Home) }
     val navigate: (Section) -> Unit = {
         searchDetail = null
         if (it == Section.Search) {
@@ -99,6 +100,9 @@ private fun Interval(
         }
         focus.clearFocus()
         if (it == Section.Profile && section != Section.Profile && section != Section.Search) beforeProfile = section
+        if (it in libraryShortcuts && section !in libraryShortcuts && section != Section.Search) {
+            beforeShortcut = if (section == Section.FullLibrary) section else Section.Home
+        }
         settings = it == Section.Settings
         if (!settings) section = it
     }
@@ -118,6 +122,7 @@ private fun Interval(
             section == Section.Profile -> navigate(beforeProfile)
             section == Section.Directory -> navigate(directoryFrom)
             section == Section.Guide -> navigate(Section.Spotlight)
+            section in libraryShortcuts -> navigate(beforeShortcut)
             section != Section.Home -> navigate(Section.Home)
             else -> exit()
         }
@@ -161,6 +166,8 @@ private fun Interval(
                                     }
                                 } else if (page == Section.Home) {
                                     TrackerHome(library, navigate, open, browse)
+                                } else if (page == Section.FullLibrary) {
+                                    FullLibraryPage(library, open)
                                 } else if (page == Section.Profile) {
                                     ProfilePage(library, foreground, open)
                                 } else if (page == Section.Spotlight) {
@@ -193,7 +200,7 @@ private fun Interval(
                 DetailStack(initial, library, { searchDetail = null }, navigate)
             }
             if (!settings && selected == null && searchDetail == null) {
-                IntervalDock(dockScroll, library, navigate, section = section, backdrop = dockArt)
+                IntervalDock(dockScroll, library, navigate, section = section, showSearch = section != Section.FullLibrary, backdrop = dockArt)
             }
         }
     }
