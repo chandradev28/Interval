@@ -130,7 +130,8 @@ internal fun TrailerPlayerControls(
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             PlayerSeekBar(
                                 durationMs = state.snapshot.durationMs,
-                                displayedPositionMs = state.scrubPositionMs ?: state.snapshot.positionMs,
+                                displayedPositionMs = state.displayPositionMs,
+                                seekable = state.canSeek, scrubbing = isScrubbing || state.snapshot.seeking,
                                 metrics = metrics,
                                 onScrubChange = { state.scrubPositionMs = it },
                                 onScrubFinished = { state.seekTo(state.scrubPositionMs ?: it) },

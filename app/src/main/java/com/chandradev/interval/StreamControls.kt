@@ -53,37 +53,56 @@ internal fun nextEpisode(counts: IntArray, season: Int, episode: Int): EpisodeId
     }
 }
 
+internal fun playbackMessage(frame: PlayerPlaybackSnapshot, opening: Boolean): String? = when {
+    frame.isEnded -> null
+    frame.buffering -> "Buffering…"
+    frame.seeking -> "Seeking…"
+    opening -> "Opening stream…"
+    else -> null
+}
+
+// Two distinct beats followed by a rest. The transition always has different start and end values.
+internal fun heartbeat(phase: Float): Float {
+    fun beat(center: Float, width: Float): Float {
+        val x = (1f - kotlin.math.abs(phase - center) / width).coerceIn(0f, 1f)
+        return x * x * (3f - 2f * x)
+    }
+    return maxOf(beat(.14f, .14f), beat(.38f, .14f) * .7f)
+}
+
 @Composable
-private fun BufferingArt(media: PlaybackInfo) {
-    val pulse = if (media.reduceMotion) null else rememberInfiniteTransition(label = "Heartbeat")
-        .animateFloat(1f, 1f, infiniteRepeatable(keyframes {
-            durationMillis = 1550
-            1.15f at 160
-            1.01f at 310
-            1.105f at 460
-            1f at 710
-        }), label = "Logo scale")
-    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-        AsyncImage(media.art, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
-        Box(Modifier.matchParentSize().background(Color.Black.copy(.62f)))
+internal fun BufferingArt(media: PlaybackInfo, message: String, compact: Boolean = false) {
+    val phase = if (media.reduceMotion) null else rememberInfiniteTransition(label = "Heartbeat")
+        .animateFloat(0f, 1f, infiniteRepeatable(tween(1260, easing = LinearEasing)), label = "Beat phase")
+    Box(if (compact) Modifier.fillMaxWidth() else Modifier.fillMaxSize().background(Color.Black),
+        contentAlignment = Alignment.Center) {
+        if (!compact) {
+            AsyncImage(media.art, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+            Box(Modifier.matchParentSize().background(Color.Black.copy(.62f)))
+        }
         var loaded by remember(media.logo) { mutableStateOf(false) }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.fillMaxWidth(.46f).fillMaxHeight(.38f).graphicsLayer {
-                scaleX = pulse?.value ?: 1f
+        Column(horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = if (compact) Modifier.background(Color.Black.copy(.62f), RoundedCornerShape(20.dp))
+                .padding(horizontal = 20.dp, vertical = 8.dp) else Modifier) {
+            val bounds = if (compact) Modifier.size(124.dp, 42.dp)
+                else Modifier.fillMaxWidth(.46f).fillMaxHeight(.38f)
+            Box(bounds.graphicsLayer {
+                scaleX = 1f + .13f * heartbeat(phase?.value ?: 0f)
                 scaleY = scaleX
             }, contentAlignment = Alignment.Center) {
                 if (!loaded) Text(media.title, color = Color.White, fontWeight = FontWeight.Bold,
-                    fontSize = 26.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    fontFamily = outfit, fontSize = if (compact) 15.sp else 26.sp, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 AsyncImage(media.logo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
                     onSuccess = { loaded = true }, onError = { loaded = false })
             }
-            Text("Buffering…", Modifier.padding(top = 22.dp).graphicsLayer {
-                val beat = ((pulse?.value ?: 1f) - 1f) / .15f
-                scaleX = 1f + beat * .13f
+            Text(message, Modifier.padding(top = if (compact) 6.dp else 22.dp).graphicsLayer {
+                val beat = heartbeat(phase?.value ?: 0f)
+                scaleX = 1f + beat * .10f
                 scaleY = scaleX
-                alpha = if (pulse == null) 1f else .68f + beat * .32f
-            }, fontSize = 15.sp,
-                color = Color.White.copy(.86f), letterSpacing = .7.sp)
+                alpha = if (phase == null) 1f else .63f + beat * .37f
+            }, fontFamily = outfit, fontSize = if (compact) 13.sp else 15.sp,
+                color = Color.White, letterSpacing = .7.sp)
         }
     }
 }
@@ -99,7 +118,7 @@ private fun Control(icon: ImageVector, label: String, action: () -> Unit) {
 }
 
 @Composable
-internal fun StreamControls(state: TrailerPlaybackState, media: PlaybackInfo, buffering: Boolean,
+internal fun StreamControls(state: TrailerPlaybackState, media: PlaybackInfo, opening: Boolean,
     failed: Boolean, intro: LongRange?, popup: () -> Unit, close: () -> Unit, choose: (EpisodeId, Boolean) -> Unit) {
     val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("library", 0)
     val captions = remember(media) { CaptionState(prefs) }
@@ -109,7 +128,14 @@ internal fun StreamControls(state: TrailerPlaybackState, media: PlaybackInfo, bu
     var locked by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf<PlaybackMenu?>(null) }
     val frame = state.snapshot
-    val position = state.scrubPositionMs ?: frame.positionMs
+    val position = state.displayPositionMs
+    val buffering = opening && !frame.rendered
+    val message = playbackMessage(frame, buffering)
+    var waiting by remember { mutableStateOf(false) }
+    LaunchedEffect(message != null) {
+        if (message != null) delay(280)
+        waiting = message != null
+    }
     val scrubbing = state.scrubPositionMs != null
     LaunchedEffect(shown, frame.isPlaying, scrubbing, panel, locked) {
         if (shown && frame.isPlaying && !scrubbing && panel == null) {
@@ -125,7 +151,12 @@ internal fun StreamControls(state: TrailerPlaybackState, media: PlaybackInfo, bu
             if (!failed && !buffering) {
                 CaptionOverlay(captions, state)
             }
-            if (buffering) BufferingArt(media)
+            if (!failed && message != null) {
+                if (buffering) BufferingArt(media, message)
+                else if (waiting && !scrubbing) Box(Modifier.align(Alignment.Center)) {
+                    BufferingArt(media, message, compact = true)
+                }
+            }
             if (!failed && !buffering) {
                 if (locked) Box(Modifier.fillMaxSize().clickable { shown = !shown })
                 else GestureSurface(state) { shown = !shown }
@@ -139,7 +170,7 @@ internal fun StreamControls(state: TrailerPlaybackState, media: PlaybackInfo, bu
                         if (!locked || failed || buffering) Control(Icons.Rounded.ArrowBack, "Back to streams", close)
                     }
                     if (!failed && !buffering && !locked) {
-                        CenterControls(frame, metrics,
+                        if (message == null || !waiting || scrubbing) CenterControls(frame, metrics,
                             { state.seekTo(position - PlayerDoubleTapSeekStepMs) },
                             { state.seekTo(position + PlayerDoubleTapSeekStepMs) },
                             { shown = true; state.togglePlayback() },
@@ -151,7 +182,8 @@ internal fun StreamControls(state: TrailerPlaybackState, media: PlaybackInfo, bu
                             if (media.subtitle.isNotEmpty()) Text(media.subtitle, fontSize = 14.sp, color = muted,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             PlayerSeekBar(frame.durationMs, position, metrics, { state.scrubPositionMs = it },
-                                { state.seekTo(state.scrubPositionMs ?: it) }, showTimes = false)
+                                { state.seekTo(state.scrubPositionMs ?: it) }, showTimes = false,
+                                seekable = state.canSeek, scrubbing = scrubbing || frame.seeking)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
                                     media.next?.let { next -> Control(Icons.Rounded.SkipNext, "Next episode") { choose(next, false) } }

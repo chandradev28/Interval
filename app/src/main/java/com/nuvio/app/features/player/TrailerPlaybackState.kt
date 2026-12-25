@@ -17,9 +17,36 @@ internal class TrailerPlaybackState {
     var snapshot by mutableStateOf(PlayerPlaybackSnapshot())
     var playWhenReady by mutableStateOf(true)
         private set
+    var linkExpired = false
     var error by mutableStateOf<String?>(null)
     var scrubPositionMs by mutableStateOf<Long?>(null)
     var controller by mutableStateOf<PlayerEngineController?>(null)
+    private var pendingSeekMs by mutableStateOf<Long?>(null)
+    private var seekStartedMs = 0L
+    val displayPositionMs get() = scrubPositionMs ?: pendingSeekMs ?: snapshot.positionMs
+    val canSeek get() = snapshot.durationMs > 0 && controller?.isCurrentMediaItemSeekable == true
+
+    // Keep the user's target steady while the decoder is still publishing old timestamps.
+    // Never save a preview position as actual playback or count it as a completion.
+    fun beginSeek(target: Long, now: Long) {
+        seekSerial++
+        pendingSeekMs = target
+        seekStartedMs = now
+        snapshot = snapshot.copy(isEnded = false, seeking = true)
+    }
+
+    fun acceptFrame(frame: PlayerPlaybackSnapshot, now: Long) {
+        val target = pendingSeekMs
+        if (target != null && now - seekStartedMs < 3000 &&
+            (frame.seeking || kotlin.math.abs(frame.positionMs - target) > 750L)) {
+            snapshot = snapshot.copy(isPlaying = false, isLoading = frame.isLoading,
+                buffering = frame.buffering, seeking = true)
+            return
+        }
+        pendingSeekMs = null
+        snapshot = frame
+    }
+
     var presentationId by mutableIntStateOf(0)
         private set
 
@@ -27,7 +54,8 @@ internal class TrailerPlaybackState {
         controller?.pause()
         controller = null
         scrubPositionMs = null
-        snapshot = snapshot.copy(isLoading = true)
+        pendingSeekMs = null
+        snapshot = snapshot.copy(isLoading = true, buffering = false, seeking = false)
         presentationId += 1
     }
 
@@ -43,10 +71,11 @@ internal class TrailerPlaybackState {
     }
 
     fun seekTo(positionMs: Long) {
-        val position = positionMs.coerceIn(0L, snapshot.durationMs.coerceAtLeast(0L))
-        seekSerial++
-        controller?.seekTo(position)
-        snapshot = snapshot.copy(positionMs = position, isEnded = false)
         scrubPositionMs = null
+        val engine = controller ?: return
+        if (!canSeek) return
+        val position = positionMs.coerceIn(0L, snapshot.durationMs)
+        beginSeek(position, android.os.SystemClock.elapsedRealtime())
+        engine.seekTo(position)
     }
 }

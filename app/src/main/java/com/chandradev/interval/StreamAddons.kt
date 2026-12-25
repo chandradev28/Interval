@@ -31,7 +31,8 @@ internal data class StreamAddon(val name: String, val manifest: String, val type
 }
 
 internal data class StreamChoice(val name: String, val url: String, val youtube: Boolean, val headers: Map<String,String>,
-    val badges: List<String> = emptyList(), val description: String = "", val subtitles: List<CaptionLink> = emptyList())
+    val badges: List<String> = emptyList(), val description: String = "", val subtitles: List<CaptionLink> = emptyList(),
+    val mimeType: String? = null)
 
 internal fun firstEpisode(counts: List<Int>, specials: Int): EpisodeId? {
     val index = counts.indexOfFirst { it > 0 }
@@ -191,18 +192,72 @@ internal suspend fun loadAddon(input: String): StreamAddon {
     return parseAddon(url, addonRequest(url))
 }
 
-internal fun parseStreams(data: JSONObject) = data.rows("streams").mapNotNull { row ->
-    val yt = row.text("ytId")?.takeIf { videoId.matches(it) }
-    val url = yt ?: row.text("url")?.toHttpUrlOrNull()?.takeIf {
-        it.isHttps && it.username.isEmpty() && it.password.isEmpty() && it.fragment == null
-    }?.toUri()?.toASCIIString() ?: return@mapNotNull null
-    val request = row.optJSONObject("behaviorHints")?.optJSONObject("proxyHeaders")?.optJSONObject("request")
-    val headers = buildMap<String,String> {
-        for (key in listOf("User-Agent","Referer","Origin")) {
-            request?.text(key)?.takeIf { it.length < 2048 && it.all { c -> c.code in 32..126 } }?.let { put(key,it) }
-        }
+private val playbackHeaderNames = listOf("User-Agent", "Referer", "Origin", "Accept", "Accept-Language",
+    "X-Requested-With").associateBy { it.lowercase() } + ("referrer" to "Referer")
+
+// Providers may supply a pipe suffix or a request object. Keep range/host/credential headers
+// under transport control, since redirects and adaptive segments can use other hosts.
+private fun playbackHeaders(row: JSONObject, suffix: String): Map<String,String> = buildMap {
+    fun addHeader(key: String, raw: String?) {
+        val name = playbackHeaderNames[key.trim().lowercase()] ?: return
+        val value = raw?.trim()?.takeIf { it.length in 1..2048 && it.all { c -> c.code in 32..126 } } ?: return
+        put(name, value)
+    }
+    if (suffix.isNotEmpty()) {
+        val parsed = ("https://headers.invalid/?" + suffix).toHttpUrlOrNull()
+        parsed?.queryParameterNames?.forEach { addHeader(it, parsed.queryParameter(it)) }
     }
     val hint = row.optJSONObject("behaviorHints")
+    for (request in listOfNotNull(row.optJSONObject("headers"), hint?.optJSONObject("headers"),
+        hint?.optJSONObject("proxyHeaders")?.optJSONObject("request"))) {
+        for (key in request.keys()) addHeader(key, request.opt(key) as? String)
+    }
+}
+
+private fun mediaLink(raw: String, endpoint: String?): String? {
+    val link = raw.toHttpUrlOrNull() ?: when {
+        raw.startsWith("//") -> ("https:" + raw).toHttpUrlOrNull()
+        raw.startsWith("/") || raw.startsWith("./") || raw.startsWith("../") -> endpoint?.toHttpUrlOrNull()?.resolve(raw)
+        else -> null
+    } ?: return null
+    if (!link.isHttps || link.username.isNotEmpty() || link.password.isNotEmpty()) return null
+    return link.newBuilder().fragment(null).build().toUri().toASCIIString()
+}
+
+private fun youtubeSource(raw: String?): String? {
+    val url = raw?.toHttpUrlOrNull() ?: return null
+    if (!url.isHttps || url.username.isNotEmpty() || url.password.isNotEmpty()) return null
+    val id = when (url.host) {
+        "youtu.be" -> url.pathSegments.firstOrNull()
+        "www.youtube.com", "youtube.com", "m.youtube.com", "www.youtube-nocookie.com" ->
+            when (url.pathSegments.firstOrNull()) {
+                "watch" -> url.queryParameter("v")
+                "embed", "shorts", "live" -> url.pathSegments.getOrNull(1)
+                else -> null
+            }
+        else -> null
+    }
+    return id?.takeIf { videoId.matches(it) }
+}
+
+internal fun parseStreams(data: JSONObject, endpoint: String? = null) = data.rows("streams").mapNotNull { row ->
+    val yt = row.text("ytId")?.takeIf { videoId.matches(it) }
+        ?: youtubeSource(row.text("url") ?: row.text("externalUrl"))
+    val raw = row.text("url") ?: row.text("externalUrl")?.takeIf {
+        it.substringBefore('?').substringBefore('#').substringAfterLast('.').lowercase() in
+            setOf("m3u8", "mpd", "mp4", "webm", "mkv", "m4v", "mov", "ts")
+    }.orEmpty()
+    val separator = raw.indexOf('|').takeIf { i ->
+        i >= 0 && raw.substring(i + 1).split('&').any { it.substringBefore('=').lowercase() in playbackHeaderNames }
+    }
+    val url = yt ?: mediaLink(raw.take(separator ?: raw.length).trim(), endpoint) ?: return@mapNotNull null
+    val headers = playbackHeaders(row, separator?.let { raw.substring(it + 1) }.orEmpty())
+    val hint = row.optJSONObject("behaviorHints")
+    val response = hint?.optJSONObject("proxyHeaders")?.optJSONObject("response")
+    val type = response?.keys()?.asSequence()?.firstOrNull { it.equals("Content-Type", true) }
+        ?.let { response.text(it) } ?: hint?.text("contentType") ?: row.text("mimeType") ?: row.text("type")
+    val mime = com.nuvio.app.features.player.adaptiveMime(type, url)
+        ?: com.nuvio.app.features.player.adaptiveMime(null, hint?.text("filename").orEmpty())
     val lines = listOfNotNull(row.text("name"), row.text("title"), row.text("description"))
         .flatMap { it.lines() }.map { it.trim() }.filter { it.isNotBlank() }.distinct()
     val info = lines.joinToString(" ")
@@ -212,17 +267,26 @@ internal fun parseStreams(data: JSONObject) = data.rows("streams").mapNotNull { 
         tags.add(String.format(java.util.Locale.US, "%.1f GB", size / 1e9))
     StreamChoice(lines.firstOrNull().orEmpty()
         .take(220).ifBlank { if (yt != null) "YouTube" else URI(url).host },
-        url, yt != null, headers, tags, lines.drop(1).joinToString("\n").take(1200), captionLinks(row))
-}.distinctBy { it.url }.take(60)
+        url, yt != null, headers, tags, lines.drop(1).joinToString("\n").take(1200), captionLinks(row), mime)
+}.distinctBy { Triple(it.url, it.headers, it.mimeType) }.take(60)
 
-internal fun streamResults(data: JSONObject): List<StreamChoice> {
+internal fun streamResults(data: JSONObject, endpoint: String? = null): List<StreamChoice> {
     val entries = data.optJSONArray("streams") ?: throw AddonFailure("Invalid stream response")
-    val streams = parseStreams(data)
+    val streams = parseStreams(data, endpoint)
     if (streams.isEmpty() && entries.length() > 0) throw AddonFailure("No supported stream links")
     if (streams.isEmpty() && !data.isNull("error")) throw AddonFailure("Add-on reported an error")
     return streams
 }
 
 internal suspend fun loadStreams(url: String) = withContext(Dispatchers.Default) {
-    streamResults(addonRequest(url))
+    streamResults(addonRequest(url), url)
+}
+
+// Refresh only the selected provider and rendition. Ambiguous matches must go back to the user.
+internal suspend fun renewStream(raw: String, providerId: String?, streamId: String?, imdb: String?,
+    episode: EpisodeId?): StreamChoice? {
+    if (providerId == null || streamId == null || imdb == null) return null
+    val addon = readAddons(raw).singleOrNull { it.enabled && sourceId(it.manifest) == providerId } ?: return null
+    val endpoint = addon.endpoint(episode != null, imdb, episode) ?: return null
+    return loadStreams(endpoint).singleOrNull { !it.youtube && it.identity() == streamId }
 }

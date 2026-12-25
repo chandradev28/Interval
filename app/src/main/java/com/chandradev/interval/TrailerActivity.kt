@@ -116,7 +116,7 @@ class TrailerActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xffffec32))) {
-                var embedded by remember { mutableStateOf(false) }
+                var embedded by remember { mutableStateOf(intent.getBooleanExtra("embedOnly", false)) }
                 if (!embedded) {
                     val state = remember { TrailerPlaybackState() }
                     var source by remember { mutableStateOf<TrailerPlaybackSource?>(null) }

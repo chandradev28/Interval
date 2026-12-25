@@ -27,6 +27,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.*
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.*
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
@@ -34,10 +36,10 @@ import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 
 internal data class TrailerPlaybackSource(val videoUrl: String, val audioUrl: String? = null,
-    val headers: Map<String, String> = emptyMap(), val mpv: Boolean = false)
+    val headers: Map<String, String> = emptyMap(), val mpv: Boolean = false, val mimeType: String? = null)
 internal data class PlayerPlaybackSnapshot(val positionMs: Long = 0, val durationMs: Long = 0,
     val isPlaying: Boolean = false, val isEnded: Boolean = false, val isLoading: Boolean = true,
-    val rendered: Boolean = false)
+    val rendered: Boolean = false, val buffering: Boolean = false, val seeking: Boolean = false)
 internal interface PlayerEngineController {
     val view: PlayerView? get() = null
     val exo: ExoPlayer? get() = null
@@ -71,7 +73,7 @@ internal fun EnterImmersivePlayerMode(keepScreenAwake: Boolean) {
 
 @Composable
 internal fun PlatformPlayerSurface(sourceUrl: String, sourceAudioUrl: String?, headers: Map<String,String>,
-    modifier: Modifier, playWhenReady: Boolean, useMpv: Boolean, cropped: Boolean, onControllerReady: (PlayerEngineController) -> Unit,
+    mimeType: String?, onExpired: () -> Unit, modifier: Modifier, playWhenReady: Boolean, useMpv: Boolean, cropped: Boolean, onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit, onError: (String) -> Unit) {
     if (useMpv) {
         MpvPlayerSurface(sourceUrl, headers, modifier, playWhenReady, cropped, onControllerReady, onSnapshot, onError)
@@ -93,6 +95,7 @@ internal fun PlatformPlayerSurface(sourceUrl: String, sourceAudioUrl: String?, h
         ExoPlayer.Builder(context, renderersFactory).setLoadControl(loadControl).build()
     }
     val trailer = androidx.activity.compose.LocalActivity.current is com.chandradev.interval.TrailerActivity
+    val format = remember(player) { PlaybackFormat(sourceUrl) }
     val controller = remember(player) { MediaController(player) }
     var ratio by remember(player) { mutableFloatStateOf(16f / 9f) }
     var rendered by remember(player) { mutableStateOf(false) }
@@ -105,23 +108,46 @@ internal fun PlatformPlayerSurface(sourceUrl: String, sourceAudioUrl: String?, h
             } else if (event == resumeEvent) foreground = true
         }
         lifecycle.addObserver(observer)
+        val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers)
+            .setConnectTimeoutMs(12000).setReadTimeoutMs(20000)
+        val factory = when {
+            sourceUrl.startsWith("file:") -> DefaultMediaSourceFactory(androidx.media3.datasource.FileDataSource.Factory())
+            trailer -> DefaultMediaSourceFactory(http)
+            else -> DefaultMediaSourceFactory(DataSource.Factory { format.observe(http.createDataSource()) })
+        }
+        fun item(mime: String?) = factory.createMediaSource(
+            MediaItem.Builder().setUri(sourceUrl).setMimeType(mime).build())
+        var retried = false
         val listener = object : Player.Listener {
             override fun onRenderedFirstFrame() { if (!trailer) rendered = true }
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0)
                     ratio = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
             }
-            override fun onPlayerError(error: PlaybackException) { fail(error.errorCodeName) }
+            override fun onPlayerError(error: PlaybackException) {
+                if (trailer) {
+                    fail(error.errorCodeName)
+                    return
+                }
+                val status = generateSequence<Throwable>(error) { it.cause }.take(10)
+                    .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
+                if (status in listOf(401, 403, 404, 410)) onExpired()
+                val detected = format.manifest
+                if (status == null && !rendered && !retried && detected != null && detected != mimeType) {
+                    retried = true
+                    runCatching {
+                        player.setMediaSource(item(detected))
+                        player.prepare()
+                    }.onSuccess { return }
+                }
+                fail(sourceFailure(error, format.webPage))
+            }
         }
         if (trailer) player.volume = 0f
         player.addListener(listener)
         onControllerReady(controller)
         runCatching {
-            val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers)
-            val factory = if (sourceUrl.startsWith("file:"))
-                DefaultMediaSourceFactory(androidx.media3.datasource.FileDataSource.Factory())
-            else DefaultMediaSourceFactory(http)
-            val video = factory.createMediaSource(MediaItem.fromUri(sourceUrl))
+            val video = item(mimeType)
             player.setAudioAttributes(AudioAttributes.DEFAULT, true)
             player.setHandleAudioBecomingNoisy(true)
             player.setMediaSource(if (sourceAudioUrl == null) video else MergingMediaSource(video,
@@ -137,26 +163,27 @@ internal fun PlatformPlayerSurface(sourceUrl: String, sourceAudioUrl: String?, h
     LaunchedEffect(player, foreground, playWhenReady) { player.playWhenReady = foreground && playWhenReady }
     LaunchedEffect(player, rendered, foreground) {
         if (!rendered && foreground) {
-            delay(15000)
+            delay(if (trailer) 15000L else 45000L)
             if (!rendered) fail("No video frame received. Try another source.")
         }
     }
     LaunchedEffect(player) {
         var bufferingSince = 0L
         while (true) {
-            if (foreground && player.playWhenReady && player.playbackState == Player.STATE_BUFFERING) {
+            val buffering = player.playbackState == Player.STATE_BUFFERING
+            if (foreground && player.playWhenReady && buffering) {
                 val now = android.os.SystemClock.elapsedRealtime()
                 if (bufferingSince == 0L) bufferingSince = now
-                if (now - bufferingSince > 20000L) {
+                if (now - bufferingSince > 40000L) {
                     fail("Buffering timed out. Retry or choose another source.")
                     break
                 }
             } else bufferingSince = 0L
             snapshot(PlayerPlaybackSnapshot(player.currentPosition, player.duration.coerceAtLeast(0L),
                 player.isPlaying, player.playbackState == Player.STATE_ENDED,
-                player.playbackState == Player.STATE_BUFFERING || (!rendered && player.playbackState != Player.STATE_READY),
-                rendered))
-            delay(250)
+                buffering || (!rendered && player.playbackState != Player.STATE_READY),
+                rendered, buffering = buffering))
+            delay(if (buffering) 100L else 250L)
         }
     }
     if (trailer) {

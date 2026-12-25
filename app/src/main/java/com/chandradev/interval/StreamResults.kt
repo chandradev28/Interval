@@ -122,8 +122,7 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
         autoSource = null
         exact = null
         lastSource = if (addon == null) -2 else library.addons.indexOfFirst { it.manifest == addon.manifest }
-        if (stream.youtube) context.startActivity(TrailerActivity.intentFor(context, stream.url, name))
-        else launch.launch(StreamActivity.intent(context, name, playbackKey, stream)
+        launch.launch(StreamActivity.intent(context, name, playbackKey, stream)
             .putExtra("sourceId", if (addon == null) OFFLINE_SOURCE else sourceId(addon.manifest)).putExtra("streamId", stream.identity())
             .putExtra("imdb", imdb).putStringArrayListExtra("captions", ArrayList(stream.subtitles.take(60).map { it.encode() }))
             .putExtra("title", title.name).putExtra("overview", title.overview.take(3000))
@@ -152,7 +151,7 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
         autoSource = null
         val match = exact
         exact = null
-        batch.streams.firstOrNull { !it.youtube && (match == null || it.identity() == match) }?.let { play(it, addon) }
+        batch.streams.firstOrNull { match == null || it.identity() == match }?.let { play(it, addon) }
     }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()

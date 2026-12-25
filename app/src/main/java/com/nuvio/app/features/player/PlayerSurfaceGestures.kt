@@ -119,11 +119,15 @@ internal fun Modifier.playerSurfaceDragGestures(
             val horizontalSeekBaselineMs = currentPositionMsState.value
             var horizontalSeekPreviewMs = horizontalSeekBaselineMs
 
+            var released = false
             while (true) {
                 val event = awaitPointerEvent()
                 if (event.changes.size > 1) break
                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                if (!change.pressed) break
+                if (!change.pressed) {
+                    released = !change.isConsumed
+                    break
+                }
 
                 val delta = change.position - change.previousPosition
                 totalDx += delta.x
@@ -137,7 +141,7 @@ internal fun Modifier.playerSurfaceDragGestures(
                     )
                     val horizontalDominant =
                         !holdToSpeedActive &&
-                            !isInBackGestureEdge &&
+                            currentDurationMsState.value > 0L && !isInBackGestureEdge &&
                             abs(totalDx) > viewConfiguration.touchSlop &&
                             abs(totalDx) > abs(totalDy)
                     val verticalDominant =
@@ -219,8 +223,9 @@ internal fun Modifier.playerSurfaceDragGestures(
                 change.consume()
             }
 
-            if (gestureMode == PlayerGestureMode.HorizontalSeek && !isHoldToSpeedGestureActiveState.value) {
-                commitHorizontalSeekState.value(horizontalSeekPreviewMs)
+            if (gestureMode == PlayerGestureMode.HorizontalSeek) {
+                if (released && !isHoldToSpeedGestureActiveState.value)
+                    commitHorizontalSeekState.value(horizontalSeekPreviewMs)
                 clearLiveGestureFeedbackState.value()
             }
         }

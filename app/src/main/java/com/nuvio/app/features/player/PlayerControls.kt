@@ -145,10 +145,19 @@ internal fun PlayerSeekBar(
     onScrubFinished: (Long) -> Unit,
     modifier: Modifier = Modifier,
     showTimes: Boolean = true,
+    seekable: Boolean = true,
+    scrubbing: Boolean = false,
 ) {
     val seekDurationMs = durationMs.coerceAtLeast(1L)
     val seekDescription = "Seek"
     val position = displayedPositionMs.coerceIn(0L, seekDurationMs).toFloat()
+    // Animate ordinary playback ticks only. A drag or a jump should follow the finger immediately.
+    val animated = remember(seekDurationMs) { androidx.compose.animation.core.Animatable(position) }
+    LaunchedEffect(position, scrubbing) {
+        if (scrubbing || kotlin.math.abs(position - animated.value) > 800f) animated.snapTo(position)
+        else animated.animateTo(position, androidx.compose.animation.core.tween(220,
+            easing = androidx.compose.animation.core.LinearEasing))
+    }
     Column(modifier = modifier) {
         Slider(
             modifier = Modifier
@@ -156,10 +165,10 @@ internal fun PlayerSeekBar(
                 .height(metrics.sliderTouchHeight)
                 .graphicsLayer(scaleY = metrics.sliderScaleY)
                 .semantics { contentDescription = seekDescription },
-            value = position, valueRange = 0f..seekDurationMs.toFloat(),
+            value = if (scrubbing) position else animated.value, valueRange = 0f..seekDurationMs.toFloat(),
             onValueChange = { value -> onScrubChange(value.toLong()) },
             onValueChangeFinished = { onScrubFinished(displayedPositionMs.coerceIn(0L, seekDurationMs)) },
-            enabled = durationMs > 0L,
+            enabled = seekable && durationMs > 0L,
             colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White),
         )
         if (showTimes) Row(

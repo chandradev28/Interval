@@ -99,6 +99,7 @@ private fun TrailerPlaybackSurface(
             presentationId == state.presentationId
         ) {
             if (snapshot.durationMs > 0L && player.isCurrentMediaItemSeekable) {
+                state.beginSeek(resumePositionMs.coerceAtMost(snapshot.durationMs), android.os.SystemClock.elapsedRealtime())
                 player.seekTo(resumePositionMs.coerceAtMost(snapshot.durationMs))
             }
             restoringPosition = false
@@ -113,6 +114,8 @@ private fun TrailerPlaybackSurface(
         sourceUrl = source.videoUrl,
         sourceAudioUrl = source.audioUrl,
         headers = source.headers,
+        mimeType = source.mimeType,
+        onExpired = { state.linkExpired = true },
         useMpv = source.mpv, cropped = state.cropped,
         modifier = Modifier.fillMaxSize(),
         playWhenReady = state.playWhenReady && !restoringPosition && !state.snapshot.isEnded &&
@@ -123,8 +126,10 @@ private fun TrailerPlaybackSurface(
         },
         onSnapshot = {
             snapshot = it
-            if (!restoringPosition && presentationId == state.presentationId) {
-                state.snapshot = it
+            if (presentationId == state.presentationId && restoringPosition) {
+                state.snapshot = state.snapshot.copy(isLoading = true, buffering = it.buffering)
+            } else if (presentationId == state.presentationId) {
+                state.acceptFrame(it, android.os.SystemClock.elapsedRealtime())
                 // Deliver every engine tick, including repeated positions during a stall.
                 state.onPlaybackSample?.invoke()
             }

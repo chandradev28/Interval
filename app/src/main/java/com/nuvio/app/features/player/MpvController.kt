@@ -34,7 +34,9 @@ internal class MpvController(context: Context, private val headers: Map<String,S
         mpv.setOptionString("audio-file-auto", "no")
         headers["User-Agent"]?.let { mpv.setOptionString("user-agent", it) }
         headers["Referer"]?.let { mpv.setOptionString("referrer", it) }
-        headers["Origin"]?.takeUnless { ',' in it }?.let { mpv.setOptionString("http-header-fields", "Origin: $it") }
+        val fields = headers.filterKeys { it != "User-Agent" && it != "Referer" }
+            .map { (name, value) -> "$name: $value".replace("\\", "\\\\").replace(",", "\\,") }
+        if (fields.isNotEmpty()) mpv.setOptionString("http-header-fields", fields.joinToString(","))
     }
     override fun observeProperties() = Unit
 
@@ -54,14 +56,16 @@ internal class MpvController(context: Context, private val headers: Map<String,S
         val duration = mpv.getPropertyDouble("duration") ?: 0.0
         val ready = position != null && (mpv.getPropertyInt("width") ?: 0) > 0
         isCurrentMediaItemSeekable = mpv.getPropertyBoolean("seekable") == true
-        val loading = !ready || mpv.getPropertyBoolean("paused-for-cache") == true
+        val buffering = !ended && mpv.getPropertyBoolean("paused-for-cache") == true
+        val seeking = !ended && mpv.getPropertyBoolean("seeking") == true
+        val loading = !ended && (!ready || buffering || seeking)
         PlayerPlaybackSnapshot(((position ?: 0.0) * 1000).toLong(), (duration * 1000).toLong(),
-            !loading && !ended && mpv.getPropertyBoolean("pause") == false, ended, loading, ready)
+            !loading && !ended && mpv.getPropertyBoolean("pause") == false, ended, loading, ready, buffering, seeking)
     }
 
     override fun pause() = executeMpv { mpv.setPropertyBoolean("pause", true) }
     override fun play() = executeMpv { mpv.setPropertyBoolean("pause", false) }
-    override fun seekTo(time: Long) = executeMpv { mpv.command("seek", (time / 1000.0).toString(), "absolute") }
+    override fun seekTo(time: Long) = executeMpv { mpv.command("seek", (time / 1000.0).toString(), "absolute+exact") }
     override fun setPlaybackSpeed(rate: Float) {
         speed = rate
         executeMpv { mpv.setPropertyDouble("speed", rate.toDouble()) }
@@ -127,16 +131,18 @@ internal fun MpvPlayerSurface(url: String, headers: Map<String,String>, modifier
                 fail("Unable to start the video surface")
                 return@LaunchedEffect
             }
-            var stalled = 0
+            var stalledSince: Long? = null
             while (isActive) {
                 val frame = view.readFrame() ?: break
                 publish(frame)
-                stalled = if (foreground && frame.isLoading) stalled + 1 else 0
-                if (stalled >= 60) {
-                    fail("This source did not start in either player. Choose another stream.")
+                val now = android.os.SystemClock.elapsedRealtime()
+                stalledSince = if (foreground && frame.isLoading && (!frame.rendered || autoplay))
+                    stalledSince ?: now else null
+                if (now - (stalledSince ?: now) >= 40000) {
+                    fail("Stream timed out. Retry or choose another source.")
                     break
                 }
-                delay(250)
+                delay(if (frame.isLoading) 100L else 250L)
             }
         } catch (e: CancellationException) { throw e }
         catch (_: LinkageError) { fail("MPV is unavailable on this device.") }

@@ -15,7 +15,7 @@ import java.util.Locale
 internal data class ViewingSample(val position: Long, val playing: Boolean, val seek: Long, val ended: Boolean = false)
 
 internal fun PlayerPlaybackSnapshot.viewingSample(seek: Long, blocked: Boolean): ViewingSample {
-    val eligible = rendered && !isLoading && !blocked
+    val eligible = rendered && !isLoading && !buffering && !seeking && !blocked
     return ViewingSample(positionMs, eligible && isPlaying && !isEnded, seek, eligible && isEnded)
 }
 

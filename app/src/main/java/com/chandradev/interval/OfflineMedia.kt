@@ -18,7 +18,7 @@ internal const val OFFLINE_SOURCE = "offline"
 private const val PREFIX = "offline-entry-"
 
 internal fun StreamChoice.downloadable(): Boolean {
-    if (youtube) return false
+    if (youtube || mimeType != null) return false
     val path = runCatching { httpsUrl(url).path.lowercase() }.getOrNull() ?: return false
     return listOf(".m3u8", ".m3u", ".mpd", ".ism", "/manifest").none { path.endsWith(it) }
 }

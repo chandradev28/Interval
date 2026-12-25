@@ -65,8 +65,8 @@ internal fun GestureSurface(state: TrailerPlaybackState, toggle: () -> Unit) {
             rememberUpdatedState({ point ->
                 val side = point.x / size.width.coerceAtLeast(1)
                 when {
-                    side < PlayerLeftGestureBoundary -> { state.seekTo(state.snapshot.positionMs - 10000); message = "−10s" }
-                    side > PlayerRightGestureBoundary -> { state.seekTo(state.snapshot.positionMs + 10000); message = "+10s" }
+                    state.canSeek && side < PlayerLeftGestureBoundary -> { state.seekTo(state.displayPositionMs - 10000); message = "−10s" }
+                    state.canSeek && side > PlayerRightGestureBoundary -> { state.seekTo(state.displayPositionMs + 10000); message = "+10s" }
                     else -> state.togglePlayback()
                 }
             }), rememberUpdatedState({
@@ -75,12 +75,12 @@ internal fun GestureSurface(state: TrailerPlaybackState, toggle: () -> Unit) {
                 message = "2×"
             }), stop, rememberUpdatedState({}))
         .playerSurfaceDragGestures(control, size, true, edge, edge, off, rememberUpdatedState(true),
-            rememberUpdatedState(speed != null), rememberUpdatedState(state.snapshot.positionMs),
-            rememberUpdatedState(state.snapshot.durationMs), stop,
-            rememberUpdatedState({ position, _ -> message = formatPlaybackTime(position) }),
+            rememberUpdatedState(speed != null), rememberUpdatedState(state.displayPositionMs),
+            rememberUpdatedState(if (state.canSeek) state.snapshot.durationMs else 0L), stop,
+            rememberUpdatedState({ position, _ -> state.scrubPositionMs = position; message = formatPlaybackTime(position) }),
             rememberUpdatedState({ level -> message = "Brightness " + (level*100).toInt() + "%" }),
             rememberUpdatedState({ level -> message = "Volume " + (level.fraction*100).toInt() + "%" }),
-            rememberUpdatedState({ message = "" }), rememberUpdatedState({}),
+            rememberUpdatedState({ state.scrubPositionMs = null; message = "" }), rememberUpdatedState({}),
             rememberUpdatedState({ position -> state.seekTo(position) })),
         contentAlignment = Alignment.Center) {
         if (message.isNotBlank()) Text(message, Modifier.background(Color.Black.copy(.75f), CircleShape)

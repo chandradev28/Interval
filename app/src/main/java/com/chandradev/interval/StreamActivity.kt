@@ -6,21 +6,38 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.core.view.*
 import com.nuvio.app.features.player.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 
 class StreamActivity : ComponentActivity() {
     companion object {
         internal fun intent(context: Context, name: String, key: String, stream: StreamChoice) =
             Intent(context, StreamActivity::class.java).putExtra("name", name).putExtra("key", key)
-                .putExtra("url", stream.url).putExtra("headers", Bundle().apply {
+                .putExtra("youtube", stream.youtube)
+                .putExtra("mimeType", stream.mimeType).putExtra("url", stream.url).putExtra("headers", Bundle().apply {
                     stream.headers.forEach { (header, value) -> putString(header, value) }
                 })
+    }
+
+    @Composable
+    private fun Opening(media: PlaybackInfo, message: String) {
+        Box(Modifier.fillMaxSize()) {
+            BufferingArt(media, message)
+            IconButton({ finish() }, Modifier.align(Alignment.TopEnd).safeDrawingPadding()) {
+                Icon(Icons.Rounded.ArrowBack, "Back to streams", tint = Color.White)
+            }
+        }
     }
 
     private var inPopup by mutableStateOf(false)
@@ -54,10 +71,17 @@ class StreamActivity : ComponentActivity() {
         val key = intent.getStringExtra("key") ?: return finish()
         val media = PlaybackInfo(intent)
         val headers = intent.getBundleExtra("headers") ?: Bundle()
-        val source = TrailerPlaybackSource(url, headers = headers.keySet().associateWith { headers.getString(it).orEmpty() })
+        val original = TrailerPlaybackSource(url, mimeType = intent.getStringExtra("mimeType"),
+            headers = headers.keySet().associateWith { headers.getString(it).orEmpty() })
         val prefs = getSharedPreferences("library", MODE_PRIVATE)
         val viewing = getSharedPreferences("watch-time", MODE_PRIVATE)
-        val engine = playbackEngine(prefs)
+        val youtube = intent.getBooleanExtra("youtube", false) && videoId.matches(url)
+        // An extracted YouTube source may require separate audio and video tracks.
+        val engine = if (youtube) Engine.MEDIA3 else playbackEngine(prefs)
+        fun embed() {
+            startActivity(TrailerActivity.intentFor(this, url, media.title).putExtra("embedOnly", true))
+            finish()
+        }
         enableEdgeToEdge()
         WindowCompat.getInsetsController(window, window.decorView).apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -66,6 +90,22 @@ class StreamActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 val segments = produceState<EpisodeSegments?>(null, media) { value = episodeSegments(media) }
+                var source by remember { mutableStateOf(original) }
+                if (youtube && source == original) {
+                    Opening(media, "Opening stream…")
+                    LaunchedEffect(url) {
+                        val streams = try {
+                            withTimeoutOrNull(8500) {
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { resolveTrailer(url) }
+                            }
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { null }
+                        if (streams == null) embed()
+                        else source = TrailerPlaybackSource(streams.video, streams.audio)
+                    }
+                    return@MaterialTheme
+                }
+                var triedRenewal by remember { mutableStateOf(false) }
                 var attempt by remember { mutableIntStateOf(0) }
                 var mpv by remember { mutableStateOf(engine == Engine.MPV) }
                 androidx.compose.runtime.key(attempt, mpv) {
@@ -81,7 +121,7 @@ class StreamActivity : ComponentActivity() {
                     }
                     fun save() {
                         val frame = state.snapshot
-                        if (!frame.rendered || frame.positionMs <= 0 && !frame.isEnded || frame.durationMs in 1L..30_000L) return
+                        if (frame.seeking || !frame.rendered || frame.positionMs <= 0 && !frame.isEnded || frame.durationMs in 1L..30_000L) return
                         val id = key.substringBeforeLast(':')
                         val done = complete()
                         prefs.edit().putLong("position-$key", if (done) 0L else frame.positionMs)
@@ -99,18 +139,39 @@ class StreamActivity : ComponentActivity() {
                     }
                     LaunchedEffect(state) { while (true) { delay(5000); save() } }
                     LaunchedEffect(state.snapshot.isEnded) { if (state.snapshot.isEnded) save() }
+                    val renew = state.error != null && state.linkExpired && !triedRenewal
                     LaunchedEffect(state.error) {
-                        if (engine == Engine.AUTO && !mpv && state.error != null) {
-                            save()
+                        if (state.error == null) return@LaunchedEffect
+                        save()
+                        if (youtube) {
+                            embed()
+                        } else if (renew) {
+                            val replacement = try {
+                                withTimeoutOrNull(12000) {
+                                    renewStream(prefs.getString("stream-addons", "[]").orEmpty(),
+                                        intent.getStringExtra("sourceId"), intent.getStringExtra("streamId"),
+                                        media.imdb, episodeFromKey(key.substringAfterLast(':')))
+                                }
+                            } catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { null }
+                            triedRenewal = true
+                            if (replacement != null) {
+                                source = TrailerPlaybackSource(replacement.url, headers = replacement.headers,
+                                    mimeType = replacement.mimeType)
+                                attempt++
+                            }
+                        } else if (engine == Engine.AUTO && !mpv && !state.linkExpired) {
                             mpv = true
                         }
                     }
-                    TrailerPlayer(source.copy(mpv = mpv), state, false, null, {
+                    if (renew) Opening(media, "Refreshing link…")
+                    else TrailerPlayer(source.copy(mpv = mpv), state, false, null, {
                         save()
+                        triedRenewal = false
                         mpv = engine == Engine.MPV
                         attempt++
-                    }, Modifier.fillMaxSize(), overlay = { buffering, failed ->
-                        if (!inPopup) StreamControls(state, media, buffering, failed,
+                    }, Modifier.fillMaxSize(), overlay = { opening, failed ->
+                        if (!inPopup) StreamControls(state, media, opening, failed,
                             intro = segments.value?.intro, popup = ::popup, close = { save(); finish() }, choose = { next, auto ->
                                 save()
                                 choosing = true
