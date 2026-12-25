@@ -16,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -39,12 +40,11 @@ internal enum class LibraryShelf(val label: String, val icon: ImageVector) {
     val inactive get() = this == Paused || this == GaveUp
 }
 
-internal fun libraryShelf(choice: LibraryShelf?, watched: Boolean, started: Boolean, saved: Boolean): LibraryShelf? =
-    choice ?: when {
+internal fun libraryShelf(choice: LibraryShelf?, watched: Boolean, started: Boolean, member: Boolean): LibraryShelf? =
+    if (!member) null else choice ?: when {
         watched -> LibraryShelf.Watched
         started -> LibraryShelf.Queue
-        saved -> LibraryShelf.Later
-        else -> null
+        else -> LibraryShelf.Later
     }
 
 private data class LibraryEntry(val title: Title, val status: LibraryShelf)
@@ -92,7 +92,7 @@ internal fun FullLibraryPage(library: Library, open: OpenTitle) {
     val term = query.trim()
     val credits = actorMatches(if (LocalHeroActive.current) term else "")
     val titles = library.titles
-    val entries = remember(titles, library.saved, library.favorites, library.watched, library.continuing.revision) {
+    val entries = remember(titles, library.saved, library.favorites, library.liked, library.watched, library.continuing.revision) {
         titles.mapNotNull { title ->
             library.shelf(title)?.let { LibraryEntry(title, it) }
         }.sortedByDescending { maxOf(library.actionTime(it.title.id, "saved"), library.lastViewed(it.title.id)) }
@@ -195,14 +195,31 @@ private fun LibraryPoster(entry: LibraryEntry, library: Library, open: OpenTitle
     val shape = RoundedCornerShape(8.dp)
     val date = if (library.misc.completionDates && entry.status == LibraryShelf.Watched)
         library.progress(title).date else null
-    Column(Modifier.fillMaxWidth().clickable { open(title, bounds.value) }) {
+    var removing by remember(title.id) { mutableStateOf(false) }
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val removeMenu = {
+        if (!library.reduceMotion) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+        removing = true
+    }
+    val scale by animateFloatAsState(if (removing) .96f else 1f,
+        animationSpec = androidx.compose.animation.core.tween(if (library.reduceMotion) 0 else 150), label = "Library poster press")
+    Column(Modifier.fillMaxWidth().scale(scale).combinedClickable(
+        onClick = { open(title, bounds.value) }, onLongClick = removeMenu,
+        onLongClickLabel = "Manage " + title.name)) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).posterBounds(bounds)
             .clip(shape).background(cardColor).coverBorder(shape)) {
             AsyncImage(title.posterUrl, title.name, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
             Box {
-                Box(Modifier.size(38.dp).clickable(role = Role.Button) { menu = true }.padding(3.dp)) {
+                Box(Modifier.size(38.dp).combinedClickable(role = Role.Button, onClick = { menu = true },
+                    onLongClick = removeMenu, onLongClickLabel = "Manage " + title.name).padding(3.dp)) {
                     Icon(entry.status.icon, entry.status.label + " · Change status",
                         Modifier.size(22.dp).background(Color.Black.copy(.38f), pill).padding(3.dp), tint = Color.White)
+                }
+                ActionMenu(removing, { removing = false }) {
+                    ActionItem(Icons.Rounded.BookmarkRemove, "Remove from Library", destructive = true) {
+                        removing = false
+                        library.removeFromLibrary(title)
+                    }
                 }
                 ShelfMenu(menu, entry.status, false, { menu = false }) {
                     if (it != entry.status) library.moveToShelf(title, it)

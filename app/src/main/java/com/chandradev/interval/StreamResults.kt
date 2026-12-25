@@ -28,7 +28,7 @@ private data class SourceBatch(val streams: List<StreamChoice>, val error: Strin
 
 @Composable
 internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvdb: Int?,
-    library: Library, onRecord: (Progress) -> Unit, onEpisode: (EpisodeId) -> Unit, close: () -> Unit, request: ResumeRequest? = null) {
+    library: Library, onEpisode: (EpisodeId) -> Unit, close: () -> Unit, request: ResumeRequest? = null) {
     BackHandler(onBack = close)
     val context = LocalContext.current
     val accent = if (title.series) showColor else movieColor
@@ -82,10 +82,10 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
         if (result.resultCode == android.app.Activity.RESULT_OK) {
             val progress = library.progress(title)
             if (episode == null && !title.series && !progress.watched)
-                onRecord(progress.markAll(title.facts, true, today()))
+                library.recordPlayback(title.id, progress.markAll(title.facts, true, today()))
             else if (episode != null && episode.key !in progress.episodes &&
                 (episode.key in title.facts.episodes || episode.season == 0 && episode.number > 0))
-                onRecord(progress.toggleEpisode(title.facts, episode.key, today()))
+                library.recordPlayback(title.id, progress.toggleEpisode(title.facts, episode.key, today()))
         }
     }
     var episodeOverview by remember(playbackKey) { mutableStateOf<String?>(null) }

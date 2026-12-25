@@ -36,6 +36,21 @@ internal data class Progress(
     }
 }
 
+// Explicit watched actions are library membership, independent of playback history.
+internal fun manualWatchKeys(prior: Set<String>, previousEpisodes: Set<String>, progress: Progress,
+    manual: Boolean): Set<String> {
+    val retained = prior.intersect(progress.episodes)
+    val marked = if (manual) progress.episodes - previousEpisodes else emptySet()
+    val whole = progress.watched && (manual || "whole" in prior)
+    return if (whole) retained + marked + "whole" else retained + marked
+}
+
+// Older versions recorded both actions in the same place. A duration was only
+// stored by the player. Never discard an ambiguous completion from history.
+internal fun legacyWatchKeys(watched: Boolean, episodes: Set<String>, played: (String) -> Boolean): Set<String> =
+    if (watched && episodes.isEmpty() && !played("movie")) setOf("whole")
+    else episodes.filterNotTo(mutableSetOf(), played)
+
 // Keep the original preference codes so saved Large selections migrate without a reset.
 internal enum class PosterSize(val code: Int, val columns: Int) {
     Small(3, 3), Medium(2, 2), Large(1, 2);
@@ -414,6 +429,41 @@ internal class Library(private val prefs: SharedPreferences) {
         }
     }
 
+    private val manualWatches = mutableStateMapOf<String, Set<String>>().apply {
+        val completed = ids("watched")
+        val migration = prefs.edit()
+        for (id in known.keys) {
+            val key = "manual-watch-$id"
+            val marks = if (prefs.contains(key)) ids(key) else {
+                val episodes = ids("episodes-$id")
+                if (id !in completed && episodes.isEmpty()) continue
+                legacyWatchKeys(id in completed, episodes) { prefs.contains("duration-$id:$it") }
+                    .also { migration.putStringSet(key, it) }
+            }
+            if (marks.isNotEmpty()) put(id, marks)
+        }
+        migration.apply()
+    }
+
+    fun isInLibrary(id: String) = id in saved || id in liked || id in favorites || id in manualWatches
+
+    fun removeFromLibrary(title: Title) {
+        val id = title.id
+        saved = saved - id
+        liked = liked - id
+        favorites = favorites - id
+        shelves.remove(id)
+        manualWatches.remove(id)
+        // An empty set prevents legacy history from restoring the title on restart.
+        prefs.edit().putStringSet("saved", saved).putStringSet("liked", liked)
+            .putStringSet("favorites", favorites).putStringSet("manual-watch-$id", emptySet())
+            .remove("shelf-$id").remove("shelf-time-$id")
+            .remove("activity-$id-saved").remove("activity-$id-liked").remove("activity-$id-favorite")
+            .apply()
+        checkSpot(id)
+        continuing.refresh()
+    }
+
     fun shelf(title: Title): LibraryShelf? {
         val id = title.id
         val choice = shelves[id]
@@ -422,7 +472,7 @@ internal class Library(private val prefs: SharedPreferences) {
         }
         val history = progress(title)
         return libraryShelf(activeChoice, history.watched, history.episodes.isNotEmpty() ||
-            continuing.hasPosition(id), id in saved || id in favorites)
+            continuing.hasPosition(id), member = isInLibrary(id))
     }
 
     fun moveToShelf(title: Title, shelf: LibraryShelf) {
@@ -531,18 +581,24 @@ internal class Library(private val prefs: SharedPreferences) {
         return Progress(complete, prefs.getString("date-${title.id}", null), episodes)
     }
 
-    fun record(id: String, value: Progress) {
+    fun record(id: String, value: Progress) = updateProgress(id, value, manual = true)
+    fun recordPlayback(id: String, value: Progress) = updateProgress(id, value, manual = false)
+
+    private fun updateProgress(id: String, value: Progress, manual: Boolean) {
         val previous = progressUpdates[id]?.episodes ?: ids("episodes-$id")
         val timestamp = when {
             value.watched || (value.episodes - previous).isNotEmpty() -> System.currentTimeMillis()
             value.episodes.isEmpty() -> 0L
             else -> lastViewed(id)
         }
+        val marks = manualWatchKeys(manualWatches[id].orEmpty(), previous, value, manual)
+        if (marks.isEmpty()) manualWatches.remove(id) else manualWatches[id] = marks
         clearShelf(id)
         progressUpdates[id] = value
         watched = if (value.watched) watched + id else watched - id
         checkSpot(id)
         val edit = prefs.edit()
+        edit.putStringSet("manual-watch-$id", marks)
         continuing.recorded(id, value, previous, edit)
         (value.episodes - previous).forEach { edit.putLong("activity-$id-$it", timestamp) }
         (previous - value.episodes).forEach { edit.remove("activity-$id-$it") }

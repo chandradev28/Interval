@@ -67,6 +67,57 @@ class ContinueWatchingTest {
         assertNull(ContinueStore(prefs).item(title, updated, 1L))
     }
 
+    @Test fun libraryRemovalSurvivesRestartAndPreservesPlayback() {
+        val title = catalog.first { !it.series }
+        val id = title.id
+        val values = mutableMapOf<String, Any>("cw-key-$id" to "movie", "position-$id:movie" to 10000L,
+            "duration-$id:movie" to 120000L)
+        val editor = proxy<SharedPreferences.Editor> { self, name, args ->
+            when (name) {
+                "apply" -> null
+                "remove" -> { values.remove(args[0]); self }
+                else -> {
+                    val key = args[0] as String
+                    val value = args.getOrNull(1)
+                    if (value == null) values.remove(key) else values[key] = value
+                    self
+                }
+            }
+        }
+        val prefs = proxy<SharedPreferences> { _, name, args ->
+            when (name) {
+                "getAll" -> values
+                "edit" -> editor
+                "contains" -> values.containsKey(args[0])
+                else -> values[args[0]] ?: args[1]
+            }
+        }
+        val library = Library(prefs)
+        assertNull(library.shelf(title))
+        library.respond(title, true)
+        assertNotNull(library.shelf(title))
+        library.favorite(id)
+        library.moveToShelf(title, LibraryShelf.Paused)
+        assertEquals(LibraryShelf.Paused, library.shelf(title))
+        library.removeFromLibrary(title)
+        assertFalse(library.isInLibrary(id))
+        val restored = Library(prefs)
+        assertFalse(id in restored.liked || id in restored.favorites || id in restored.saved)
+        assertNull(restored.shelf(title))
+        assertEquals(10000L, restored.resumePoint("$id:movie"))
+        val done = Progress(true, "Today", emptySet())
+        restored.recordPlayback(id, done)
+        assertNull(Library(prefs).shelf(title))
+        restored.record(id, done)
+        assertEquals(LibraryShelf.Watched, Library(prefs).shelf(title))
+        restored.removeFromLibrary(title)
+        val reopened = Library(prefs)
+        assertNull(reopened.shelf(title))
+        assertTrue(reopened.progress(title).watched)
+        reopened.toggleBookmark(title)
+        assertNotNull(reopened.shelf(title))
+    }
+
     private inline fun <reified T> proxy(crossinline call: (Any, String, List<Any>) -> Any?): T =
         Proxy.newProxyInstance(javaClass.classLoader, arrayOf(T::class.java)) { self, method, args ->
             call(self, method.name, args?.toList().orEmpty())

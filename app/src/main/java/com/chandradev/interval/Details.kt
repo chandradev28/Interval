@@ -124,7 +124,7 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
     val landscape = facts.backdropOverride ?: tmdb?.backdrop ?: localArt
     val backdrop = guide?.portrait ?: landscape
     var art by remember(backdrop) { mutableStateOf(backdrop) }
-    var progress by remember(title) { mutableStateOf(library.progress(title)) }
+    val progress = library.progress(title)
     var rating by remember(title) { mutableIntStateOf(library.rating(title.id)) }
     var episodes by rememberSaveable(title.id) { mutableStateOf(request != null && request.key == null) }
     val scroll = rememberScrollState()
@@ -139,7 +139,6 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
     }
     val initial = if (title.series) firstEpisode(facts.seasons, guide?.specials?.count ?: 0) else null
     val record: (Progress) -> Unit = {
-        progress = it
         library.record(title.id, it)
     }
     val rate: (Int) -> Unit = {
@@ -313,7 +312,7 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
             streamKey?.let { selected ->
                 val episode = if (selected == "movie") initial else
                     EpisodeId(selected.substringAfter("S").substringBefore("E").toInt(), selected.substringAfter("E").toInt())
-                StreamResults(title, guide, episode, tvdb?.seriesId, library, onRecord = record, onEpisode = play,
+                StreamResults(title, guide, episode, tvdb?.seriesId, library, onEpisode = play,
                     request = request.takeIf { direct }, close = { direct = false; streamKey = null })
             }
         }
@@ -352,20 +351,20 @@ private fun Metadata(title: Title, progress: Progress, showScores: Boolean, tmdb
 private fun TrackingActions(title: Title, library: Library, progress: Progress, rating: Int,
     toggle: () -> Unit, rate: (Int) -> Unit) {
     var manage by rememberSaveable(title.id) { mutableStateOf(false) }
-    val saved = title.id in library.saved
+    val saved = library.isInLibrary(title.id)
     val label = when {
+        !saved -> "Add to Library"
         title.series && progress.watched && title.facts.ongoing -> "Up to date"
         progress.watched -> "Watched"
-        saved -> "In Library"
-        else -> "Add to Library"
+        else -> "In Library"
     }
     Box {
         Row(Modifier.glass(pill).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f, fill = false).clickable(role = Role.Button) {
-                if (saved || progress.watched) manage = true else library.toggleBookmark(title)
+                if (saved) manage = true else library.toggleBookmark(title)
             }.padding(start = 12.dp, end = 2.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(if (saved || progress.watched) Icons.Rounded.Check else Icons.Rounded.Add, null, Modifier.size(19.dp))
+                Icon(if (saved) Icons.Rounded.Check else Icons.Rounded.Add, null, Modifier.size(19.dp))
                 Text(label, fontSize = 16.sp, fontWeight = FontWeight.Medium)
             }
             IconButton({ manage = true }, Modifier.size(40.dp)) {
@@ -375,7 +374,7 @@ private fun TrackingActions(title: Title, library: Library, progress: Progress, 
         ActionMenu(manage, { manage = false }) {
             ActionItem(if (saved) Icons.Rounded.BookmarkRemove else Icons.Rounded.BookmarkAdd,
                 if (saved) "Remove from library" else "Add to library") {
-                library.toggleBookmark(title)
+                if (saved) library.removeFromLibrary(title) else library.toggleBookmark(title)
                 manage = false
             }
             ActionItem(if (progress.watched) Icons.Rounded.VisibilityOff else Icons.Rounded.CheckCircleOutline,
