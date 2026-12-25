@@ -479,6 +479,7 @@ internal class Library(private val prefs: SharedPreferences) {
         val id = title.id
         if (shelf == LibraryShelf.All) return
         if (shelf == LibraryShelf.Watched) {
+            rememberTitle(title)
             record(id, progress(title).markAll(title.facts, true, today()))
             return
         }

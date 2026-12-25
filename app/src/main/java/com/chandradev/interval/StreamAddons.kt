@@ -193,10 +193,9 @@ internal suspend fun loadAddon(input: String): StreamAddon {
 }
 
 private val playbackHeaderNames = listOf("User-Agent", "Referer", "Origin", "Accept", "Accept-Language",
-    "X-Requested-With").associateBy { it.lowercase() } + ("referrer" to "Referer")
+    "X-Requested-With", "Authorization", "Cookie").associateBy { it.lowercase() } + ("referrer" to "Referer")
 
-// Providers may supply a pipe suffix or a request object. Keep range/host/credential headers
-// under transport control, since redirects and adaptive segments can use other hosts.
+// Range and Host belong to the transport. PlaybackNetwork scopes credentials to the media origin.
 private fun playbackHeaders(row: JSONObject, suffix: String): Map<String,String> = buildMap {
     fun addHeader(key: String, raw: String?) {
         val name = playbackHeaderNames[key.trim().lowercase()] ?: return
@@ -208,7 +207,7 @@ private fun playbackHeaders(row: JSONObject, suffix: String): Map<String,String>
         parsed?.queryParameterNames?.forEach { addHeader(it, parsed.queryParameter(it)) }
     }
     val hint = row.optJSONObject("behaviorHints")
-    for (request in listOfNotNull(row.optJSONObject("headers"), hint?.optJSONObject("headers"),
+    for (request in listOfNotNull(row.optJSONObject("headers"), row.optJSONObject("proxyHeaders")?.optJSONObject("request"), hint?.optJSONObject("headers"),
         hint?.optJSONObject("proxyHeaders")?.optJSONObject("request"))) {
         for (key in request.keys()) addHeader(key, request.opt(key) as? String)
     }
@@ -254,6 +253,7 @@ internal fun parseStreams(data: JSONObject, endpoint: String? = null) = data.row
     val headers = playbackHeaders(row, separator?.let { raw.substring(it + 1) }.orEmpty())
     val hint = row.optJSONObject("behaviorHints")
     val response = hint?.optJSONObject("proxyHeaders")?.optJSONObject("response")
+        ?: row.optJSONObject("proxyHeaders")?.optJSONObject("response")
     val type = response?.keys()?.asSequence()?.firstOrNull { it.equals("Content-Type", true) }
         ?.let { response.text(it) } ?: hint?.text("contentType") ?: row.text("mimeType") ?: row.text("type")
     val mime = com.nuvio.app.features.player.adaptiveMime(type, url)

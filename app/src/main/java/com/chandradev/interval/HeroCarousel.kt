@@ -14,6 +14,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.pointerInput
@@ -105,6 +106,7 @@ internal fun HeroCarousel(
     var current by remember { mutableStateOf<HeroFrame?>(null) }
     var incoming by remember { mutableStateOf<HeroFrame?>(null) }
     var step by remember { mutableIntStateOf(0) }
+    val elapsed = remember { mutableFloatStateOf(0f) }
     val blend = remember { mutableFloatStateOf(0f) }
     val frame = current?.takeIf { it.title.id in ids }
     val reveal = remember { Animatable(0f) }
@@ -153,7 +155,15 @@ internal fun HeroCarousel(
     // counts the fade inside the interval and resets on swipe or returning to the page.
     LaunchedEffect(target ?: frame, active, pressed, dragging, canRotate) {
         if (active && canRotate && !pressed && !dragging) {
-            delay(HERO_PERIOD_MS)
+            elapsed.floatValue = 0f
+            if (spotlight && !reduced) {
+                val startTime = withFrameNanos { it }
+                while (elapsed.floatValue < 1f) {
+                    elapsed.floatValue = withFrameNanos { now ->
+                        ((now - startTime) / (HERO_PERIOD_MS * 1_000_000f)).coerceIn(0f, 1f)
+                    }
+                }
+            } else delay(HERO_PERIOD_MS)
             if (step == 0) advance(1)
         }
     }
@@ -187,8 +197,8 @@ internal fun HeroCarousel(
         ) { _, dx -> distance += dx }
     }
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
-        val width = if (spotlight) minOf(maxWidth * .90f, 432.dp) else maxWidth
-        val height = if (spotlight) width * 1.54f else minOf(width, 520.dp) * 1.02f
+        val width = maxWidth
+        val height = if (spotlight) minOf(width * 1.48f, 760.dp) else minOf(width, 520.dp) * 1.02f
         Box(Modifier.size(width, height).clipToBounds().posterBounds(bounds)
             .then(swipe).clickable(interactionSource = interaction, indication = null, enabled = frame != null) {
                 onOpen(shown, bounds.value)
@@ -213,11 +223,19 @@ internal fun HeroCarousel(
             })
         }
         if (spotlight && ids.size > 1) {
-            Row(Modifier.padding(bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.padding(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ids.forEach { id ->
-                    val selected = id == shown.id
-                    val size by animateDpAsState(if (selected) 23.dp else 6.dp, tween(if (reduced) 0 else 220), label = "Feature dot")
-                    Box(Modifier.size(size, 6.dp).background(if (selected) Color.White else Color.DarkGray, pill))
+                    val selected = id == (target ?: frame)?.title?.id
+                    val dotWidth by animateDpAsState(if (selected) 27.dp else 7.dp, tween(if (reduced) 0 else 220), label = "Feature dot")
+                    Box(Modifier.size(dotWidth, 7.dp).drawBehind {
+                        val radius = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
+                        drawRoundRect(Color.White.copy(.43f), cornerRadius = radius)
+                        if (selected) {
+                            val fill = if (reduced) 1f else elapsed.floatValue
+                            drawRoundRect(Color.White, size = size.copy(width = size.height + (size.width - size.height) * fill),
+                                cornerRadius = radius)
+                        }
+                    })
                 }
             }
         }
@@ -238,10 +256,10 @@ private fun HeroLayer(frame: HeroFrame, spotlight: Boolean, modifier: Modifier) 
             .58f to Color.Transparent, .97f to Color.Black)
         Box(Modifier.matchParentSize().background(shade))
         val width = minOf(maxWidth, 520.dp)
-        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = if (spotlight) 58.dp else 28.dp),
+        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = if (spotlight) 62.dp else 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             if (frame.logo != null) {
-                Image(frame.logo, null, Modifier.width(width * .89f).height(width * if (spotlight) .24f else .19f),
+                Image(frame.logo, null, Modifier.width(width * .91f).height(width * if (spotlight) .24f else .19f),
                     contentScale = ContentScale.Fit)
             } else {
                 Text(title.name, Modifier.padding(horizontal = 18.dp), color = Color.White,
@@ -250,7 +268,7 @@ private fun HeroLayer(frame: HeroFrame, spotlight: Boolean, modifier: Modifier) 
             }
             if (spotlight && title.overview.isNotBlank()) {
                 Text(title.overview, Modifier.padding(top = 9.dp, start = 15.dp, end = 15.dp), color = Color.White,
-                    fontSize = 15.sp, lineHeight = 18.sp, textAlign = TextAlign.Center,
+                    fontSize = 16.sp, lineHeight = 20.sp, textAlign = TextAlign.Center,
                     maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
         }

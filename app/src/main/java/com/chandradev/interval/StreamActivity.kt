@@ -78,7 +78,7 @@ class StreamActivity : ComponentActivity() {
         val viewing = getSharedPreferences("watch-time", MODE_PRIVATE)
         val youtube = intent.getBooleanExtra("youtube", false) && videoId.matches(url)
         // An extracted YouTube source may require separate audio and video tracks.
-        val engine = if (youtube) Engine.MEDIA3 else playbackEngine(prefs)
+        val engine = if (youtube || original.headers.keys.any(::credentialHeader)) Engine.MEDIA3 else playbackEngine(prefs)
         fun embed() {
             startActivity(TrailerActivity.intentFor(this, url, media.title).putExtra("embedOnly", true))
             finish()
@@ -109,6 +109,7 @@ class StreamActivity : ComponentActivity() {
                 var triedRenewal by remember { mutableStateOf(false) }
                 var attempt by remember { mutableIntStateOf(0) }
                 var mpv by remember { mutableStateOf(engine == Engine.MPV) }
+                var previousError by remember { mutableStateOf<String?>(null) }
                 androidx.compose.runtime.key(attempt, mpv) {
                     val state = remember {
                         TrailerPlaybackState().apply {
@@ -157,19 +158,24 @@ class StreamActivity : ComponentActivity() {
                             catch (_: Exception) { null }
                             triedRenewal = true
                             if (replacement != null) {
+                                if (replacement.headers.keys.any(::credentialHeader)) mpv = false
                                 source = TrailerPlaybackSource(replacement.url, headers = replacement.headers,
                                     mimeType = replacement.mimeType)
                                 attempt++
                             }
-                        } else if (engine == Engine.AUTO && !mpv && !state.linkExpired) {
-                            mpv = true
+                        } else if (previousError == null && !state.linkExpired &&
+                            (mpv || engine == Engine.AUTO && source.headers.keys.none(::credentialHeader))) {
+                            previousError = state.error
+                            mpv = !mpv
                         }
                     }
                     if (renew) Opening(media, "Refreshing link…")
-                    else TrailerPlayer(source.copy(mpv = mpv), state, false, null, {
+                    else TrailerPlayer(source.copy(mpv = mpv), state, false,
+                        previousError?.let { first -> state.error?.let { second -> "$first\n$second" } }, {
                         save()
+                        previousError = null
                         triedRenewal = false
-                        mpv = engine == Engine.MPV
+                        mpv = engine == Engine.MPV && source.headers.keys.none(::credentialHeader)
                         attempt++
                     }, Modifier.fillMaxSize(), overlay = { opening, failed ->
                         if (!inPopup) StreamControls(state, media, opening, failed,

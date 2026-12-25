@@ -13,6 +13,9 @@ import androidx.compose.ui.unit.IntSize
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
+internal fun swipeSide(x: Float, width: Float) =
+    if (x < width * .5f) PlayerSideGesture.Brightness else PlayerSideGesture.Volume
+
 internal fun Modifier.playerSurfaceTapGestures(
     layoutSize: IntSize,
     playbackGesturesEnabled: Boolean,
@@ -73,7 +76,7 @@ internal fun Modifier.playerSurfaceDragGestures(
     ) {
         if (!playbackGesturesEnabled) return@pointerInput
         awaitEachGesture {
-            val down = awaitFirstDown()
+            val down = awaitFirstDown(requireUnconsumed = false)
             if (playerControlsLockedState.value) {
                 return@awaitEachGesture
             }
@@ -96,9 +99,7 @@ internal fun Modifier.playerSurfaceDragGestures(
                 (down.position.x <= backGestureEdgePx || down.position.x >= width - backGestureEdgePx)
             val region = when {
                 isInSideGestureSystemEdge -> null
-                down.position.x < width * PlayerLeftGestureBoundary -> PlayerSideGesture.Brightness
-                down.position.x > width * PlayerRightGestureBoundary -> PlayerSideGesture.Volume
-                else -> null
+                else -> swipeSide(down.position.x, width)
             }
 
             val initialBrightness = if (region == PlayerSideGesture.Brightness) {

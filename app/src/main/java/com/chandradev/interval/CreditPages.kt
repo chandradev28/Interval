@@ -296,7 +296,8 @@ private fun ProfilePortrait(name: String, image: String?, facts: List<Pair<Strin
 @Composable
 private fun CreditRow(work: Credit, library: Library, studio: Boolean, crew: Boolean, onWork: (Title) -> Unit) {
     val title = work.title
-    val saved = title.id in library.saved
+    var picker by remember(title.id) { mutableStateOf(false) }
+    val saved = library.isInLibrary(title.id)
     Row(Modifier.fillMaxWidth().clickable { onWork(title) }.padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Poster(title, Modifier.width(80.dp).aspectRatio(2f/3f).clip(RoundedCornerShape(8.dp)), RoundedCornerShape(8.dp))
@@ -310,9 +311,10 @@ private fun CreditRow(work: Credit, library: Library, studio: Boolean, crew: Boo
             }
             Text(title.releaseDay()?.shortDay() ?: "Date TBA", Modifier.padding(top = 3.dp), fontSize = 13.sp, color = dim)
         }
-        IconButton({ library.toggleBookmark(title) }, Modifier.size(40.dp).background(title.accent(), CircleShape)) {
+        IconButton({ picker = true }, Modifier.size(40.dp).background(title.accent(), CircleShape)) {
             Icon(if (saved) Icons.Rounded.Check else Icons.Rounded.Add,
-                if (saved) "Remove from library" else "Add to library", tint = Color.White)
+                "Library status for ${title.name}", tint = Color.White)
+            LibraryStatusMenu(title, library, picker, { picker = false })
         }
     }
     HorizontalDivider(Modifier.padding(start = 100.dp), thickness = .5.dp, color = Color.White.copy(.16f))

@@ -2,7 +2,7 @@
 package com.nuvio.app.features.player
 
 import android.media.AudioManager
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.*
 import androidx.compose.ui.input.pointer.pointerInput
 import android.provider.Settings
 import androidx.activity.compose.LocalActivity
@@ -28,7 +28,8 @@ internal fun GestureSurface(state: TrailerPlaybackState, toggle: () -> Unit) {
     val control = remember(window) {
         val audio = activity.getSystemService(AudioManager::class.java)
         val stream = AudioManager.STREAM_MUSIC
-        val max = audio.getStreamMaxVolume(stream).coerceAtLeast(1)
+        val min = if (android.os.Build.VERSION.SDK_INT >= 28) audio.getStreamMinVolume(stream) else 0
+        val range = (audio.getStreamMaxVolume(stream) - min).coerceAtLeast(1)
         object : PlayerGestureController {
             override fun currentBrightness() = window.attributes.screenBrightness.takeIf { it >= 0f }
                 ?: Settings.System.getInt(activity.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) / 255f
@@ -36,9 +37,10 @@ internal fun GestureSurface(state: TrailerPlaybackState, toggle: () -> Unit) {
                 window.attributes = window.attributes.apply { screenBrightness = level.coerceIn(.02f, 1f) }
                 return currentBrightness()
             }
-            override fun currentVolume() = PlayerAudioLevel(audio.getStreamVolume(stream).toFloat()/max, audio.isStreamMute(stream))
+            override fun currentVolume() = PlayerAudioLevel(((audio.getStreamVolume(stream)-min).toFloat()/range).coerceIn(0f,1f), audio.isStreamMute(stream))
             override fun setVolume(level: Float): PlayerAudioLevel {
-                runCatching { audio.setStreamVolume(stream, (level.coerceIn(0f,1f)*max + .5f).toInt(), 0) }
+                val next = min + (level.coerceIn(0f,1f)*range + .5f).toInt()
+                if (audio.getStreamVolume(stream) != next) runCatching { audio.setStreamVolume(stream, next, 0) }
                 return currentVolume()
             }
         }
@@ -56,9 +58,16 @@ internal fun GestureSurface(state: TrailerPlaybackState, toggle: () -> Unit) {
     val edge = with(LocalDensity.current) { 20.dp.toPx() }
     Box(Modifier.fillMaxSize().onSizeChanged { size = it }
         .pointerInput(state) {
-            detectTransformGestures { _, _, zoom, _ ->
-                if (zoom > 1.01f && !state.cropped) { state.cropped = true; message = "Fill" }
-                if (zoom < .99f && state.cropped) { state.cropped = false; message = "Fit" }
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                do {
+                    val event = awaitPointerEvent()
+                    if (event.changes.count { it.pressed } >= 2) {
+                        val zoom = event.calculateZoom()
+                        if (zoom > 1.01f && !state.cropped) { state.cropped = true; message = "Fill" }
+                        if (zoom < .99f && state.cropped) { state.cropped = false; message = "Fit" }
+                    }
+                } while (event.changes.any { it.pressed })
             }
         }
         .playerSurfaceTapGestures(size, true, off, rememberUpdatedState({ toggle() }),

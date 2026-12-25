@@ -150,7 +150,8 @@ internal fun CollectionStatus(state: CollectionState, accent: Color) {
 @Composable
 private fun CollectionRow(title: Title, library: Library, lift: PosterLift, onOpen: OpenTitle) {
     val bounds = remember(title.id) { mutableStateOf(Rect.Zero) }
-    val saved = title.id in library.saved
+    var picker by remember(title.id) { mutableStateOf(false) }
+    val saved = library.isInLibrary(title.id)
     val drag = if (library.reduceMotion) Modifier else Modifier.liftable("part-${title.id}", lift)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
         val coverWidth = minOf(120.dp, maxWidth * .366f)
@@ -168,10 +169,10 @@ private fun CollectionRow(title: Title, library: Library, lift: PosterLift, onOp
             }
             Box(Modifier.size(39.dp).clip(CircleShape).background(title.accent())
                 .border(1.dp, Color.White.copy(.18f), CircleShape)
-                .clickable(role = Role.Button) { library.toggleBookmark(title) }, contentAlignment = Alignment.Center) {
+                .clickable(role = Role.Button) { picker = true }, contentAlignment = Alignment.Center) {
                 Icon(if (saved) Icons.Rounded.Check else Icons.Rounded.Add,
-                    if (saved) "Remove ${title.name} from library" else "Add ${title.name} to library",
-                    Modifier.size(21.dp), tint = Color.White)
+                    "Library status for ${title.name}", Modifier.size(21.dp), tint = Color.White)
+                LibraryStatusMenu(title, library, picker, { picker = false })
             }
         }
     }

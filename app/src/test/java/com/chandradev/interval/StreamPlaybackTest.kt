@@ -6,6 +6,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StreamPlaybackTest {
+    @Test fun privateStreamHeadersStayOnOriginalSecureOrigin() {
+        val stream = streamResults(JSONObject("""{"streams":[{
+            "url":"https://cdn.example/video.mp4",
+            "proxyHeaders":{"request":{"cookie":"sid=abc","authorization":"Bearer test"}}
+        }]}""")).single()
+        assertEquals("sid=abc", stream.headers["Cookie"])
+        assertEquals("Bearer test", stream.headers["Authorization"])
+        assertFalse(stream.downloadable())
+        assertTrue(sameMediaOrigin(stream.url, "https://CDN.example:443/segment"))
+        assertFalse(sameMediaOrigin(stream.url, "https://other.example/segment"))
+        assertFalse(sameMediaOrigin(stream.url, "https://cdn.example:8443/segment"))
+        assertFalse(sameMediaOrigin(stream.url, "http://cdn.example/segment"))
+    }
+
+    @Test fun swipesSplitAtTheMidpointWithNoDeadZone() {
+        assertEquals(PlayerSideGesture.Brightness, swipeSide(499f, 1000f))
+        assertEquals(PlayerSideGesture.Volume, swipeSide(500f, 1000f))
+    }
+
     @Test fun supportsMixedHeaderCasingAndIgnoresUnsafeOrTransportManagedFields() {
         val choice = streamResults(JSONObject("""{"streams":[{
             "url":"https://cdn.example/stream?token=abc%2Bdef#start",

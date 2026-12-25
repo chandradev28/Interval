@@ -1,6 +1,7 @@
 package com.chandradev.interval
 
 import android.app.DownloadManager
+import com.nuvio.app.features.player.credentialHeader
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
@@ -18,7 +19,8 @@ internal const val OFFLINE_SOURCE = "offline"
 private const val PREFIX = "offline-entry-"
 
 internal fun StreamChoice.downloadable(): Boolean {
-    if (youtube || mimeType != null) return false
+    // DownloadManager cannot restrict private request headers to the original host.
+    if (youtube || mimeType != null || headers.keys.any(::credentialHeader)) return false
     val path = runCatching { httpsUrl(url).path.lowercase() }.getOrNull() ?: return false
     return listOf(".m3u8", ".m3u", ".mpd", ".ism", "/manifest").none { path.endsWith(it) }
 }

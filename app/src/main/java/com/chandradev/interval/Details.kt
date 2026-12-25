@@ -352,16 +352,12 @@ private fun TrackingActions(title: Title, library: Library, progress: Progress, 
     toggle: () -> Unit, rate: (Int) -> Unit) {
     var manage by rememberSaveable(title.id) { mutableStateOf(false) }
     val saved = library.isInLibrary(title.id)
-    val label = when {
-        !saved -> "Add to Library"
-        title.series && progress.watched && title.facts.ongoing -> "Up to date"
-        progress.watched -> "Watched"
-        else -> "In Library"
-    }
+    var picker by remember(title.id) { mutableStateOf(false) }
+    val label = library.shelf(title)?.titleLabel(title.series) ?: "Add to Library"
     Box {
         Row(Modifier.glass(pill).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f, fill = false).clickable(role = Role.Button) {
-                if (saved) manage = true else library.toggleBookmark(title)
+                picker = true
             }.padding(start = 12.dp, end = 2.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(if (saved) Icons.Rounded.Check else Icons.Rounded.Add, null, Modifier.size(19.dp))
@@ -371,10 +367,11 @@ private fun TrackingActions(title: Title, library: Library, progress: Progress, 
                 Icon(Icons.Rounded.KeyboardArrowDown, "Tracking options", Modifier.size(19.dp))
             }
         }
+        LibraryStatusMenu(title, library, picker, { picker = false }, onPoster = true)
         ActionMenu(manage, { manage = false }) {
             ActionItem(if (saved) Icons.Rounded.BookmarkRemove else Icons.Rounded.BookmarkAdd,
                 if (saved) "Remove from library" else "Add to library") {
-                if (saved) library.removeFromLibrary(title) else library.toggleBookmark(title)
+                if (saved) library.removeFromLibrary(title) else picker = true
                 manage = false
             }
             ActionItem(if (progress.watched) Icons.Rounded.VisibilityOff else Icons.Rounded.CheckCircleOutline,

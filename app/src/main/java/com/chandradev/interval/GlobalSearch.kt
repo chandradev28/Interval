@@ -321,7 +321,8 @@ private fun WorkResult(result: SearchWork, library: Library, onOpen: OpenTitle, 
     val work = result.title
     val bounds = remember(work.id) { mutableStateOf(Rect.Zero) }
     val tint = work.accent()
-    val saved = work.id in library.saved
+    var picker by remember(work.id) { mutableStateOf(false) }
+    val saved = library.isInLibrary(work.id)
     Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().actionSurface(corner, panel).clickable { onOpen(work, bounds.value) }.padding(16.dp),
         verticalAlignment = Alignment.Bottom) {
         Poster(work, Modifier.width(90.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(9.dp)).posterBounds(bounds), RoundedCornerShape(9.dp))
@@ -349,12 +350,11 @@ private fun WorkResult(result: SearchWork, library: Library, onOpen: OpenTitle, 
         }
         Box(Modifier.size(39.dp).clip(CircleShape).background(tint).border(1.dp, Color.White.copy(.20f), CircleShape)
             .clickable(role = Role.Button) {
-                onSave()
-                library.toggleBookmark(work)
+                picker = true
             }, contentAlignment = Alignment.Center) {
             Icon(if (saved) Icons.Rounded.Check else Icons.Rounded.Add,
-                if (saved) "Remove ${work.name} from watchlist" else "Add ${work.name} to watchlist",
-                Modifier.size(20.dp))
+                "Library status for ${work.name}", Modifier.size(20.dp))
+            LibraryStatusMenu(work, library, picker, { picker = false }, onSave)
         }
     }
 }

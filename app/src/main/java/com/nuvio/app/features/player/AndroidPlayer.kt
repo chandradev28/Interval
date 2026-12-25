@@ -130,8 +130,8 @@ internal fun PlatformPlayerSurface(sourceUrl: String, sourceAudioUrl: String?, h
         }.setEnableDecoderFallback(true)
         val loadControl = DefaultLoadControl.Builder()
             .setTargetBufferBytes(100 * 1024 * 1024)
-            .setBufferDurationsMs(DefaultLoadControl.DEFAULT_MIN_BUFFER_MS, 70_000,
-                DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS, 5_000).build()
+            .setBufferDurationsMs(15_000, 60_000,
+                1_500, 3_000).build()
         ExoPlayer.Builder(context, renderersFactory).setLoadControl(loadControl).build()
     }
     val trailer = androidx.activity.compose.LocalActivity.current is com.chandradev.interval.TrailerActivity
@@ -148,8 +148,9 @@ internal fun PlatformPlayerSurface(sourceUrl: String, sourceAudioUrl: String?, h
             } else if (event == resumeEvent) foreground = true
         }
         lifecycle.addObserver(observer)
-        val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers)
-            .setConnectTimeoutMs(12000).setReadTimeoutMs(20000)
+        val http: DataSource.Factory = if (trailer) DefaultHttpDataSource.Factory()
+            .setDefaultRequestProperties(headers).setConnectTimeoutMs(12000).setReadTimeoutMs(20000)
+            else playbackHttp(sourceUrl, headers)
         val factory = when {
             sourceUrl.startsWith("file:") -> DefaultMediaSourceFactory(androidx.media3.datasource.FileDataSource.Factory())
             trailer -> DefaultMediaSourceFactory(http)
@@ -207,20 +208,23 @@ internal fun PlatformPlayerSurface(sourceUrl: String, sourceAudioUrl: String?, h
     }
     LaunchedEffect(player, foreground, playWhenReady) { player.playWhenReady = foreground && playWhenReady }
     LaunchedEffect(player, rendered, foreground) {
-        if (!rendered && foreground) {
-            delay(if (trailer) 15000L else 45000L)
+        if (!rendered && foreground && trailer) {
+            delay(15000L)
             if (!rendered) fail("No video frame received. Try another source.")
         }
     }
     LaunchedEffect(player) {
         var bufferingSince = 0L
+        var lastBuffered = -1L
         while (true) {
             val buffering = player.playbackState == Player.STATE_BUFFERING
-            if (foreground && player.playWhenReady && buffering) {
+            if (foreground && (player.playWhenReady || !rendered) && (buffering || !rendered && !trailer)) {
                 val now = android.os.SystemClock.elapsedRealtime()
-                if (bufferingSince == 0L) bufferingSince = now
+                val buffered = player.bufferedPosition
+                if (bufferingSince == 0L || buffering && buffered > lastBuffered) bufferingSince = now
+                lastBuffered = buffered
                 if (now - bufferingSince > 40000L) {
-                    fail("Buffering timed out. Retry or choose another source.")
+                    fail(if (buffering) "Stream stopped buffering. Retry or choose another source." else "No video frame received.")
                     break
                 }
             } else bufferingSince = 0L

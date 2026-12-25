@@ -78,7 +78,7 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
     }
     val tracked = titles.filter { library.isInLibrary(it.id) ||
         it.id in library.watched || library.progress(it).episodes.isNotEmpty() }
-    val queue = tracked.filter { library.shelf(it)?.inactive == false && it.id !in library.watched }
+    val queue = tracked.filter { library.shelf(it)?.let { status -> !status.inactive && status != LibraryShelf.Watched } == true }
     val recent = tracked.filter { it.id in library.watched || library.progress(it).episodes.isNotEmpty() }
         .sortedWith(compareByDescending<Title> { library.lastViewed(it.id) }.thenByDescending { library.progress(it).date?.let { date ->
             runCatching { LocalDate.parse(date, DateTimeFormatter.ofPattern("MMM d, uuuu", Locale.ENGLISH)) }.getOrNull()

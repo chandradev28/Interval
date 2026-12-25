@@ -148,9 +148,9 @@ internal const val PlayerDoubleTapSeekResetDelayMs = 800L
 internal const val PlayerLockedOverlayDurationMs = 2_000L
 internal const val PlayerLeftGestureBoundary = 0.4f
 internal const val PlayerRightGestureBoundary = 0.6f
-internal const val PlayerVerticalGestureSensitivity = 0.65f
-internal const val PlayerVerticalGestureTouchSlopMultiplier = 3f
-internal const val PlayerVerticalGestureMinHeightFraction = 0.06f
+internal const val PlayerVerticalGestureSensitivity = 1.35f
+internal const val PlayerVerticalGestureTouchSlopMultiplier = 1.4f
+internal const val PlayerVerticalGestureMinHeightFraction = 0.025f
 internal const val PlayerVerticalGestureDominanceRatio = 1.2f
 internal enum class PlayerSideGesture {
     Brightness,

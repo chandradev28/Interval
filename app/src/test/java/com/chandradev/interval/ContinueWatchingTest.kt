@@ -114,8 +114,15 @@ class ContinueWatchingTest {
         val reopened = Library(prefs)
         assertNull(reopened.shelf(title))
         assertTrue(reopened.progress(title).watched)
-        reopened.toggleBookmark(title)
-        assertNotNull(reopened.shelf(title))
+        for (status in listOf(LibraryShelf.Later, LibraryShelf.Queue, LibraryShelf.Paused, LibraryShelf.GaveUp,
+            LibraryShelf.Watched)) {
+            reopened.moveToShelf(title, status)
+            assertEquals(status, reopened.shelf(title))
+            assertEquals(status, Library(prefs).shelf(title))
+        }
+        assertEquals("Up Next", LibraryShelf.Queue.titleLabel(false))
+        assertEquals("Up To Date", LibraryShelf.Watched.titleLabel(true))
+        assertEquals("Watched", LibraryShelf.Watched.titleLabel(false))
     }
 
     private inline fun <reified T> proxy(crossinline call: (Any, String, List<Any>) -> Any?): T =

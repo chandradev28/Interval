@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -67,7 +66,7 @@ private fun MovieCard(
     title: Title, library: Library, lift: PosterLift, onOpen: OpenTitle, modifier: Modifier
 ) {
     val source = remember(title.id) { mutableStateOf(Rect.Zero) }
-    val saved by remember(library, title.id) { derivedStateOf { title.id in library.saved } }
+    val saved by remember(library, title.id) { derivedStateOf { library.isInLibrary(title.id) } }
     val tracked = library.find(title.id) ?: title
     val progress = library.progress(tracked)
     Column(
@@ -133,13 +132,13 @@ private fun MovieCard(
 
 @Composable
 private fun Bookmark(title: Title, saved: Boolean, library: Library, lift: PosterLift, modifier: Modifier) {
-    Icon(if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-        "Watchlist for ${title.name}", tint = if (saved) lavender else LocalContentColor.current,
-        modifier = modifier.toggleable(saved, role = Role.Checkbox) {
-            if (lift.card == null) {
-                library.toggleBookmark(title)
-            }
-        }.padding(5.dp))
+    var picker by remember(title.id) { mutableStateOf(false) }
+    Box(modifier.clickable(role = Role.Button) { if (lift.card == null) picker = true }) {
+        Icon(if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+            "Library status for ${title.name}", tint = if (saved) lavender else LocalContentColor.current,
+            modifier = Modifier.fillMaxSize().padding(5.dp))
+        LibraryStatusMenu(title, library, picker, { picker = false })
+    }
 }
 
 internal fun Title.caption(progress: Progress): String = when {

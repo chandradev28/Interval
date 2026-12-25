@@ -26,13 +26,14 @@ internal class MpvController(context: Context, private val headers: Map<String,S
         mpv.setOptionString("ao", "audiotrack,opensles")
         mpv.setOptionString("keep-open", "yes")
         mpv.setOptionString("tls-verify", "yes")
-        mpv.setOptionString("network-timeout", "12")
+        mpv.setOptionString("tls-ca-file", java.io.File(context.filesDir, "cacert.pem").absolutePath)
+        mpv.setOptionString("network-timeout", "30")
         mpv.setOptionString("load-scripts", "no")
         mpv.setOptionString("ytdl", "no")
         mpv.setOptionString("access-references", "no")
         mpv.setOptionString("sub-auto", "no")
         mpv.setOptionString("audio-file-auto", "no")
-        headers["User-Agent"]?.let { mpv.setOptionString("user-agent", it) }
+        mpv.setOptionString("user-agent", headers["User-Agent"] ?: PLAYBACK_AGENT)
         headers["Referer"]?.let { mpv.setOptionString("referrer", it) }
         val fields = headers.filterKeys { it != "User-Agent" && it != "Referer" }
             .map { (name, value) -> "$name: $value".replace("\\", "\\\\").replace(",", "\\,") }
@@ -47,6 +48,10 @@ internal class MpvController(context: Context, private val headers: Map<String,S
             val path = if (url.startsWith("file:")) java.io.File(java.net.URI(url)).absolutePath else url
             if (!released.get()) mpv.command("loadfile", path, "replace")
         }
+    }
+
+    suspend fun unavailable() = withContext(mpvDispatcher) {
+        !released.get() && mpv.getPropertyBoolean("idle-active") == true
     }
 
     suspend fun readFrame() = withContext(mpvDispatcher) {
@@ -142,6 +147,7 @@ internal fun MpvPlayerSurface(url: String, headers: Map<String,String>, modifier
     val view = remember(url) { MpvController(context, headers) }
     var foreground by remember { mutableStateOf(lifecycle.currentState.isAtLeast(if (pipCapable) Lifecycle.State.STARTED else Lifecycle.State.RESUMED)) }
     var ready by remember { mutableStateOf(false) }
+    val playing by rememberUpdatedState(autoplay)
     val publish by rememberUpdatedState(snapshot)
     val fail by rememberUpdatedState(error)
     DisposableEffect(view) {
@@ -154,6 +160,15 @@ internal fun MpvPlayerSurface(url: String, headers: Map<String,String>, modifier
     }
     LaunchedEffect(view) {
         try {
+            if (!url.startsWith("file:")) withContext(Dispatchers.IO) {
+                // libmpv's TLS backend needs a PEM path, not an Android asset URI.
+                val target = java.io.File(context.filesDir, "cacert.pem")
+                val temp = java.io.File.createTempFile("mpv-ca", ".pem", context.filesDir)
+                try {
+                    context.assets.open("cacert.pem").use { src -> temp.outputStream().use { src.copyTo(it) } }
+                    java.nio.file.Files.move(temp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                } finally { temp.delete() }
+            }
             view.initialize(context.filesDir.path, context.cacheDir.path)
             controller(view)
             ready = true
@@ -166,8 +181,12 @@ internal fun MpvPlayerSurface(url: String, headers: Map<String,String>, modifier
                 val frame = view.readFrame() ?: break
                 publish(frame)
                 val now = android.os.SystemClock.elapsedRealtime()
-                stalledSince = if (foreground && frame.isLoading && (!frame.rendered || autoplay))
+                stalledSince = if (foreground && frame.isLoading && (!frame.rendered || playing))
                     stalledSince ?: now else null
+                if (now - (stalledSince ?: now) >= 1500 && view.unavailable()) {
+                    fail("MPV could not open this source. Try another stream.")
+                    break
+                }
                 if (now - (stalledSince ?: now) >= 40000) {
                     fail("Stream timed out. Retry or choose another source.")
                     break

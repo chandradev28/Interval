@@ -26,6 +26,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.*
 
@@ -158,7 +161,7 @@ private fun LibraryHeader(shelf: LibraryShelf, count: Int, select: (LibraryShelf
                 Text(count.toString() + if (count == 1) " Item" else " Items",
                     fontSize = 13.sp, lineHeight = 16.sp, color = pageMuted)
             }
-            ShelfMenu(expanded, shelf, true, { expanded = false }, select)
+            ShelfMenu(expanded, shelf, { expanded = false }, select)
         }
         Spacer(Modifier.weight(1f))
         IconButton(search, Modifier.size(44.dp).actionSurface(pill, actionColor)
@@ -169,11 +172,10 @@ private fun LibraryHeader(shelf: LibraryShelf, count: Int, select: (LibraryShelf
 }
 
 @Composable
-private fun ShelfMenu(expanded: Boolean, current: LibraryShelf, includeAll: Boolean,
+private fun ShelfMenu(expanded: Boolean, current: LibraryShelf,
     close: () -> Unit, select: (LibraryShelf) -> Unit) {
     ActionMenu(expanded, close, overlap = true) {
         for (option in LibraryShelf.entries) {
-            if (option == LibraryShelf.All && !includeAll) continue
             Row(Modifier.fillMaxWidth().clickable(role = Role.RadioButton) { close(); select(option) }
                 .heightIn(min = 42.dp).padding(start = 19.dp, end = 16.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -183,6 +185,73 @@ private fun ShelfMenu(expanded: Boolean, current: LibraryShelf, includeAll: Bool
                 Text(option.label, Modifier.padding(start = 14.dp), fontSize = 17.sp,
                     fontFamily = outfit, color = Color.White)
             }
+        }
+    }
+}
+
+internal fun LibraryShelf.titleLabel(series: Boolean) = when (this) {
+    LibraryShelf.Queue -> "Up Next"
+    LibraryShelf.Watched -> if (series) "Up To Date" else label
+    else -> label
+}
+
+// On the details poster the menu grows up from the action row and stays centered on the artwork.
+private object PosterMenuPosition : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection,
+        popupContentSize: IntSize): IntOffset {
+        val y = (anchorBounds.bottom - popupContentSize.height)
+            .coerceIn(0, (windowSize.height - popupContentSize.height).coerceAtLeast(0))
+        return IntOffset((windowSize.width - popupContentSize.width) / 2, y)
+    }
+}
+
+@Composable
+private fun StatusPopup(onPoster: Boolean, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    if (!onPoster) {
+        ActionMenu(true, close, content = content)
+        return
+    }
+    Popup(PosterMenuPosition, onDismissRequest = close, properties = PopupProperties(focusable = true)) {
+        val shape = RoundedCornerShape(30.dp)
+        val reveal = remember { androidx.compose.animation.core.Animatable(.92f) }
+        LaunchedEffect(Unit) { reveal.animateTo(1f, androidx.compose.animation.core.tween(150)) }
+        Column(Modifier.width(250.dp).scale(reveal.value).clip(shape)
+            .background(actionColor.copy(if (LocalLiquidGlass.current) .91f else 1f))
+            .border(1.dp, Color.White.copy(.10f), shape).verticalScroll(rememberScrollState())
+            .padding(vertical = 9.dp), content = content)
+    }
+}
+
+@Composable
+internal fun LibraryStatusMenu(title: Title, library: Library, expanded: Boolean, close: () -> Unit,
+    onSelected: () -> Unit = {}, onPoster: Boolean = false) {
+    if (!expanded) return
+    val current = library.shelf(title)
+    StatusPopup(onPoster, close) {
+        for (option in listOf(LibraryShelf.Later, LibraryShelf.Queue, LibraryShelf.GaveUp,
+            LibraryShelf.Paused, LibraryShelf.Watched)) {
+            val complete = option == LibraryShelf.Watched
+            if (complete) HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+                color = Color.White.copy(.10f))
+            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                close()
+                if (current != option) {
+                    library.moveToShelf(title, option)
+                    onSelected()
+                }
+            }.heightIn(min = 42.dp).padding(horizontal = 26.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (complete) Icons.Rounded.CheckCircle else option.icon, null, Modifier.size(22.dp),
+                    tint = if (complete) Color(0xFF32D469) else title.accent())
+                Text(option.titleLabel(title.series), Modifier.weight(1f).padding(start = 14.dp),
+                    fontFamily = outfit, fontSize = 17.sp, color = Color.White)
+                if (option == current) Icon(Icons.Rounded.Check, "Selected", Modifier.size(17.dp), tint = Color.White)
+            }
+        }
+        if (current != null) ActionItem(Icons.Rounded.BookmarkRemove, "Remove from Library", destructive = true) {
+            close()
+            library.removeFromLibrary(title)
+            onSelected()
         }
     }
 }
@@ -221,9 +290,7 @@ private fun LibraryPoster(entry: LibraryEntry, library: Library, open: OpenTitle
                         library.removeFromLibrary(title)
                     }
                 }
-                ShelfMenu(menu, entry.status, false, { menu = false }) {
-                    if (it != entry.status) library.moveToShelf(title, it)
-                }
+                LibraryStatusMenu(title, library, menu, { menu = false })
             }
         }
         Text(title.name, Modifier.padding(top = 4.dp), fontSize = 13.sp, lineHeight = 16.sp,

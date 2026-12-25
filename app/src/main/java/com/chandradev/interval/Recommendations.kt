@@ -195,12 +195,14 @@ private fun PosterShelf(label: String, titles: List<Title>, library: Library, li
                         androidx.compose.foundation.shape.RoundedCornerShape(topStart = library.posterRadius.dp, topEnd = library.posterRadius.dp))
                     if (numbered) Text("${index+1}", Modifier.padding(7.dp).glass(pill, Color.Black.copy(.68f))
                         .padding(horizontal = 10.dp, vertical = 4.dp), fontWeight = FontWeight.SemiBold)
-                    val saved by remember(library, title.id) { derivedStateOf { title.id in library.saved } }
+                    val saved by remember(library, title.id) { derivedStateOf { library.isInLibrary(title.id) } }
+                    var picker by remember(title.id) { mutableStateOf(false) }
                     IconButton({
-                        if (lift.card == null) library.toggleBookmark(title)
+                        if (lift.card == null) picker = true
                     }, Modifier.align(Alignment.TopEnd).padding(6.dp).size(32.dp).glass(pill, Color.Black.copy(.52f))) {
                         Icon(if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                            if (saved) "Remove from watchlist" else "Save to watchlist", Modifier.size(18.dp))
+                            "Library status for ${title.name}", Modifier.size(18.dp))
+                        LibraryStatusMenu(title, library, picker, { picker = false })
                     }
                 }
                 Text(title.name, Modifier.padding(9.dp), maxLines = 2, minLines = 2, fontSize = 14.sp,

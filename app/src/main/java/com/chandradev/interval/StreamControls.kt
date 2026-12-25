@@ -187,6 +187,7 @@ internal fun StreamControls(state: TrailerPlaybackState, media: PlaybackInfo, op
                     Row(Modifier.align(Alignment.TopEnd), verticalAlignment = Alignment.CenterVertically) {
                         if (!failed && !buffering) Control(if (locked) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
                             if (locked) "Unlock" else "Lock controls") { locked = !locked; shown = true }
+                        if (failed) Control(Icons.Rounded.CloudQueue, "Sources") { panel = PlaybackMenu.Sources }
                         if (!locked || failed || buffering) Control(Icons.Rounded.ArrowBack, "Back to streams", close)
                     }
                     if (!failed && !buffering && !locked) {
