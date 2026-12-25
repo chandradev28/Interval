@@ -94,7 +94,6 @@ private fun Level(label: String, value: Int, low: Int, high: Int, step: Int, suf
 
 @Composable
 internal fun SubtitleSettings(c: CaptionState) {
-    val colors = captionColors.keys.associateWith { it }
     val choices = mapOf("" to "Player default", "device" to "Device language") + languages
     Text("SUBTITLES", Modifier.padding(12.dp), color = pageMuted, fontSize = 12.sp, letterSpacing = 1.sp)
     CardGroup {
@@ -136,14 +135,20 @@ internal fun SubtitleSettings(c: CaptionState) {
         Toggle("Show Only Preferred Languages", c.preferredOnly,
             "Filter the track list by your selected languages.") { c.preferredOnly = it; c.save() }
     }
-    Text("SUBTITLE APPEARANCE", Modifier.padding(12.dp), color = pageMuted, fontSize = 12.sp, letterSpacing = 1.sp)
-    Box(Modifier.fillMaxWidth().height(154.dp).background(Brush.linearGradient(listOf(
+    SubtitleAppearance(c)
+}
+
+@Composable
+internal fun SubtitleAppearance(c: CaptionState, compact: Boolean = false) {
+    val colors = captionColors.keys.associateWith { it }
+    if (!compact) Text("SUBTITLE APPEARANCE", Modifier.padding(12.dp), color = pageMuted, fontSize = 12.sp, letterSpacing = 1.sp)
+    Box(Modifier.fillMaxWidth().height(if (compact) 92.dp else 154.dp).background(Brush.linearGradient(listOf(
         Color(0xff182e40), Color(0xff466578), Color(0xff1f2933))), RoundedCornerShape(19.dp)).padding(12.dp)) {
         Text("Preview", color = Color.White.copy(.74f), fontSize = 13.sp)
-        SubtitleText(c, "Every story begins with a little curiosity.", Modifier.align(Alignment.Center)
+        SubtitleText(c, if (compact) "Hello" else "Every story begins with a little curiosity.", Modifier.align(Alignment.Center)
             .offset(y = (18f - c.lift * .16f).dp))
     }
-    SettingsHint("Applies to text subtitles. Image tracks and styled ASS scripts can keep their own appearance.")
+    if (!compact) SettingsHint("Applies to text subtitles. Image tracks and styled ASS scripts can keep their own appearance.")
     CardGroup {
         Pick("Font", c.font, listOf("Interval","System","Serif","Monospace").associateWith { it }) { c.font = it; c.save() }
         Level("Subtitle Size", c.size, 12, 48, 2, " sp", save = c::save) { c.size = it }
@@ -173,7 +178,9 @@ internal fun SubtitleSettings(c: CaptionState) {
     }
     TextButton(onClick = c::restore) { Text("Reset appearance", color = pageText) }
     CardGroup {
-        Toggle("Use libass for ASS/SSA subtitles", c.libass,
+        if (compact) Toggle("Customize ASS/SSA styling", !c.libass,
+            "Use your text style instead of script styling.") { c.libass = !it; c.save() }
+        else Toggle("Use libass for ASS/SSA subtitles", c.libass,
             "Render styled add-on scripts with their original fonts, placement and effects.") { c.libass = it; c.save() }
         if (c.libass) {
             Pick("ASS Render Mode", c.renderMode, mapOf("Overlay" to "Overlay · full screen",
@@ -182,5 +189,5 @@ internal fun SubtitleSettings(c: CaptionState) {
                 "50" to "½", "33" to "⅓", "25" to "¼")) { c.resolution = it.toInt(); c.save() }
         }
     }
-    SettingsHint("Language and default track changes apply when a video opens. Style and timing changes apply immediately.")
+    if (!compact) SettingsHint("Language and default track changes apply when a video opens. Style and timing changes apply immediately.")
 }

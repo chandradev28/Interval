@@ -46,7 +46,13 @@ internal data class TrailerPlaybackSource(val videoUrl: String, val audioUrl: St
 internal data class PlayerPlaybackSnapshot(val positionMs: Long = 0, val durationMs: Long = 0,
     val isPlaying: Boolean = false, val isEnded: Boolean = false, val isLoading: Boolean = true,
     val rendered: Boolean = false, val buffering: Boolean = false, val seeking: Boolean = false)
+internal class CaptionClock {
+    @Volatile var delayMs = 0
+}
+
 internal interface PlayerEngineController {
+    val captionClock: CaptionClock? get() = null
+    fun secondTextSource(): androidx.media3.exoplayer.source.MediaSource? = null
     val processor: PlayerAudio? get() = null
     val activity: AudioActivity? get() = null
     val view: PlayerView? get() = null
@@ -59,7 +65,10 @@ internal interface PlayerEngineController {
     fun seekTo(time: Long)
 }
 
-private class MediaController(override val exo: ExoPlayer, override val activity: AudioActivity, override val processor: PlayerAudio) : PlayerEngineController {
+private class MediaController(override val exo: ExoPlayer, override val activity: AudioActivity, override val processor: PlayerAudio,
+    override val captionClock: CaptionClock) : PlayerEngineController {
+    var textSource: (() -> androidx.media3.exoplayer.source.MediaSource)? = null
+    override fun secondTextSource() = textSource?.invoke()
     override var view: PlayerView? = null
     override val isCurrentMediaItemSeekable get() = exo.isCurrentMediaItemSeekable
     override val speed get() = exo.playbackParameters.speed
@@ -95,9 +104,21 @@ internal fun PlatformPlayerSurface(sourceUrl: String, sourceAudioUrl: String?, h
     val snapshot by rememberUpdatedState(onSnapshot)
     val fail by rememberUpdatedState(onError)
     val activity = remember(sourceUrl, sourceAudioUrl, headers) { AudioActivity() }
+    val clock = remember(activity) { CaptionClock() }
     val audio = remember(activity) { PlayerAudio() }
     val player = remember(sourceUrl, sourceAudioUrl, headers) {
         val renderersFactory = object : DefaultRenderersFactory(context) {
+            override fun buildTextRenderers(ctx: android.content.Context, output: androidx.media3.exoplayer.text.TextOutput,
+                looper: Looper, mode: Int, out: ArrayList<Renderer>) {
+                val start = out.size
+                super.buildTextRenderers(ctx, output, looper, mode, out)
+                if (pipCapable) for (i in start until out.size) {
+                    out[i] = object : ForwardingRenderer(out[i]) {
+                        override fun render(positionUs: Long, elapsedRealtimeUs: Long) =
+                            super.render(positionUs - clock.delayMs * 1000L, elapsedRealtimeUs)
+                    }
+                }
+            }
             override fun buildAudioSink(ctx: android.content.Context, floatOutput: Boolean, playbackParams: Boolean): AudioSink {
                 if (!pipCapable) return requireNotNull(super.buildAudioSink(ctx, floatOutput, playbackParams))
                 val sink = DefaultAudioSink.Builder(ctx).setAudioProcessors(arrayOf(TeeAudioProcessor(activity), audio)).build()
@@ -115,7 +136,7 @@ internal fun PlatformPlayerSurface(sourceUrl: String, sourceAudioUrl: String?, h
     }
     val trailer = androidx.activity.compose.LocalActivity.current is com.chandradev.interval.TrailerActivity
     val format = remember(player) { PlaybackFormat(sourceUrl) }
-    val controller = remember(player) { MediaController(player, activity, audio) }
+    val controller = remember(player) { MediaController(player, activity, audio, clock) }
     var ratio by remember(player) { mutableFloatStateOf(16f / 9f) }
     var rendered by remember(player) { mutableStateOf(false) }
     var foreground by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(if (pipCapable) Lifecycle.State.STARTED else Lifecycle.State.RESUMED)) }
@@ -136,6 +157,11 @@ internal fun PlatformPlayerSurface(sourceUrl: String, sourceAudioUrl: String?, h
         }
         fun item(mime: String?) = factory.createMediaSource(
             MediaItem.Builder().setUri(sourceUrl).setMimeType(mime).build())
+        controller.textSource = {
+            val plain = if (sourceUrl.startsWith("file:")) DefaultMediaSourceFactory(androidx.media3.datasource.FileDataSource.Factory())
+                else DefaultMediaSourceFactory(http)
+            plain.createMediaSource(MediaItem.Builder().setUri(sourceUrl).setMimeType(format.manifest ?: mimeType).build())
+        }
         var retried = false
         val listener = object : Player.Listener {
             override fun onRenderedFirstFrame() { if (!trailer) rendered = true }

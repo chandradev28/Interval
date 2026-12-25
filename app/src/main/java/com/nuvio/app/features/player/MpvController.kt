@@ -90,6 +90,12 @@ internal class MpvController(context: Context, private val headers: Map<String,S
         mpv.setPropertyBoolean("sub-filter-sdh", strip)
         mpv.setPropertyString("sub-ass-override", if (styled) "no" else "force")
     }
+    fun subtitleTiming(ms: Int, secondId: Int?, secondMs: Int) = executeMpv {
+        mpv.setPropertyDouble("sub-delay", ms / 1000.0)
+        mpv.setPropertyString("secondary-sid", secondId?.toString() ?: "no")
+        mpv.setPropertyDouble("secondary-sub-delay", secondMs / 1000.0)
+        mpv.setPropertyBoolean("secondary-sub-visibility", secondId != null)
+    }
     fun captionsVisible(visible: Boolean) = executeMpv { mpv.setPropertyBoolean("sub-visibility", visible) }
     fun crop(enabled: Boolean) = executeMpv { mpv.setPropertyDouble("panscan", if (enabled) 1.0 else 0.0) }
     fun select(kind: String, id: Int?) = executeMpv {

@@ -84,6 +84,15 @@ internal suspend fun loadCaptions(link: CaptionLink): CaptionData = withContext(
 }
 
 internal class CaptionState(val prefs: SharedPreferences) {
+    var second by mutableStateOf<SubtitleTrack?>(null)
+    var secondData by mutableStateOf<CaptionData?>(null)
+    var secondDelay by mutableIntStateOf(0)
+    var chosen by mutableStateOf<String?>(null)
+    fun secondaryTrack(track: SubtitleTrack?, data: CaptionData? = null) {
+        second = track
+        secondData = data
+        secondDelay = 0
+    }
     var link by mutableStateOf<CaptionLink?>(null)
     var cues by mutableStateOf<List<LineCue>>(emptyList())
     var offset by mutableIntStateOf(0)
@@ -178,6 +187,7 @@ internal class CaptionState(val prefs: SharedPreferences) {
         save()
     }
     fun reset() {
+        chosen = null
         link = null; cues = emptyList(); script = null; offset = 0; synced = false; manualOffset = false
     }
     fun use(track: CaptionLink, data: CaptionData) {
@@ -197,6 +207,20 @@ internal fun BoxScope.CaptionOverlay(c: CaptionState, state: TrailerPlaybackStat
     val external = c.link != null
     val exo = engine.exo
     val now = state.snapshot.positionMs
+    val primaryDelay = if (external) 0 else c.offset
+    SideEffect { engine.captionClock?.delayMs = primaryDelay }
+    val secondary = c.second
+    if (engine is MpvController) {
+        LaunchedEffect(engine, primaryDelay, secondary, c.secondDelay) {
+            engine.subtitleTiming(primaryDelay, secondary?.mpvId, c.secondDelay)
+        }
+    }
+    if (secondary != null) {
+        val top = Modifier.align(Alignment.TopCenter).padding(top = 20.dp)
+        val secondTime = now - c.secondDelay
+        if (secondary.exo != null) SecondaryEmbedded(engine, secondary, c, state, top)
+        else c.secondData?.lines?.lineAt(secondTime)?.let { SubtitleText(c, it.text, top) }
+    }
     val embedded = if (!external && exo != null) exo.currentCues.cues else emptyList()
     val useText = embedded.isNotEmpty() && embedded.all { it.text != null }
     DisposableEffect(view, external, useText) {
@@ -267,8 +291,7 @@ internal fun BoxScope.CaptionOverlay(c: CaptionState, state: TrailerPlaybackStat
         }
     }
     val at = now - c.offset
-    val i = c.cues.binarySearchBy(at) { it.start }
-    val cue = c.cues.getOrNull(if (i<0) -i-2 else i)
+    val cue = c.cues.lineAt(at)
     val script = c.script
     val plain: @Composable () -> Unit = {
         if (cue != null && at < cue.end) SubtitleText(c, cue.text, position)
@@ -278,68 +301,6 @@ internal fun BoxScope.CaptionOverlay(c: CaptionState, state: TrailerPlaybackStat
         val aspect = if (size != null && size.height > 0) size.width.toFloat()/size.height else 16f/9f
         ScriptLayer(c, script, at, aspect, plain)
     } else plain()
-}
-
-@Composable
-internal fun CaptionOptions(c: CaptionState, state: TrailerPlaybackState, media: PlaybackInfo, dismiss: () -> Unit) {
-    var settings by remember { mutableStateOf(false) }
-    if (settings) {
-        androidx.activity.compose.BackHandler { settings = false }
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            Option("� Back to tracks", false) { settings = false }
-            SubtitleSettings(c)
-        }
-        return
-    }
-    var embedded by remember { mutableStateOf(false) }
-    if (embedded) {
-        state.controller?.let { TrackPanel(it, PlaybackMenu.Captions, c) { c.manual = true; c.reset(); dismiss() } }
-        return
-    }
-    var message by remember { mutableStateOf("Loading subtitles…") }
-    val scope = rememberCoroutineScope()
-    var pending by remember { mutableStateOf<Job?>(null) }
-    val links = remember { mutableStateListOf<CaptionLink>().apply { addAll(media.captions) } }
-    LaunchedEffect(media) {
-        val episode = if (media.season < 0) null else EpisodeId(media.season, media.episode)
-        addCaptionSources(readAddons(c.prefs.getString("stream-addons","[]") ?: "[]"), media.imdb, episode, links)
-        if (pending == null) message = if (links.isEmpty()) "No add-on subtitles available" else ""
-    }
-    LazyColumn {
-        item {
-            Option("Embedded tracks & Off", c.link == null) { embedded = true }
-            Option("Subtitle settings", false) { settings = true }
-            if (c.link != null) {
-                if (c.synced && !c.manualOffset) Text("Auto synced", color = sun)
-                if (c.manualOffset) Option("Reset timing", false) {
-                    c.offset = 0; c.manualOffset = false; c.synced = false
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton({ c.manualOffset = true; c.offset -= 250 }) { Text("−250 ms",color=sun) }
-                    Text(c.offset.toString()+" ms")
-                    TextButton({ c.manualOffset = true; c.offset += 250 }) { Text("+250 ms",color=sun) }
-                }
-            }
-            Text("Add-on subtitles", Modifier.padding(14.dp), color=muted)
-            if(message.isNotEmpty()) Text(message, Modifier.padding(14.dp))
-        }
-        itemsIndexed(links.filter { c.visible(it.label) || it.url.startsWith("file:") }) { i, link ->
-            Option(link.label + " · " + (i+1), c.link == link) {
-                pending?.cancel()
-                pending = scope.launch {
-                    message = "Loading…"
-                    try {
-                        val lines = loadCaptions(link)
-                        c.manual = true
-                        c.use(link, lines)
-                        dismiss()
-                    } catch (e: CancellationException) { throw e } catch (_: Exception) {
-                        message = "Could not load this track. Try an SRT, WebVTT or ASS track."
-                    }
-                }
-            }
-        }
-    }
 }
 
 internal suspend fun addCaptionSources(addons: List<StreamAddon>, imdb: String?, episode: EpisodeId?,

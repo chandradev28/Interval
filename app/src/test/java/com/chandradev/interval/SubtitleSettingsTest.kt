@@ -6,6 +6,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SubtitleSettingsTest {
+    @Test fun languagesGroupByCodeNameAndRegion() {
+        for (code in listOf("eng", "en-US", "en_GB", "English", "English SDH")) assertEquals("English", subtitleLanguage(code))
+        assertEquals("Greek", subtitleLanguage("gre"))
+        assertEquals("Hindi", subtitleLanguage("hin · Provider"))
+        assertEquals("Other", subtitleLanguage(null))
+    }
+    @Test fun separateCueTimelinesRespectDelayAndBlankGaps() {
+        val lines = listOf(LineCue(10, 100, "A"), LineCue(120, 150, "B"))
+        assertNull(lines.lineAt(9))
+        assertEquals("A", lines.lineAt(10)?.text)
+        assertNull(lines.lineAt(100))
+        assertEquals("B", lines.lineAt(130)?.text)
+        assertEquals("A", lines.lineAt(130 - 50)?.text)
+        assertNull(lines.lineAt(150))
+    }
+
     @Test fun cleanupPreservesDialogueAndTimes() {
         assertEquals("Hello\nMeet at 10:30", stripSdh("[bell]\nALICE: Hello (softly)\nMeet at 10:30"))
         assertEquals("", stripSdh("♪ music ♪\n[Door closes]"))

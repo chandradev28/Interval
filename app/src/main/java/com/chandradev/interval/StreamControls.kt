@@ -288,47 +288,30 @@ private fun PlaybackPanel(panel: PlaybackMenu, state: TrailerPlaybackState, medi
             PlaybackMenu.Details -> SourceDetails(media, engine)
             PlaybackMenu.Sources -> PlayerSources(media, switch)
             PlaybackMenu.Audio -> PlayerTracks(engine, mix, update, dismiss)
-            PlaybackMenu.Captions -> CaptionOptions(captions, state, media, dismiss)
+            PlaybackMenu.Captions -> CaptionOptions(captions, state, media)
             PlaybackMenu.Episodes -> PlayerEpisodes(media, autoplay, toggleAuto, dismiss, choose)
             PlaybackMenu.Speed -> LazyColumn {
                 items(listOf(.5f, .75f, 1f, 1.25f, 1.5f, 1.75f, 2f)) { rate ->
                     Option("$rate×", engine?.speed == rate) { engine?.setPlaybackSpeed(rate); dismiss() }
                 }
             }
-            else -> if (engine != null) TrackPanel(engine, panel, dismiss = dismiss)
+            PlaybackMenu.Quality -> if (engine != null) QualityPanel(engine, dismiss)
         }
     }
 }
 
 @Composable
-internal fun TrackPanel(engine: PlayerEngineController, panel: PlaybackMenu, filter: CaptionState? = null, dismiss: () -> Unit) {
-    val captions = panel == PlaybackMenu.Captions
-    val type = when (panel) {
-        PlaybackMenu.Captions -> C.TRACK_TYPE_TEXT
-        PlaybackMenu.Audio -> C.TRACK_TYPE_AUDIO
-        else -> C.TRACK_TYPE_VIDEO
-    }
+private fun QualityPanel(engine: PlayerEngineController, dismiss: () -> Unit) {
+    val type = C.TRACK_TYPE_VIDEO
     val player = engine.exo
-    if (engine is MpvController) {
-        val kind = if (captions) "sub" else "audio"
-        val tracks by produceState<List<MpvController.Track>?>(null, engine, kind) {
-            value = engine.tracks(kind)
-        }
-        LazyColumn {
-            if (captions) item { Option("Off", tracks?.none { it.selected } == true) { engine.select(kind, null); dismiss() } }
-            if (tracks?.isEmpty() == true) item { Text("No embedded tracks", Modifier.padding(14.dp), color = muted) }
-            items(tracks.orEmpty().filter { filter?.visible(it.language ?: it.label) != false }) { track ->
-                Option(track.label, track.selected) { engine.select(kind, track.id); dismiss() }
-            }
-        }
-    } else if (player != null) {
+    if (player != null) {
         val groups = player.currentTracks.groups.filter { it.type == type }
         LazyColumn {
             item {
-                Option(if (captions) "Off" else "Automatic",
-                    if (captions) groups.none { it.isSelected } else player.trackSelectionParameters.overrides.keys.none { it.type == type }) {
+                Option("Automatic",
+                    player.trackSelectionParameters.overrides.keys.none { it.type == type }) {
                     player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                        .clearOverridesOfType(type).setTrackTypeDisabled(type, captions).build()
+                        .clearOverridesOfType(type).setTrackTypeDisabled(type, false).build()
                     dismiss()
                 }
             }
@@ -336,7 +319,6 @@ internal fun TrackPanel(engine: PlayerEngineController, panel: PlaybackMenu, fil
             for (group in groups) for (i in 0 until group.length) {
                 if (!group.isTrackSupported(i)) continue
                 val format = group.getTrackFormat(i)
-                if (filter?.visible(format.language ?: format.label) == false) continue
                 val label = listOfNotNull(format.label, format.language, format.height.takeIf { it > 0 }?.let { "${it}p" },
                     format.sampleMimeType?.substringAfter('/')).distinct().joinToString(" · ")
                 item {

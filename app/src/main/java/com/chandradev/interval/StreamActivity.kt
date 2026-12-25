@@ -180,7 +180,7 @@ class StreamActivity : ComponentActivity() {
                                     .putExtra("sourceId", sourceId(addon.manifest)).putExtra("streamId", stream.identity())
                                     .putExtra("provider", addon.name)
                                     .putExtra("detail", listOf(stream.name, stream.description).joinToString("\n"))
-                                    .putStringArrayListExtra("captions", ArrayList(stream.subtitles.take(60).map { it.encode() }))
+                                    .putStringArrayListExtra("captions", ArrayList(stream.subtitles.map { it.encode() }))
                                 setIntent(updated)
                                 recreate()
                             }, close = { save(); finish() }, choose = { next, auto ->

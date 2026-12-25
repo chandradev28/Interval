@@ -38,7 +38,8 @@ internal fun PlayerSheet(panel: PlaybackMenu, media: PlaybackInfo, dismiss: () -
     content: @Composable ColumnScope.() -> Unit) {
     val prefs = LocalContext.current.getSharedPreferences("library", 0)
     val side = panel == PlaybackMenu.Sources || panel == PlaybackMenu.Episodes
-    val left = panel == PlaybackMenu.Audio || panel == PlaybackMenu.Details
+    val subtitles = panel == PlaybackMenu.Captions
+    val left = subtitles || panel == PlaybackMenu.Audio || panel == PlaybackMenu.Details
     CompositionLocalProvider(LocalLiquidGlass provides prefs.getBoolean("liquid-glass", false),
         LocalAccent provides Color(prefs.getInt("accent-dark", 0xffffed00.toInt()))) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -62,7 +63,7 @@ internal fun PlayerSheet(panel: PlaybackMenu, media: PlaybackInfo, dismiss: () -
             }
             val shape = RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp)
             Column(Modifier.align(if (left) Alignment.CenterStart else Alignment.CenterEnd)
-                .fillMaxHeight().fillMaxWidth(if (!wide) 1f else if (side) .65f else .63f)
+                .fillMaxHeight().fillMaxWidth(if (!wide || subtitles) 1f else if (side) .65f else .63f)
                 .then(if (left) Modifier else Modifier.actionSurface(shape, Color(0xf51c1c1e)))
                 .safeDrawingPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
