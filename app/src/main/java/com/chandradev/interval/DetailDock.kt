@@ -93,9 +93,9 @@ internal fun BoxScope.IntervalDock(
         else navigate(Section.Search)
     }
     var menu by remember { mutableStateOf(false) }
-    var stats by remember { mutableStateOf(false) }
     val guide = section == Section.Guide && !library.misc.keepTabs
     val compactLabel = pageLabel ?: when (section) {
+        Section.Statistics -> "Statistics"
         Section.Profile -> "Profile"
         Section.Settings -> "Settings"
         Section.Search -> "Search"
@@ -169,7 +169,9 @@ internal fun BoxScope.IntervalDock(
                             }
                             LibraryMenu(menu, { menu = false }, navigate)
                         }
-                        DockItem("Statistics", 1.22f) { stats = true }
+                        DockItem("Statistics", 1.22f, active = section == Section.Statistics) {
+                            navigate(Section.Statistics)
+                        }
                         DockItem("Profile", 1.04f) { navigate(Section.Profile) }
                     }
                 } else {
@@ -187,7 +189,7 @@ internal fun BoxScope.IntervalDock(
                 else navigate(Section.Spotlight)
             }.semantics { contentDescription = "Discover" }, contentAlignment = Alignment.Center) {
                 DockGlass(backdrop)
-                val goggles = if (section == Section.FullLibrary || collapse >= .5f && section != Section.Spotlight && !guide) Color.White else sun
+                val goggles = if (section == Section.Statistics || section == Section.FullLibrary || collapse >= .5f && section != Section.Spotlight && !guide) Color.White else sun
                 Canvas(Modifier.size(diameter * if (guide) .60f else .48f)) {
                     scale(size.width / 32f, pivot = Offset.Zero) {
                         for (x in listOf(7.5f, 24.5f)) {
@@ -202,24 +204,6 @@ internal fun BoxScope.IntervalDock(
                 }
             }
         }
-    }
-    if (stats) {
-        val series = library.titles.count { it.series && it.id in library.watched }
-        val films = library.titles.count { !it.series && it.id in library.watched }
-        ActionSheet(onDismissRequest = { stats = false }, title = { Text("Statistics") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    listOf("Movies watched" to films, "Shows completed" to series,
-                        "Watchlist" to library.saved.size, "Favorites" to library.favorites.size
-                    ).forEach { (name, count) ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Text(name, Modifier.weight(1f), fontSize = 15.sp)
-                            Text(count.toString(), color = sun, fontSize = 20.sp)
-                        }
-                    }
-                }
-            }, confirmButton = { GlassButton({ stats = false }) { Text("Done") } })
     }
 
 }

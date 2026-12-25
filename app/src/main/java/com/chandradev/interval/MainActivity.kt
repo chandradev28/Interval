@@ -166,6 +166,8 @@ private fun Interval(
                                     }
                                 } else if (page == Section.Home) {
                                     TrackerHome(library, navigate, open, browse)
+                                } else if (page == Section.Statistics) {
+                                    StatisticsPage(library, open)
                                 } else if (page == Section.FullLibrary) {
                                     FullLibraryPage(library, open)
                                 } else if (page == Section.Profile) {
@@ -200,7 +202,7 @@ private fun Interval(
                 DetailStack(initial, library, { searchDetail = null }, navigate)
             }
             if (!settings && selected == null && searchDetail == null) {
-                IntervalDock(dockScroll, library, navigate, section = section, showSearch = section != Section.FullLibrary, backdrop = dockArt)
+                IntervalDock(dockScroll, library, navigate, section = section, showSearch = section != Section.FullLibrary && section != Section.Statistics, backdrop = dockArt)
             }
         }
     }

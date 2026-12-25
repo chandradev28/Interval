@@ -123,7 +123,11 @@ private fun TrailerPlaybackSurface(
         },
         onSnapshot = {
             snapshot = it
-            if (!restoringPosition && presentationId == state.presentationId) state.snapshot = it
+            if (!restoringPosition && presentationId == state.presentationId) {
+                state.snapshot = it
+                // Deliver every engine tick, including repeated positions during a stall.
+                state.onPlaybackSample?.invoke()
+            }
         },
         onError = { if (presentationId == state.presentationId) state.error = it },
     )

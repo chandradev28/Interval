@@ -56,6 +56,7 @@ class StreamActivity : ComponentActivity() {
         val headers = intent.getBundleExtra("headers") ?: Bundle()
         val source = TrailerPlaybackSource(url, headers = headers.keySet().associateWith { headers.getString(it).orEmpty() })
         val prefs = getSharedPreferences("library", MODE_PRIVATE)
+        val viewing = getSharedPreferences("watch-time", MODE_PRIVATE)
         val engine = playbackEngine(prefs)
         enableEdgeToEdge()
         WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -73,6 +74,7 @@ class StreamActivity : ComponentActivity() {
                             snapshot = PlayerPlaybackSnapshot(positionMs = prefs.getLong("position-$key", 0L))
                         }
                     }
+                    TrackViewing(state, viewing, key, media.title)
                     var choosing by remember { mutableStateOf(false) }
                     fun complete() = with(state.snapshot) {
                         finishedPlayback(positionMs, durationMs, isEnded, segments.value?.credits)

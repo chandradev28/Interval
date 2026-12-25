@@ -11,6 +11,9 @@ import androidx.compose.runtime.setValue
 @Stable
 internal class TrailerPlaybackState {
     var cropped by mutableStateOf(false)
+    var onPlaybackSample: (() -> Unit)? = null
+    var seekSerial = 0L
+        private set
     var snapshot by mutableStateOf(PlayerPlaybackSnapshot())
     var playWhenReady by mutableStateOf(true)
         private set
@@ -41,6 +44,7 @@ internal class TrailerPlaybackState {
 
     fun seekTo(positionMs: Long) {
         val position = positionMs.coerceIn(0L, snapshot.durationMs.coerceAtLeast(0L))
+        seekSerial++
         controller?.seekTo(position)
         snapshot = snapshot.copy(positionMs = position, isEnded = false)
         scrubPositionMs = null

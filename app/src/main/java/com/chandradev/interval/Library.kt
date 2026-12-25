@@ -519,6 +519,9 @@ internal class Library(private val prefs: SharedPreferences) {
         ratingRevision++
     }
 
+    // Older whole-show flags expand to today's episode list in progress(). Only count saved episodes in statistics.
+    fun recordedEpisodes(id: String) = ids("episodes-$id")
+
     fun progress(title: Title): Progress {
         progressUpdates[title.id]?.let { return it }
         val complete = title.id in watched
