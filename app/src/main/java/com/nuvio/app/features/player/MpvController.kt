@@ -108,6 +108,19 @@ internal class MpvController(context: Context, private val headers: Map<String,S
                 mpv.getPropertyString(prefix + "lang"), mpv.getPropertyBoolean(prefix + "forced") == true)
         }
     }
+    fun applyMix(mix: com.chandradev.interval.AudioMix) = executeMpv {
+        mpv.setPropertyDouble("audio-delay", mix.delayMs / 1000.0)
+        val filters = mutableListOf<String>()
+        if (mix.night > 0) filters += "lavfi=[acompressor=threshold=0.125:ratio=" + (2 * mix.night) +
+            ":attack=5:release=200:makeup=" + (1 + mix.compression * 2) + "]"
+        if (mix.db != 0) filters += "lavfi=[volume=" + mix.gain + "]"
+        mpv.setPropertyString("af", filters.joinToString(","))
+    }
+    suspend fun info() = withContext(mpvDispatcher) {
+        if (released.get()) emptyMap() else listOf("video-format", "width", "height", "audio-codec-name",
+            "audio-params/channel-count", "audio-params/samplerate", "current-tracks/audio/lang")
+            .associateWith { mpv.getPropertyString(it) }
+    }
     fun cycle(track: String) = executeMpv { mpv.command("cycle", track) }
 }
 

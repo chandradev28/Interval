@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 
 @Stable
 internal class TrailerPlaybackState {
+    var panelOpen by mutableStateOf(false)
     var cropped by mutableStateOf(false)
     var onPlaybackSample: (() -> Unit)? = null
     var seekSerial = 0L

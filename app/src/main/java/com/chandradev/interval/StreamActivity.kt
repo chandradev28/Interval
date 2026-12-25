@@ -67,6 +67,7 @@ class StreamActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val intent = this.intent
         val url = intent.getStringExtra("url") ?: return finish()
         val key = intent.getStringExtra("key") ?: return finish()
         val media = PlaybackInfo(intent)
@@ -172,11 +173,21 @@ class StreamActivity : ComponentActivity() {
                         attempt++
                     }, Modifier.fillMaxSize(), overlay = { opening, failed ->
                         if (!inPopup) StreamControls(state, media, opening, failed,
-                            intro = segments.value?.intro, popup = ::popup, close = { save(); finish() }, choose = { next, auto ->
+                            intro = segments.value?.intro, popup = ::popup, switch = { addon, stream ->
+                                save()
+                                val replacement = StreamActivity.intent(this, media.title, key, stream)
+                                val updated = Intent(intent).putExtras(replacement)
+                                    .putExtra("sourceId", sourceId(addon.manifest)).putExtra("streamId", stream.identity())
+                                    .putExtra("provider", addon.name)
+                                    .putExtra("detail", listOf(stream.name, stream.description).joinToString("\n"))
+                                    .putStringArrayListExtra("captions", ArrayList(stream.subtitles.take(60).map { it.encode() }))
+                                setIntent(updated)
+                                recreate()
+                            }, close = { save(); finish() }, choose = { next, auto ->
                                 save()
                                 choosing = true
                                 setResult(if (complete()) RESULT_OK else RESULT_FIRST_USER,
-                                    Intent().putExtra("auto", auto).putExtra("season", next.season).putExtra("episode", next.number))
+                                    Intent().putExtra("sourceId", media.sourceId).putExtra("auto", auto).putExtra("season", next.season).putExtra("episode", next.number))
                                 finish()
                             })
                     })

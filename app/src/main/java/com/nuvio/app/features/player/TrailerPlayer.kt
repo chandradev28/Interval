@@ -118,7 +118,7 @@ private fun TrailerPlaybackSurface(
         onExpired = { state.linkExpired = true },
         useMpv = source.mpv, cropped = state.cropped,
         modifier = Modifier.fillMaxSize(),
-        playWhenReady = state.playWhenReady && !restoringPosition && !state.snapshot.isEnded &&
+        playWhenReady = state.playWhenReady && !state.panelOpen && !restoringPosition && !state.snapshot.isEnded &&
             presentationId == state.presentationId,
         onControllerReady = {
             controller = it

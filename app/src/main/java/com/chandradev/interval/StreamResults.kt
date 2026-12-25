@@ -75,7 +75,7 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
         library.continuing.refresh()
         result.data?.let { data ->
             val number = data.getIntExtra("episode", 0)
-            if (number > 0 && data.getBooleanExtra("auto", false)) autoSource = if (lastSource == -2) OFFLINE_SOURCE else library.addons.getOrNull(lastSource)?.manifest?.let(::sourceId)
+            if (number > 0 && data.getBooleanExtra("auto", false)) autoSource = data.getStringExtra("sourceId") ?: if (lastSource == -2) OFFLINE_SOURCE else library.addons.getOrNull(lastSource)?.manifest?.let(::sourceId)
             if (number > 0) onEpisode(EpisodeId(data.getIntExtra("season", 1), number))
         }
         resume = library.resumePoint(playbackKey)
@@ -88,6 +88,7 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
                 onRecord(progress.toggleEpisode(title.facts, episode.key, today()))
         }
     }
+    var episodeOverview by remember(playbackKey) { mutableStateOf<String?>(null) }
     var episodeName by remember(playbackKey) { mutableStateOf<String?>(null) }
     var available by remember(playbackKey) { mutableStateOf(episode == null || resume > 0 || request?.stream != null) }
     var still by remember(playbackKey) { mutableStateOf<String?>(null) }
@@ -104,6 +105,7 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
                     return@LaunchedEffect
                 }
                 if (air != null) available = true
+                episodeOverview = episodeOverview ?: row.text("overview")
                 episodeName = episodeName ?: row.text("name")
                 still = still ?: row.text("image")
                 if (episodeName != null && still != null) break
@@ -125,7 +127,10 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
         launch.launch(StreamActivity.intent(context, name, playbackKey, stream)
             .putExtra("sourceId", if (addon == null) OFFLINE_SOURCE else sourceId(addon.manifest)).putExtra("streamId", stream.identity())
             .putExtra("imdb", imdb).putStringArrayListExtra("captions", ArrayList(stream.subtitles.take(60).map { it.encode() }))
-            .putExtra("title", title.name).putExtra("overview", title.overview.take(3000))
+            .putExtra("title", title.name).putExtra("overview", (episodeOverview ?: title.overview).take(3000))
+            .putExtra("provider", addon?.name ?: "Offline").putExtra("tmdb", title.tmdbId ?: 0)
+            .putExtra("tvdb", title.facts.tvdbId ?: tvdb ?: 0).putExtra("backdrop", title.facts.backdrop)
+            .putStringArrayListExtra("watched", ArrayList(library.progress(title).episodes))
             .putExtra("logo", guide?.logo ?: title.facts.logo)
             .putExtra("art", still ?: title.facts.backdrop ?: guide?.portrait ?: title.posterUrl)
             .putExtra("season", episode?.season ?: -1).putExtra("episode", episode?.number ?: 0)
