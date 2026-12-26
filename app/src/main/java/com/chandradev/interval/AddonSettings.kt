@@ -2,6 +2,8 @@ package com.chandradev.interval
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -41,8 +43,8 @@ internal fun AddonSettings(library: Library) {
                 IconButton({ remove = item }, enabled = !busy) {
                     Icon(Icons.Rounded.RemoveCircleOutline, "Remove " + item.name, tint = showColor)
                 }
-                Row(Modifier.weight(1f).clickable(enabled = !busy) {
-                    library.updateAddons(rows.map { if (it == item) it.copy(enabled = !it.enabled) else it })
+                Row(Modifier.weight(1f).toggleable(item.enabled, enabled = !busy, role = Role.Switch) { enabled ->
+                    library.updateAddons(rows.map { if (it == item) it.copy(enabled = enabled) else it })
                 }.padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 6.dp)) {
                         Text(item.name, fontSize = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)

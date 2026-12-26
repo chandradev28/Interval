@@ -69,9 +69,7 @@ internal fun PlayerSettings(back: () -> Unit) {
                             Text("Switch to the other playback engine when playback fails, no matter which engine is selected.",
                                 color = muted, fontSize = 14.sp, lineHeight = 20.sp)
                         }
-                        Switch(settings.autoSwitch, onCheckedChange = null, colors = SwitchDefaults.colors(
-                            checkedThumbColor = pageColor, checkedTrackColor = pageText,
-                            checkedBorderColor = Color.Transparent))
+                        PreferenceSwitch(settings.autoSwitch, 180)
                     }
                 }
             } else {

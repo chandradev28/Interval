@@ -2,6 +2,8 @@ package com.chandradev.interval
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ClosedCaption
@@ -70,12 +72,18 @@ private fun Pick(title: String, key: String, options: Map<String, String>, choos
 
 @Composable
 private fun Toggle(title: String, value: Boolean, hint: String? = null, toggle: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { toggle(!value) }.heightIn(min = 54.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        SettingText(title, hint, Modifier.weight(1f).padding(end = 12.dp))
-        Switch(value, null, colors = SwitchDefaults.colors(checkedTrackColor = Color.White,
-            checkedThumbColor = Color(0xff191919), uncheckedTrackColor = Color(0xff39393c),
-            uncheckedThumbColor = Color(0xffaaaaaf), uncheckedBorderColor = Color.Transparent))
+    BoxWithConstraints(Modifier.fillMaxWidth().toggleable(value, role = Role.Switch, onValueChange = toggle)
+        .heightIn(min = 54.dp)) {
+        // The player style column can be less than half the settings page width.
+        val narrow = maxWidth < 210.dp && hint != null
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
+                SettingText(title, if (narrow) null else hint, Modifier.weight(1f).padding(end = 10.dp))
+                PreferenceSwitch(value, 180)
+            }
+            if (narrow && hint != null) Text(hint, Modifier.padding(bottom = 10.dp), fontFamily = outfit,
+                color = pageMuted, fontSize = 13.sp, lineHeight = 17.sp)
+        }
     }
 }
 

@@ -178,7 +178,7 @@ internal fun PlayerEpisodes(media: PlaybackInfo, autoplay: Boolean, toggleAuto: 
                     }
                 }
             }
-            item { Option("Autoplay next episode", autoplay, toggleAuto) }
+            item { Preference("Autoplay next episode", autoplay, toggleAuto) }
         }
     }
 }

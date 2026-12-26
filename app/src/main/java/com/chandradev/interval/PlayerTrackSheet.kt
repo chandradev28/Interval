@@ -55,7 +55,7 @@ private fun AudioRow(label: String, detail: String?, active: Boolean, select: ()
 }
 
 @Composable
-private fun Adjust(label: String, value: String, change: (Int) -> Unit, extra: @Composable () -> Unit) {
+private fun Adjust(label: String, value: String, change: (Int) -> Unit, extra: @Composable () -> Unit = {}) {
     Text(label, Modifier.padding(top = 12.dp, bottom = 5.dp), fontSize = 14.sp)
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -108,12 +108,11 @@ internal fun PlayerTracks(engine: PlayerEngineController?, mix: AudioMix, update
             val db = (mix.db + it).coerceIn(-12, 12)
             update(mix.copy(db = db))
             if (keep) prefs.edit().putInt("saved-gain", db).apply()
-        }) {
-            PlayerChip("Keep for next videos", keep) {
-                keep = !keep
-                if (keep) prefs.edit().putInt("saved-gain", mix.db).apply()
-                else prefs.edit().remove("saved-gain").apply()
-            }
+        })
+        Preference("Keep for next videos", keep) {
+            keep = !keep
+            if (keep) prefs.edit().putInt("saved-gain", mix.db).apply()
+            else prefs.edit().remove("saved-gain").apply()
         }
         Text("Night Mode", Modifier.padding(top = 12.dp, bottom = 5.dp), fontSize = 14.sp)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
