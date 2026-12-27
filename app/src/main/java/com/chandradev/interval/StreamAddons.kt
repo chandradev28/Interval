@@ -30,9 +30,13 @@ internal data class StreamAddon(val name: String, val manifest: String, val type
         .put("subtitleTypes", JSONArray(subtitleTypes)).put("subtitlePrefixes", JSONArray(subtitlePrefixes))
 }
 
+internal fun StreamChoice.badgeFields(provider: String) =
+    listOfNotNull(filename, name, description, provider) + badgeMetadata
+
 internal data class StreamChoice(val name: String, val url: String, val youtube: Boolean, val headers: Map<String,String>,
     val badges: List<String> = emptyList(), val description: String = "", val subtitles: List<CaptionLink> = emptyList(),
-    val mimeType: String? = null, val filename: String? = null)
+    val mimeType: String? = null, val filename: String? = null,
+    val sizeLabel: String? = null, val badgeMetadata: List<String> = emptyList())
 
 internal fun firstEpisode(counts: List<Int>, specials: Int): EpisodeId? {
     val index = counts.indexOfFirst { it > 0 }
@@ -261,13 +265,28 @@ internal fun parseStreams(data: JSONObject, endpoint: String? = null) = data.row
     val lines = listOfNotNull(row.text("name"), row.text("title"), row.text("description"))
         .flatMap { it.lines() }.map { it.trim() }.filter { it.isNotBlank() }.distinct()
     val info = lines.joinToString(" ")
-    val size = hint?.optLong("videoSize") ?: 0L
+    val size = listOfNotNull(hint?.optLong("videoSize"), row.optLong("videoSize"), row.optLong("size"))
+        .firstOrNull { it > 0 } ?: 0L
+    val filename = (hint?.text("filename") ?: row.text("filename") ?: row.text("fileName"))?.take(512)
+    val metadata = buildList {
+        for (record in listOfNotNull(row, row.optJSONObject("parsed"))) {
+            for (field in listOf("quality", "resolution", "codec", "videoCodec", "audioCodec", "channels",
+                "audio", "language", "hdr", "source", "provider", "releaseGroup", "rawTitle", "parsedTitle",
+                "edition", "group", "torrentName", "size")) {
+                val values = record.optJSONArray(field)
+                val text = if (values == null) record.text(field) else (0 until minOf(values.length(), 12))
+                    .joinToString(" ") { values.optString(it) }
+                if (!text.isNullOrBlank()) add(text.take(160))
+            }
+        }
+    }.distinct()
     val tags = streamBadges(info + " " + hint?.text("filename").orEmpty()).toMutableList()
     if (size > 0 && tags.none { it.endsWith("GB") || it.endsWith("MB") })
         tags.add(String.format(java.util.Locale.US, "%.1f GB", size / 1e9))
     StreamChoice(lines.firstOrNull().orEmpty()
         .take(220).ifBlank { if (yt != null) "YouTube" else URI(url).host },
-        url, yt != null, headers, tags, lines.drop(1).joinToString("\n").take(1200), captionLinks(row), mime, hint?.text("filename")?.take(512))
+        url, yt != null, headers, tags, lines.drop(1).joinToString("\n").take(1200), captionLinks(row), mime, filename,
+        streamSizeLabel(size, listOfNotNull(info, row.text("size"), filename).joinToString(" ")), metadata)
 }.distinctBy { Triple(it.url, it.headers, it.mimeType) }.take(60)
 
 internal fun streamResults(data: JSONObject, endpoint: String? = null): List<StreamChoice> {

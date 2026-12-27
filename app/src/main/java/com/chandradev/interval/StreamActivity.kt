@@ -26,6 +26,7 @@ class StreamActivity : ComponentActivity() {
         internal fun intent(context: Context, name: String, key: String, stream: StreamChoice) =
             Intent(context, StreamActivity::class.java).putExtra("name", name).putExtra("key", key)
                 .putExtra("youtube", stream.youtube).putExtra("filename", stream.filename)
+                .putStringArrayListExtra("badgeMetadata", ArrayList(stream.badgeMetadata))
                 .putExtra("mimeType", stream.mimeType).putExtra("url", stream.url).putExtra("headers", Bundle().apply {
                     stream.headers.forEach { (header, value) -> putString(header, value) }
                 })

@@ -155,16 +155,18 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val dock = rememberDockBackdrop(frosted = true)
-    val ambient = rememberDockBackdrop()
+    val display = rememberStreamLayout() ?: StreamLayout()
+    val cinematic = display.background == StreamBackground.Cinematic
+    val ambient = if (cinematic) rememberDockBackdrop() else null
     LaunchedEffect(playbackKey) { list.scrollToItem(0) }
     Surface(Modifier.fillMaxSize(), color = Color.Black, contentColor = Color.White) {
         ProvideTextStyle(LocalTextStyle.current.copy(fontFamily = outfit)) {
             Box(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxSize().dockSource(ambient)) {
+                if (cinematic) Box(Modifier.fillMaxSize().dockSource(ambient)) {
                     AmbientArt(guide?.portrait ?: title.posterUrl.ifBlank { title.facts.backdrop.orEmpty() }, poster = true)
                     Box(Modifier.fillMaxSize().background(Color.Black.copy(.28f)))
                 }
-                CompositionLocalProvider(LocalGlassSource provides ambient, LocalPosterGlass provides true) {
+                CompositionLocalProvider(LocalGlassSource provides ambient, LocalPosterGlass provides cinematic) {
                     LazyColumn(Modifier.fillMaxSize().dockSource(dock).navigationBarsPadding(),
                         state = list, contentPadding = PaddingValues(bottom = 40.dp)) {
                         item("cover") {
@@ -256,21 +258,13 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
                                     .clickable(onClickLabel = "Play stream") { play(choice, addon) }
                                     .padding(start = 15.dp, top = 14.dp, end = 10.dp, bottom = 14.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                                        Text(choice.name, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
-                                        if (choice.description.isNotBlank()) Text(choice.description,
-                                            Modifier.padding(top = 4.dp), color = Color.White.copy(.72f),
-                                            fontSize = 14.sp, lineHeight = 20.sp)
-                                    }
-                                    Column(Modifier.width(69.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                        var failed by remember(logo) { mutableStateOf(false) }
-                                        if (logo != null && !failed) AsyncImage(logo, null, Modifier.size(30.dp),
-                                            contentScale = ContentScale.Fit, onError = { failed = true })
-                                        else Icon(Icons.Rounded.Extension, null, Modifier.size(24.dp), tint = muted)
-                                        Text(addon.name, Modifier.padding(top = 5.dp), color = muted, fontSize = 11.sp,
-                                            lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                                        if (saved?.isEmpty() == true && choice.downloadable()) {
+                                    StreamCardText(choice, addon.name, display)
+                                    val canDownload = saved?.isEmpty() == true && choice.downloadable()
+                                    if (display.showLogo || canDownload) Column(
+                                        Modifier.width(if (display.showLogo) 69.dp else 48.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally) {
+                                        if (display.showLogo) StreamProviderLogo(logo, addon.name)
+                                        if (canDownload) {
                                             IconButton({ download = choice }) {
                                                 Icon(Icons.Rounded.Download, "Download " + choice.name, tint = sun)
                                             }

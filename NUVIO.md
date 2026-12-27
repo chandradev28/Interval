@@ -21,3 +21,11 @@ The unchanged [QuickJS Android library from NuvioMobile](https://github.com/Nuvi
 Install a trusted HTTPS repository or manifest URL in Settings → Content and Discovery → Plugins. Enable plugin providers globally to search. Interval fetches enabled scripts on demand, runs up to four providers at once and passes the TMDB ID, media type and optional season and episode to `getStreams`. Refresh the selected repository to reload its source list and invalidate cached scripts. A repository switch preserves individual source choices.
 
 Scripts have network access to public HTTPS endpoints. They receive no Interval API keys or account credentials. Providers that require a private API key, custom script settings, local servers, unsupported DRM or torrent playback may not return playable streams.
+
+## Fusion stream badges
+
+Interval adapts the [Fusion rules and chip presentation](https://github.com/NuvioMedia/NuvioMobile/tree/c6079736356ff3294dc3fb44216215f82eada23d/composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams) and [playback match text](https://github.com/NuvioMedia/NuvioMobile/blob/c6079736356ff3294dc3fb44216215f82eada23d/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlaybackMatchText.kt) by the Nuvio contributors under [GPL v3](NUVIO-LICENSE.txt).
+
+Open Settings → Layout → Stream Badges → Fusion badge URLs. Import up to three trusted public HTTPS JSON packs. Tap a pack to activate it for add-ons and plugins. Preview includes disabled badges. Only enabled rules appear on matching streams. Refresh downloads a new copy, and editing a URL preserves its assignments. No badge pack or artwork is bundled.
+
+Size badges use the reported file size independently of imported packs. Turn on Show in player to follow the active pack or choose a separate pack. The internal player prefers the current video and audio tracks and uses source metadata for other groups. External players control their own overlays.

@@ -36,11 +36,11 @@ private enum class Panel(val label: String, val icon: Int = 0) {
     Countries("Watch Provider Countries"), FavoriteServices("Favorite Watch Providers"),
     ReleaseCountry("Release Date Region"), DigitalCountry("Digital Release Fallback"),
     Playback("Player"), Downloads("Downloads"), Subtitles("Subtitles"), Guide("TV Guide"), GuideProviders("Watch Providers"),
-    Discovery("Content and Discovery"), Addons("Add-ons"), Plugins("Plugins"),
+    Discovery("Content and Discovery"), Addons("Add-ons"), Plugins("Plugins"), Streams("Streams"),
     Integrations("Integrations"), Misc("Miscellaneous")
 }
 
-private val Panel.largeHeading get() = this in setOf(Panel.Content, Panel.Region, Panel.Providers,
+private val Panel.largeHeading get() = this in setOf(Panel.Streams, Panel.Content, Panel.Region, Panel.Providers,
     Panel.FavoriteServices, Panel.GuideProviders, Panel.ReleaseCountry, Panel.DigitalCountry, Panel.Countries)
 
 @Composable
@@ -74,6 +74,7 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
     val leave: () -> Unit = {
         when (page) {
             Panel.Root -> back()
+            Panel.Streams -> page = Panel.Layout
             Panel.Addons, Panel.Plugins -> page = Panel.Discovery
             Panel.GuideProviders -> page = Panel.Guide
             Panel.Countries, Panel.FavoriteServices -> page = Panel.Providers
@@ -107,6 +108,7 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
                     } else if (panel.largeHeading) {
                         ProvideTextStyle(LocalTextStyle.current.copy(fontFamily = outfit, letterSpacing = (-.15).sp)) {
                             when (panel) {
+                                Panel.Streams -> StreamSettings(library.reduceMotion)
                                 Panel.Content -> ContentPreferences(library, navigate)
                                 Panel.Countries -> CountryPicker(library, MarketPage.Streaming, leave)
                                 Panel.ReleaseCountry -> CountryPicker(library, MarketPage.Release, leave)
@@ -160,7 +162,7 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
                                     SettingsLink(Icons.Rounded.Movie, "Poster Style", movieColor, last = true) { posters = true }
                                 }
                                 SettingsGroup("Streams") {
-                                    SettingsHint("Stream results follow your add-on order. You can rearrange add-ons in Content and Discovery.")
+                                    SettingsLink(Icons.Rounded.LocalOffer, "Stream Badges", accentText, last = true) { page = Panel.Streams }
                                 }
                             }
                             Panel.Downloads -> DownloadPreferences()

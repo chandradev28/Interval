@@ -87,6 +87,7 @@ private fun PlayerCard(selected: Boolean, action: () -> Unit, content: @Composab
 
 @Composable
 internal fun PlayerSources(media: PlaybackInfo, switch: (StreamAddon, StreamChoice) -> Unit) {
+    val display = rememberStreamLayout() ?: StreamLayout()
     val prefs = LocalContext.current.getSharedPreferences("library", 0)
     var refresh by remember { mutableIntStateOf(0) }
     val queries = remember(media, refresh) {
@@ -121,13 +122,9 @@ internal fun PlayerSources(media: PlaybackInfo, switch: (StreamAddon, StreamChoi
                 items(choices) { (addon, stream) ->
                     val current = media.sourceId == sourceId(addon.manifest) && stream.identity() == media.streamId
                     PlayerCard(current, { switch(addon, stream) }) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stream.name, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                            if (stream.description.isNotBlank()) Text(stream.description, color = muted, fontSize = 13.sp, lineHeight = 18.sp)
-                        }
-                        Column(Modifier.width(75.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            addon.logo?.let { AsyncImage(it, null, Modifier.size(28.dp)) }
-                            Text(addon.name, color = muted, fontSize = 12.sp, maxLines = 2)
+                        StreamCardText(stream, addon.name, display, compact = true)
+                        if (display.showLogo) Column(Modifier.width(69.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            StreamProviderLogo(addon.logo, addon.name)
                         }
                     }
                 }

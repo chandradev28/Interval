@@ -37,6 +37,9 @@ private val pluginClient = OkHttpClient.Builder()
     .connectTimeout(10, TimeUnit.SECONDS).callTimeout(25, TimeUnit.SECONDS)
     .followRedirects(false).build()
 
+internal fun badgeImageClient() = pluginClient.newBuilder()
+    .followRedirects(true).followSslRedirects(false).build()
+
 internal data class PluginResponse(val status: Int, val statusText: String, val url: String,
     val headers: Map<String, String>, val bodyBytes: ByteArray) {
     val body get() = bodyBytes.toString(Charsets.UTF_8)

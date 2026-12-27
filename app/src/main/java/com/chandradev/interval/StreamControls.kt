@@ -42,6 +42,8 @@ internal class PlaybackInfo(intent: Intent) {
     val art = intent.getStringExtra("art")
     val overview = intent.getStringExtra("overview").orEmpty()
     val detail = intent.getStringExtra("detail").orEmpty()
+    val badgeFields = listOfNotNull(intent.getStringExtra("filename"), provider) +
+        detail.lines() + intent.getStringArrayListExtra("badgeMetadata").orEmpty()
     val reduceMotion = intent.getBooleanExtra("reduceMotion", false)
     val season = intent.getIntExtra("season", -1)
     val episode = intent.getIntExtra("episode", 0)
@@ -202,6 +204,7 @@ internal fun StreamControls(state: TrailerPlaybackState, media: PlaybackInfo, op
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (media.subtitle.isNotEmpty()) Text(media.subtitle, fontSize = 14.sp, color = muted,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            PlayerStreamBadges(controller, media)
                             PlayerSeekBar(frame.durationMs, position, metrics, { state.scrubPositionMs = it },
                                 { state.seekTo(state.scrubPositionMs ?: it) }, showTimes = false,
                                 seekable = state.canSeek, scrubbing = scrubbing || frame.seeking)

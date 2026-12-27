@@ -129,7 +129,9 @@ internal class MpvController(context: Context, private val headers: Map<String,S
     }
     suspend fun info() = withContext(mpvDispatcher) {
         if (released.get()) emptyMap() else listOf("video-format", "width", "height", "audio-codec-name",
-            "audio-params/channel-count", "audio-params/samplerate", "current-tracks/audio/lang")
+            "audio-params/channel-count", "audio-params/samplerate", "current-tracks/audio/lang",
+            "video-params/gamma", "video-params/pixelformat", "video-params/dolby-vision-profile",
+            "current-tracks/audio/title")
             .associateWith { mpv.getPropertyString(it) }
     }
     fun cycle(track: String) = executeMpv { mpv.command("cycle", track) }
