@@ -11,3 +11,13 @@ PlayerOptions and ExternalPlayback adapt the engine selection rules and Android 
 Interval also adapts the full Android YouTube extractor, request platform and letterbox detector from NuvioMobile 6ae0851 under the same license. Interval uses OkHttp DNS, shorter trailer timeouts and its own Media3 playback and fallback flow.
 
 The ASS/SSA overlay uses the unchanged [NuvioMobile libass AAR](https://github.com/NuvioMedia/NuvioMobile/blob/d1f88ea796741f3196017aa3026efc6de9c62970/composeApp/libs/nuvio-libass-release.aar) (Git blob a4bcd07b88fad4a10dd142b6c8f065534d37fe64). See [nuvio-libass source](https://github.com/NuvioMedia/nuvio-libass) and [attribution](app/libs/ATTRIBUTION.md). The existing MPV dependency supplies libc++_shared.
+
+## Plugin providers
+
+The Android plugin bridge adapts [NuvioMobile's full plugin runtime](https://github.com/NuvioMedia/NuvioMobile/tree/c6079736356ff3294dc3fb44216215f82eada23d/composeApp/src/fullCommonMain/kotlin/com/nuvio/app/features/plugins/runtime) and [Android bindings](https://github.com/NuvioMedia/NuvioMobile/tree/c6079736356ff3294dc3fb44216215f82eada23d/composeApp/src/androidFull/kotlin/com/nuvio/app/features/plugins) by the Nuvio contributors under [GPL v3](NUVIO-LICENSE.txt). Interval uses OkHttp, jsoup and its own local settings, source selection and stream parsing.
+
+The unchanged [QuickJS Android library from NuvioMobile](https://github.com/NuvioMedia/NuvioMobile/blob/c6079736356ff3294dc3fb44216215f82eada23d/composeApp/libs/quickjs-kt-android-1.0.5-nuvio.aar) has Git blob ID `3d9346854c4c9f359339b3619f97dc6f20a952ed`. See [quickjs-kt](https://github.com/dokar3/quickjs-kt), its [Apache 2.0 license](app/libs/QuickJS-Kt-License.txt) and the [QuickJS license](app/libs/QuickJS-License.txt).
+
+Install a trusted HTTPS repository or manifest URL in Settings → Content and Discovery → Plugins. Enable plugin providers globally to search. Interval fetches enabled scripts on demand, runs up to four providers at once and passes the TMDB ID, media type and optional season and episode to `getStreams`. Refresh the selected repository to reload its source list and invalidate cached scripts. A repository switch preserves individual source choices.
+
+Scripts have network access to public HTTPS endpoints. They receive no Interval API keys or account credentials. Providers that require a private API key, custom script settings, local servers, unsupported DRM or torrent playback may not return playable streams.

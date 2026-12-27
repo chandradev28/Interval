@@ -88,6 +88,13 @@ internal data class MiscOptions(
 }
 
 internal class Library(private val prefs: SharedPreferences) {
+    var plugins by mutableStateOf(prefs.plugins())
+        private set
+    fun updatePlugins(next: Plugins) {
+        plugins = next
+        prefs.edit().putString(PLUGINS_KEY, next.encode()).apply()
+    }
+
     var addons by mutableStateOf(readAddons(prefs.getString("stream-addons","[]") ?: "[]"))
         private set
     fun updateAddons(next: List<StreamAddon>) {

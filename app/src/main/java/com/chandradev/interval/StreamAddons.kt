@@ -284,9 +284,9 @@ internal suspend fun loadStreams(url: String) = withContext(Dispatchers.Default)
 
 // Refresh only the selected provider and rendition. Ambiguous matches must go back to the user.
 internal suspend fun renewStream(raw: String, providerId: String?, streamId: String?, imdb: String?,
-    episode: EpisodeId?): StreamChoice? {
-    if (providerId == null || streamId == null || imdb == null) return null
-    val addon = readAddons(raw).singleOrNull { it.enabled && sourceId(it.manifest) == providerId } ?: return null
-    val endpoint = addon.endpoint(episode != null, imdb, episode) ?: return null
-    return loadStreams(endpoint).singleOrNull { !it.youtube && it.identity() == streamId }
+    episode: EpisodeId?, plugins: Plugins = Plugins(), tmdb: Int? = null): StreamChoice? {
+    if (providerId == null || streamId == null) return null
+    val query = streamQueries(readAddons(raw), plugins, episode != null, imdb, tmdb, episode)
+        .singleOrNull { sourceId(it.source.manifest) == providerId } ?: return null
+    return query.load().singleOrNull { !it.youtube && it.identity() == streamId }
 }

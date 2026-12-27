@@ -89,20 +89,14 @@ private fun PlayerCard(selected: Boolean, action: () -> Unit, content: @Composab
 internal fun PlayerSources(media: PlaybackInfo, switch: (StreamAddon, StreamChoice) -> Unit) {
     val prefs = LocalContext.current.getSharedPreferences("library", 0)
     var refresh by remember { mutableIntStateOf(0) }
-    val sources = remember(media, refresh) {
+    val queries = remember(media, refresh) {
         val episode = if (media.season < 0) null else EpisodeId(media.season, media.episode)
-        readAddons(prefs.getString("stream-addons", "[]").orEmpty()).filter { it.enabled }.mapNotNull { addon ->
-            addon.endpoint(episode != null, media.imdb.orEmpty(), episode)?.let { addon to it }
-        }
+        streamQueries(readAddons(prefs.getString("stream-addons", "[]").orEmpty()), prefs.plugins(),
+            episode != null, media.imdb, media.tmdb, episode)
     }
-    val results = remember(refresh) { mutableStateMapOf<StreamAddon, List<StreamChoice>>() }
-    val errors = remember(refresh) { mutableStateMapOf<StreamAddon, String>() }
-    var selected by remember { mutableStateOf<StreamAddon?>(null) }
-    for ((addon, endpoint) in sources) LaunchedEffect(endpoint, refresh) {
-        try { results[addon] = loadStreams(endpoint) }
-        catch (e: CancellationException) { throw e }
-        catch (e: Exception) { errors[addon] = addonError(e) }
-    }
+    val sources = remember(queries) { queries.groups() }
+    val results = rememberBatches(queries, refresh)
+    var selected by remember(queries) { mutableStateOf<StreamAddon?>(null) }
     Text(media.subtitle.ifBlank { media.title }, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     LazyRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         item { IconButton({ refresh++; selected = null }, Modifier.size(38.dp)) { Icon(Icons.Rounded.Refresh, "Refresh sources") } }
@@ -111,13 +105,20 @@ internal fun PlayerSources(media: PlaybackInfo, switch: (StreamAddon, StreamChoi
     }
     key(selected, refresh) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            if (sources.isEmpty()) item { Text("No enabled add-ons support this title.", color = muted) }
-            for ((addon, _) in sources) {
-                if (selected != null && selected != addon) continue
-                val batch = results[addon]
-                if (batch.isNullOrEmpty()) item {
-                    Text(addon.name + " · " + (errors[addon] ?: if (batch == null) "Loading…" else "No streams"), color = muted)
-                } else items(batch) { stream ->
+            if (sources.isEmpty()) item { Text("No enabled sources support this title.", color = muted) }
+            for (group in sources) {
+                if (selected != null && selected != group.label) continue
+                val choices = group.choices(results)
+                val loading = group.sources.any { it !in results }
+                if (choices.isEmpty() || group.sources.size > 1) item {
+                    val status = when {
+                        loading -> "Loading…"
+                        choices.isNotEmpty() -> choices.size.toString()
+                        else -> group.sources.firstNotNullOfOrNull { results[it]?.error } ?: "No streams"
+                    }
+                    Text(group.label.name + " · " + status, color = muted)
+                }
+                items(choices) { (addon, stream) ->
                     val current = media.sourceId == sourceId(addon.manifest) && stream.identity() == media.streamId
                     PlayerCard(current, { switch(addon, stream) }) {
                         Column(Modifier.weight(1f)) {

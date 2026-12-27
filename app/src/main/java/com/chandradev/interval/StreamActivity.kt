@@ -201,7 +201,7 @@ class StreamActivity : ComponentActivity() {
                                 withTimeoutOrNull(12000) {
                                     renewStream(prefs.getString("stream-addons", "[]").orEmpty(),
                                         intent.getStringExtra("sourceId"), intent.getStringExtra("streamId"),
-                                        media.imdb, episodeFromKey(key.substringAfterLast(':')))
+                                        media.imdb, episodeFromKey(key.substringAfterLast(':')), prefs.plugins(), media.tmdb)
                                 }
                             } catch (e: CancellationException) { throw e }
                             catch (_: Exception) { null }

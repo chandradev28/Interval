@@ -1,7 +1,7 @@
 plugins {
-    id("com.android.application") version "8.10.1"
-    id("org.jetbrains.kotlin.android") version "2.1.21"
-    id("org.jetbrains.kotlin.plugin.compose") version "2.1.21"
+    id("com.android.application") version "8.13.2"
+    id("org.jetbrains.kotlin.android") version "2.3.20"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.3.20"
 }
 
 android {
@@ -43,6 +43,8 @@ android {
 kotlin { jvmToolchain(17) }
 
 dependencies {
+    implementation(files("libs/quickjs-kt-android-1.0.5-nuvio.aar"))
+    implementation("org.jsoup:jsoup:1.18.3")
     implementation(files("libs/nuvio-libass-release.aar"))
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

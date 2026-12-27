@@ -24,8 +24,6 @@ import coil3.compose.AsyncImage
 import com.nuvio.app.features.player.formatPlaybackTime
 import kotlinx.coroutines.*
 
-private data class SourceBatch(val streams: List<StreamChoice>, val error: String? = null)
-
 @Composable
 internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvdb: Int?,
     library: Library, onEpisode: (EpisodeId) -> Unit, close: () -> Unit, request: ResumeRequest? = null) {
@@ -35,11 +33,12 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
     val imdb = title.facts.imdb
     val playbackKey = title.id + ":" + (episode?.key ?: "movie")
     val enabled = library.addons.filter { it.enabled }
-    val providers = remember(enabled.map { it.copy(logo = null, logoChecked = false) }, imdb, episode, title.series) {
-        enabled.mapNotNull { item ->
-            item.endpoint(title.series, imdb.orEmpty(), episode)?.let { item to it }
-        }
+    val plugins = library.plugins
+    val providers = remember(enabled.map { it.copy(logo = null, logoChecked = false) }, plugins,
+        imdb, title.tmdbId, episode, title.series) {
+        streamQueries(enabled, plugins, title.series, imdb, title.tmdbId, episode)
     }
+    val groups = remember(providers) { providers.groups() }
     var selected by remember(providers) { mutableStateOf<StreamAddon?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
     var offlineRevision by remember { mutableIntStateOf(0) }
@@ -47,9 +46,9 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
     val offline = saved?.firstOrNull()
     var download by remember(playbackKey) { mutableStateOf<StreamChoice?>(null) }
     var resume by remember(playbackKey) { mutableLongStateOf(library.resumePoint(playbackKey)) }
-    val batches = remember(providers, refresh) { mutableStateMapOf<StreamAddon, SourceBatch>() }
     val retries = remember(providers, refresh) { mutableStateMapOf<StreamAddon, Int>() }
-    for ((addon, endpoint) in providers) key(endpoint) {
+    val batches = rememberBatches(providers, refresh, retries)
+    for ((addon, _) in providers) key(addon.manifest) {
         LaunchedEffect(addon.manifest) {
             if (!addon.logoChecked) {
                 val updated = try { loadAddon(addon.manifest) }
@@ -60,22 +59,15 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
                 })
             }
         }
-        LaunchedEffect(providers, endpoint, refresh, retries[addon]) {
-            batches.remove(addon)
-            batches[addon] = try {
-                SourceBatch(loadStreams(endpoint))
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { SourceBatch(emptyList(), addonError(e)) }
-        }
     }
     var autoSource by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(request?.source) }
     var exact by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(request?.stream) }
-    var lastSource by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(-1) }
+    var lastSource by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val launch = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         library.continuing.refresh()
         result.data?.let { data ->
             val number = data.getIntExtra("episode", 0)
-            if (number > 0 && data.getBooleanExtra("auto", false)) autoSource = data.getStringExtra("sourceId") ?: if (lastSource == -2) OFFLINE_SOURCE else library.addons.getOrNull(lastSource)?.manifest?.let(::sourceId)
+            if (number > 0 && data.getBooleanExtra("auto", false)) autoSource = data.getStringExtra("sourceId") ?: lastSource
             if (number > 0) onEpisode(EpisodeId(data.getIntExtra("season", 1), number))
         }
         resume = library.resumePoint(playbackKey)
@@ -123,7 +115,7 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
     val play: (StreamChoice, StreamAddon?) -> Unit = { stream, addon ->
         autoSource = null
         exact = null
-        lastSource = if (addon == null) -2 else library.addons.indexOfFirst { it.manifest == addon.manifest }
+        lastSource = if (addon == null) OFFLINE_SOURCE else sourceId(addon.manifest)
         launch.launch(StreamActivity.intent(context, name, playbackKey, stream)
             .putExtra("sourceId", if (addon == null) OFFLINE_SOURCE else sourceId(addon.manifest)).putExtra("streamId", stream.identity())
             .putExtra("imdb", imdb).putStringArrayListExtra("captions", ArrayList(stream.subtitles.map { it.encode() }))
@@ -143,15 +135,16 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
         StreamChoice(offline.entry.description, file.toURI().toString(), false, emptyMap(),
             subtitles = listOfNotNull(offline.caption))
     }
-    LaunchedEffect(playbackKey, autoSource, batches.size, available, imdb, saved) {
+    LaunchedEffect(playbackKey, autoSource, batches.size, available, providers, saved) {
         val manifest = autoSource ?: return@LaunchedEffect
         if (saved == null) return@LaunchedEffect
         if (local != null) {
             play(local, null)
             return@LaunchedEffect
         }
-        if (!available || imdb.isNullOrBlank()) return@LaunchedEffect
-        val addon = providers.firstOrNull { sourceId(it.first.manifest) == manifest }?.first
+        if (!available) return@LaunchedEffect
+        val addon = providers.firstOrNull { sourceId(it.source.manifest) == manifest }?.source
+        if (addon == null && imdb.isNullOrBlank()) return@LaunchedEffect
         if (addon == null) { autoSource = null; return@LaunchedEffect }
         val batch = batches[addon] ?: return@LaunchedEffect
         autoSource = null
@@ -216,7 +209,7 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
                             }
                             if (providers.isNotEmpty()) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(listOf<StreamAddon?>(null) + providers.map { it.first }) { item ->
+                                items(listOf<StreamAddon?>(null) + groups.map { it.label }) { item ->
                                     val active = selected == item
                                     val tint by animateColorAsState(if (active) Color.White else Color.Black.copy(.22f), label = "Stream source")
                                     Text(item?.name ?: "All", Modifier.glass(pill, tint).clickable {
@@ -229,32 +222,35 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
                         }
                         if (providers.isEmpty()) item {
                             Text(when {
-                                enabled.isEmpty() -> "Install or enable a stream add-on in Settings → Content and Discovery."
+                                enabled.isEmpty() && (!plugins.enabled || plugins.repos.isEmpty()) -> "Enable an add-on or plugin in Settings → Content and Discovery."
                                 title.series && episode == null -> "No episodes have been listed for this series yet."
-                                imdb.isNullOrBlank() -> "Waiting for a matching IMDb ID. Check the title’s metadata connection if none appears."
-                                else -> "Your enabled add-ons don’t support this title."
+                                enabled.isNotEmpty() && imdb.isNullOrBlank() -> "Waiting for a matching IMDb ID. Check the title’s metadata connection if none appears."
+                                else -> "No enabled sources support this title. Check your providers and title metadata."
                             }, Modifier.padding(18.dp), color = muted, lineHeight = 22.sp)
                         }
-                        for ((index, pair) in providers.withIndex()) {
-                            val addon = pair.first
-                            if (selected != null && selected != addon) continue
-                            val batch = batches[addon]
-                            val logo = enabled.firstOrNull { it.manifest == addon.manifest }?.logo
+                        for ((index, group) in groups.withIndex()) {
+                            if (selected != null && selected != group.label) continue
+                            val choices = group.choices(batches)
+                            val pending = group.sources.count { it !in batches }
+                            val failed = group.sources.filter { batches[it]?.error != null }
                             item("group-$index") {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
-                                    Text(addon.name, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                                    when {
-                                        batch == null -> CircularProgressIndicator(Modifier.size(18.dp), color = accent, strokeWidth = 2.dp)
-                                        batch.error != null -> TextButton({ retries[addon] = (retries[addon] ?: 0) + 1 }) {
-                                            Text(batch.error + " · Retry", color = sun, fontSize = 13.sp)
+                                    Text(group.label.name, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    if (pending > 0) CircularProgressIndicator(Modifier.size(18.dp), color = accent, strokeWidth = 2.dp)
+                                    if (failed.isNotEmpty()) {
+                                        val error = if (group.sources.size == 1) batches[failed.first()]?.error else "${failed.size} failed"
+                                        TextButton({ failed.forEach { retries[it] = (retries[it] ?: 0) + 1 } }) {
+                                            Text("$error · Retry", color = sun, fontSize = 13.sp)
                                         }
-                                        batch.streams.isEmpty() -> Text("No playable sources", color = muted, fontSize = 13.sp)
-                                        else -> Text(batch.streams.size.toString(), color = muted)
+                                    } else if (pending == 0) {
+                                        Text(if (choices.isEmpty()) "No playable sources" else choices.size.toString(), color = muted, fontSize = 13.sp)
                                     }
                                 }
                             }
-                            itemsIndexed(batch?.streams.orEmpty(), key = { i, _ -> "stream-$index-$i" }) { _, choice ->
+                            itemsIndexed(choices, key = { i, _ -> "stream-$index-$i" }) { _, (addon, choice) ->
+                                val logo = addon.logo ?: enabled.firstOrNull { it.manifest == addon.manifest }?.logo
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp)
                                     .glass(RoundedCornerShape(16.dp), Color.Black.copy(.29f))
                                     .clickable(onClickLabel = "Play stream") { play(choice, addon) }

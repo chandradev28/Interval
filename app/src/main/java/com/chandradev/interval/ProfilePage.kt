@@ -35,7 +35,9 @@ private enum class Panel(val label: String, val icon: Int = 0) {
     Networks("TV Networks", R.drawable.setting_network), Region("Region", R.drawable.setting_region),
     Countries("Watch Provider Countries"), FavoriteServices("Favorite Watch Providers"),
     ReleaseCountry("Release Date Region"), DigitalCountry("Digital Release Fallback"),
-    Playback("Player"), Downloads("Downloads"), Subtitles("Subtitles"), Guide("TV Guide"), GuideProviders("Watch Providers"), Addons("Content and Discovery"), Integrations("Integrations"), Misc("Miscellaneous")
+    Playback("Player"), Downloads("Downloads"), Subtitles("Subtitles"), Guide("TV Guide"), GuideProviders("Watch Providers"),
+    Discovery("Content and Discovery"), Addons("Add-ons"), Plugins("Plugins"),
+    Integrations("Integrations"), Misc("Miscellaneous")
 }
 
 private val Panel.largeHeading get() = this in setOf(Panel.Content, Panel.Region, Panel.Providers,
@@ -72,6 +74,7 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
     val leave: () -> Unit = {
         when (page) {
             Panel.Root -> back()
+            Panel.Addons, Panel.Plugins -> page = Panel.Discovery
             Panel.GuideProviders -> page = Panel.Guide
             Panel.Countries, Panel.FavoriteServices -> page = Panel.Providers
             Panel.ReleaseCountry, Panel.DigitalCountry -> page = Panel.Region
@@ -122,6 +125,8 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
                         FavoriteNetworks(library, leave)
                     } else if (panel == Panel.Addons) {
                         AddonSettings(library)
+                    } else if (panel == Panel.Plugins) {
+                        PluginSettings(library)
                     } else if (panel == Panel.Integrations) {
                         ProviderPage(connections)
                     } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -141,10 +146,14 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
                                     SettingsLink(Icons.Rounded.PlayCircle, Panel.Playback.label, showColor) { page = Panel.Playback }
                                     SettingsLink(Icons.Rounded.ClosedCaption, Panel.Subtitles.label, movieColor) { page = Panel.Subtitles }
                                     SettingsLink(Icons.Rounded.Download, Panel.Downloads.label, movieColor) { page = Panel.Downloads }
-                                    SettingsLink(Icons.Rounded.VideoLibrary, "Content and Discovery", movieColor) { page = Panel.Addons }
+                                    SettingsLink(Icons.Rounded.VideoLibrary, Panel.Discovery.label, movieColor) { page = Panel.Discovery }
                                     SettingsLink(Icons.Rounded.Extension, "Integrations", Color(0xff9a75fa)) { page = Panel.Integrations }
                                     SettingsLink(Icons.Rounded.MoreHoriz, "Miscellaneous", Color(0xff93949e), last = true) { page = Panel.Misc }
                                 }
+                            }
+                            Panel.Discovery -> SettingsGroup("Stream sources") {
+                                SettingsLink(Icons.Rounded.Extension, "Add-ons", movieColor) { page = Panel.Addons }
+                                SettingsLink(Icons.Rounded.Hub, "Plugins", accentText, last = true) { page = Panel.Plugins }
                             }
                             Panel.Layout -> {
                                 SettingsGroup("Posters") {
