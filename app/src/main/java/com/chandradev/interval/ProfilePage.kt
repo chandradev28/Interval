@@ -28,7 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private enum class Panel(val label: String, val icon: Int = 0) {
-    Root("Settings"), Content("Content", R.drawable.setting_content), Colors("App Colors", R.drawable.setting_colors),
+    Root("Settings"), Content("Content", R.drawable.setting_content), Layout("Layout", R.drawable.setting_layout),
+    Colors("App Colors", R.drawable.setting_colors),
     IconsPage("App Icons", R.drawable.setting_icons), Details("Details Screen", R.drawable.setting_details),
     Languages("Languages", R.drawable.setting_languages), Providers("Watch Providers", R.drawable.setting_providers),
     Networks("TV Networks", R.drawable.setting_network), Region("Region", R.drawable.setting_region),
@@ -103,7 +104,7 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
                     } else if (panel.largeHeading) {
                         ProvideTextStyle(LocalTextStyle.current.copy(fontFamily = outfit, letterSpacing = (-.15).sp)) {
                             when (panel) {
-                                Panel.Content -> ContentPreferences(library, { posters = true }, navigate)
+                                Panel.Content -> ContentPreferences(library, navigate)
                                 Panel.Countries -> CountryPicker(library, MarketPage.Streaming, leave)
                                 Panel.ReleaseCountry -> CountryPicker(library, MarketPage.Release, leave)
                                 Panel.DigitalCountry -> CountryPicker(library, MarketPage.Digital, leave)
@@ -143,6 +144,14 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
                                     SettingsLink(Icons.Rounded.VideoLibrary, "Content and Discovery", movieColor) { page = Panel.Addons }
                                     SettingsLink(Icons.Rounded.Extension, "Integrations", Color(0xff9a75fa)) { page = Panel.Integrations }
                                     SettingsLink(Icons.Rounded.MoreHoriz, "Miscellaneous", Color(0xff93949e), last = true) { page = Panel.Misc }
+                                }
+                            }
+                            Panel.Layout -> {
+                                SettingsGroup("Posters") {
+                                    SettingsLink(Icons.Rounded.Movie, "Poster Style", movieColor, last = true) { posters = true }
+                                }
+                                SettingsGroup("Streams") {
+                                    SettingsHint("Stream results follow your add-on order. You can rearrange add-ons in Content and Discovery.")
                                 }
                             }
                             Panel.Downloads -> DownloadPreferences()
@@ -296,7 +305,7 @@ private fun PosterSettings(library: Library, close: () -> Unit) {
     var size by rememberSaveable { mutableStateOf(library.posterSize) }
     var radius by rememberSaveable { mutableIntStateOf(library.posterRadius) }
     var gap by rememberSaveable { mutableIntStateOf(library.posterSpacing) }
-    ActionSheet(close, title = { Text("Posters") }, text = {
+    ActionSheet(close, title = { Text("Poster Style") }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap.dp, Alignment.CenterHorizontally)) {
                 repeat(size.columns) {

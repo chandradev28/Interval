@@ -63,7 +63,7 @@ internal data class ContentChoices(
 }
 
 @Composable
-internal fun ContentPreferences(library: Library, posters: () -> Unit, navigate: (Section) -> Unit) {
+internal fun ContentPreferences(library: Library, navigate: (Section) -> Unit) {
     val choices = library.content
     val scroll = rememberScrollState()
     var viewportY by remember { mutableFloatStateOf(0f) }
@@ -75,7 +75,6 @@ internal fun ContentPreferences(library: Library, posters: () -> Unit, navigate:
         ReorderTiles("Discovery Sections", choices.tiles, scroll, viewportY, library)
         SettingsHint("For You stays at the top when enabled. Drag the handles to reorder the other sections or turn off a section to hide it.")
         SettingsGroup("Display") {
-            SettingsLink(Icons.Rounded.Movie, "Posters", movieColor, last = true, action = posters)
             Preference("Hide watched in discovery", library.hideWatched, library::toggleHideWatched)
         }
         SettingsGroup("Your library") {
