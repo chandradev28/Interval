@@ -33,15 +33,15 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
 // Measure each row independently so wrapped labels and large text can share a list.
-internal class TileSlots(val from: Int, heights: IntArray) {
+internal class TileSlots(val from: Int, heights: IntArray, private val firstMovable: Int = 0) {
     private val height = heights[from]
     private val positions = IntArray(heights.size)
     init {
         for (i in from + 1..heights.lastIndex) positions[i] = positions[i - 1] + heights[i]
         for (i in from - 1 downTo 0) positions[i] = positions[i + 1] - heights[i]
     }
-    fun clamp(distance: Float) = distance.coerceIn(positions.first().toFloat(), positions.last().toFloat())
-    fun nearest(distance: Float) = positions.indices.minBy { kotlin.math.abs(positions[it] - distance) }
+    fun clamp(distance: Float) = distance.coerceIn(positions[firstMovable].toFloat(), positions.last().toFloat())
+    fun nearest(distance: Float) = (firstMovable..positions.lastIndex).minBy { kotlin.math.abs(positions[it] - distance) }
     fun shift(index: Int, to: Int): Float = when {
         index == from -> positions[to].toFloat()
         index in (from + 1)..to -> -height.toFloat()
@@ -68,6 +68,7 @@ private class TileDrag(val slots: TileSlots, val start: Float) {
 @Composable
 internal fun ReorderTiles(label: String, rows: List<Tile>, scroll: ScrollState, viewportY: Float, library: Library) {
     SortableRows(label, rows, scroll, viewportY, library,
+        firstMovable = if (rows.firstOrNull() == Tile.Personal) 1 else 0,
         name = { it.label },
         color = { when (it.media) { true -> showColor; false -> movieColor; null -> sun } },
         reorder = { tile, step -> library.setContentChoices(library.content.move(tile, step)) }
@@ -94,7 +95,7 @@ internal fun ReorderTiles(label: String, rows: List<Tile>, scroll: ScrollState, 
 @Composable
 internal fun <T : Any> SortableRows(label: String, rows: List<T>, scroll: ScrollState, viewportY: Float,
     library: Library, name: (T) -> String, color: @Composable (T) -> androidx.compose.ui.graphics.Color,
-    reorder: (T, Int) -> Unit,
+    reorder: (T, Int) -> Unit, firstMovable: Int = 0,
     content: @Composable RowScope.(T, Boolean, Int, androidx.compose.ui.graphics.Color) -> Unit) {
     val heights = remember { mutableMapOf<T, Int>() }
     val drag = remember(rows) { mutableStateOf<TileDrag?>(null) }
@@ -131,14 +132,15 @@ internal fun <T : Any> SortableRows(label: String, rows: List<T>, scroll: Scroll
     Box(Modifier.fillMaxWidth()) {
         if (liquid) Box(Modifier.matchParentSize().actionSurface(panel, cardColor))
         else Box(Modifier.matchParentSize().background(cardColor, panel))
-        TileRows(rows, drag, duration, heights, name, color, reorder, content) { currentTop }
+        TileRows(rows, drag, duration, heights, name, color, reorder, firstMovable, content) { currentTop }
     }
 }
 
 @Composable
 private fun <T : Any> TileRows(rows: List<T>, drag: MutableState<TileDrag?>, duration: Int,
     heights: MutableMap<T, Int>, name: (T) -> String, color: @Composable (T) -> androidx.compose.ui.graphics.Color,
-    reorder: (T, Int) -> Unit, content: @Composable RowScope.(T, Boolean, Int, androidx.compose.ui.graphics.Color) -> Unit,
+    reorder: (T, Int) -> Unit, firstMovable: Int,
+    content: @Composable RowScope.(T, Boolean, Int, androidx.compose.ui.graphics.Color) -> Unit,
     viewportTop: () -> Float) {
     val active = drag.value
     val scope = rememberCoroutineScope()
@@ -170,12 +172,16 @@ private fun <T : Any> TileRows(rows: List<T>, drag: MutableState<TileDrag?>, dur
                     .background(tint.copy(if (moving) .15f else 0f))) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         content(tile, active != null, duration, tint)
-                        Box(Modifier.size(48.dp, 52.dp).onGloballyPositioned { handleY.floatValue = it.positionInRoot().y }
+                        if (index < firstMovable) {
+                            Box(Modifier.size(48.dp, 52.dp), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.PushPin, "Pinned at the top", Modifier.size(19.dp), tint = pageMuted)
+                            }
+                        } else Box(Modifier.size(48.dp, 52.dp).onGloballyPositioned { handleY.floatValue = it.positionInRoot().y }
                             .semantics {
                                 contentDescription = "Reorder ${name(tile)}"
                                 stateDescription = "${index + 1} of ${rows.size}"
                                 customActions = buildList {
-                                    if (index > 0) add(CustomAccessibilityAction("Move up") { move(-1) })
+                                    if (index > firstMovable) add(CustomAccessibilityAction("Move up") { move(-1) })
                                     if (index < rows.lastIndex) add(CustomAccessibilityAction("Move down") { move(1) })
                                 }
                             }.pointerInput(rows, index, duration) {
@@ -183,7 +189,7 @@ private fun <T : Any> TileRows(rows: List<T>, drag: MutableState<TileDrag?>, dur
                                     onDragStart = { point ->
                                         val sizes = IntArray(rows.size) { heights[rows[it]] ?: 0 }
                                         if (drag.value == null && sizes.all { it > 0 }) {
-                                            drag.value = TileDrag(TileSlots(index, sizes), handleY.floatValue + point.y - viewportTop())
+                                            drag.value = TileDrag(TileSlots(index, sizes, firstMovable), handleY.floatValue + point.y - viewportTop())
                                         }
                                     },
                                     onDragCancel = { if (drag.value?.slots?.from == index) drag.value = null },

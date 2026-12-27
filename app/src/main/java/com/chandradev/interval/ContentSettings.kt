@@ -39,8 +39,12 @@ internal enum class Tile(val label: String, val media: Boolean? = null,
 internal val mediaTiles = listOf(Tile.Movies, Tile.Shows)
 internal val discoverTiles = Tile.entries - mediaTiles.toSet()
 
-internal fun restoreOrder(raw: String?, defaults: List<Tile>): List<Tile> =
-    (raw.orEmpty().split(',').mapNotNull { key -> defaults.find { it.name == key } } + defaults).distinct()
+internal fun restoreOrder(raw: String?, defaults: List<Tile>): List<Tile> {
+    // Older versions let the carousel move anywhere in the saved discovery order.
+    val pinned = defaults.filter { it == Tile.Personal }
+    val saved = raw.orEmpty().split(',').mapNotNull { key -> defaults.find { it.name == key } }
+    return (pinned + saved + defaults).distinct()
+}
 
 internal data class ContentChoices(
     val media: List<Tile> = mediaTiles, val tiles: List<Tile> = discoverTiles, val hidden: Set<Tile> = emptySet()
@@ -51,7 +55,7 @@ internal data class ContentChoices(
     fun move(item: Tile, step: Int): ContentChoices {
         val group = if (item in media) media else tiles
         val target = group.indexOf(item) + step
-        if (item !in group || target !in group.indices) return this
+        if (item == Tile.Personal || item !in group || target !in group.indices || group[target] == Tile.Personal) return this
         val moved = group.toMutableList().apply { remove(item); add(target, item) }
         return if (item in media) copy(media = moved) else copy(tiles = moved)
     }
@@ -69,7 +73,7 @@ internal fun ContentPreferences(library: Library, posters: () -> Unit, navigate:
         ReorderTiles("What You Track", choices.media, scroll, viewportY, library)
         SettingsHint("Turning off a type hides it without deleting anything. Drag the handles to change the order on Home and in pickers. All stays first.")
         ReorderTiles("Discovery Sections", choices.tiles, scroll, viewportY, library)
-        SettingsHint("Drag the handles to reorder Discover. Turn off any section to hide it.")
+        SettingsHint("For You stays at the top when enabled. Drag the handles to reorder the other sections or turn off a section to hide it.")
         SettingsGroup("Display") {
             SettingsLink(Icons.Rounded.Movie, "Posters", movieColor, last = true, action = posters)
             Preference("Hide watched in discovery", library.hideWatched, library::toggleHideWatched)

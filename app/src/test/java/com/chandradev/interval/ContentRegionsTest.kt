@@ -7,6 +7,35 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ContentRegionsTest {
+    @Test fun savedDiscoveryOrderRepairsOnlyTheCarouselPosition() {
+        val restored = restoreOrder("Year,Films,Personal,Guide,Removed,Personal", discoverTiles)
+        assertEquals(listOf(Tile.Personal, Tile.Year, Tile.Films, Tile.Guide), restored.take(4))
+        assertEquals(discoverTiles - restored.take(4).toSet(), restored.drop(4))
+        val choices = ContentChoices(tiles = restored)
+        val hidden = choices.toggle(Tile.Personal).move(Tile.Guide, -2)
+        assertEquals(listOf(Tile.Guide, Tile.Year, Tile.Films), hidden.visible.take(3))
+        assertEquals(hidden.tiles, restoreOrder(hidden.tiles.joinToString(",") { it.name }, discoverTiles))
+        assertEquals(listOf(Tile.Personal) + hidden.visible, hidden.toggle(Tile.Personal).visible)
+    }
+
+    @Test fun discoveryDragsCannotDisplaceTheCarousel() {
+        val choices = ContentChoices()
+        val heights = IntArray(discoverTiles.size) { if (it % 2 == 0) 52 else 78 }
+        for (from in 1..discoverTiles.lastIndex) {
+            val slots = TileSlots(from, heights, firstMovable = 1)
+            assertEquals(1, slots.nearest(slots.clamp(-10000f)))
+            assertEquals(0f, slots.shift(0, 1), 0f)
+            assertEquals(choices, choices.move(Tile.Personal, from))
+            assertEquals(choices, choices.move(discoverTiles[from], -from))
+            for (to in 1..discoverTiles.lastIndex) {
+                val target = slots.nearest(slots.clamp(slots.shift(from, to)))
+                val moved = choices.move(discoverTiles[from], target - from)
+                val expected = discoverTiles.toMutableList().apply { add(to, removeAt(from)) }
+                assertEquals(expected, moved.visible)
+            }
+        }
+    }
+
     @Test fun dragAcrossWrappedRowsMakesSpaceAndClampsAtGroupEdges() {
         val heights = intArrayOf(52, 78, 52, 96)
         for (from in heights.indices) {

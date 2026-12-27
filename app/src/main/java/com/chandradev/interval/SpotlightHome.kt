@@ -57,19 +57,20 @@ internal fun SpotlightHome(library: Library, lift: PosterLift, onOpen: OpenTitle
         }
         return
     }
-    val list = rememberLazyListState()
+    val enabled = library.content.visible
+    // A saved scroll offset belongs to the layout it was measured in.
+    val list = key(enabled.joinToString(",") { it.name }) { rememberLazyListState() }
     val dock = LocalDockScroll.current
     DisposableEffect(list, dock) {
         dock.homeList = list
         onDispose { if (dock.homeList === list) dock.homeList = null }
     }
-    val enabled = library.content.visible
     val kinds = library.content.kinds
     val personal = Tile.Personal in enabled
     val rows = linkedMapOf<HomeShelf, Results>()
     val requested = enabled.mapNotNull { it.shelf } + if (personal || enabled.any { it.directory != null })
         kinds.map { if (it) HomeShelf.Series else HomeShelf.Films } else emptyList()
-    for (shelf in requested.distinct()) {
+    for (shelf in HomeShelf.entries.filter { it in requested }) {
         val data = key(shelf.name) {
             rememberResults(Discover(tv = shelf.shows, shelf = shelf, market = library.releaseRegion))
         }
@@ -84,24 +85,23 @@ internal fun SpotlightHome(library: Library, lift: PosterLift, onOpen: OpenTitle
     val features = remember(picks) { spotlightTitles(picks.getOrNull(0).orEmpty(), picks.getOrNull(1).orEmpty()) }
     LazyColumn(Modifier.fillMaxSize().background(pageColor), state = list,
         contentPadding = PaddingValues(bottom = 186.dp)) {
-        if (enabled.firstOrNull() != Tile.Personal) item("inset") { Spacer(Modifier.statusBarsPadding().height(16.dp)) }
+        if (personal) item(Tile.Personal.name) {
+            if (features.isNotEmpty()) HeroCarousel(features, library.reduceMotion, onOpen, spotlight = true)
+            else Box(Modifier.fillMaxWidth().statusBarsPadding().height(160.dp), contentAlignment = Alignment.Center) {
+                when {
+                    rows.values.any { it.loading } -> CircularProgressIndicator(color = sun)
+                    rows.values.any { it.message != null } -> GlassButton({ rows.values.forEach { it.retry() } }) { Text("Reload Home") }
+                    else -> Text("No new picks today", color = pageMuted)
+                }
+            }
+        } else item("inset") { Spacer(Modifier.statusBarsPadding().height(16.dp)) }
         if (enabled.isEmpty()) item {
             GlassButton({ navigate(Section.Settings) }, Modifier.padding(16.dp)) { Text("Choose sections in Content") }
         }
-        for (tile in enabled) item(tile.name) {
+        for (tile in enabled - Tile.Personal) item(tile.name) {
             val shelf = tile.shelf
             val kind = tile.directory
             when {
-                tile == Tile.Personal -> {
-                    if (features.isNotEmpty()) HeroCarousel(features, library.reduceMotion, onOpen, spotlight = true)
-                    else Box(Modifier.fillMaxWidth().statusBarsPadding().height(160.dp), contentAlignment = Alignment.Center) {
-                        when {
-                            rows.values.any { it.loading } -> CircularProgressIndicator(color = sun)
-                            rows.values.any { it.message != null } -> GlassButton({ rows.values.forEach { it.retry() } }) { Text("Reload Home") }
-                            else -> Text("No new picks today", color = pageMuted)
-                        }
-                    }
-                }
                 shelf != null -> rows[shelf]?.let { data ->
                     Row(Modifier.padding(start = 16.dp).clickable { browse(shelf.name) }.heightIn(min = 44.dp),
                         verticalAlignment = Alignment.CenterVertically) {
