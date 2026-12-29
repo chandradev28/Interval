@@ -70,20 +70,20 @@ internal data class PlayerReturn(val position: Long, val duration: Long, val com
 
 // Some Android players return a useful position even with RESULT_CANCELED.
 // A successful launch or closing the chooser alone is never a completion.
-internal fun playerReturn(ok: Boolean, reason: String?, position: Long, duration: Long): PlayerReturn? {
+internal fun playerReturn(ok: Boolean, reason: String?, position: Long, duration: Long, threshold: Int = 90): PlayerReturn? {
     if (reason == "playback_error" || reason == "error") return null
     val ended = ok && reason == "playback_completion"
     if (!ended && position <= 0) return null
     if (duration > 0 && position > duration) return null
     return PlayerReturn(position.coerceAtLeast(0), duration.coerceAtLeast(0),
-        finishedPlayback(position, duration, ended, null))
+        finishedPlayback(position, duration, ended, null, threshold))
 }
 
-internal fun Intent.playerReturn(ok: Boolean): PlayerReturn? {
+internal fun Intent.playerReturn(ok: Boolean, threshold: Int = 90): PlayerReturn? {
     val values = extras ?: return null
     @Suppress("DEPRECATION")
     fun time(name: String) = listOf("extra_$name", name).firstNotNullOfOrNull {
         (values.get(it) as? Number)?.toLong()?.takeIf { time -> time > 0 }
     } ?: 0L
-    return playerReturn(ok, getStringExtra("end_by"), time("position"), time("duration"))
+    return playerReturn(ok, getStringExtra("end_by"), time("position"), time("duration"), threshold)
 }

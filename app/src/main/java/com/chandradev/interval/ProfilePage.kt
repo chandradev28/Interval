@@ -38,10 +38,10 @@ private enum class Panel(val label: String, val icon: Int = 0) {
     ReleaseCountry("Release Date Region"), DigitalCountry("Digital Release Fallback"),
     Playback("Player"), Downloads("Downloads"), Subtitles("Subtitles"), Guide("TV Guide"), GuideProviders("Watch Providers"),
     Discovery("Content and Discovery"), Addons("Add-ons"), Plugins("Plugins"), Streams("Streams"),
-    Integrations("Integrations"), Misc("Miscellaneous")
+    Tracking("Tracking"), Integrations("Integrations"), Misc("Miscellaneous")
 }
 
-private val Panel.largeHeading get() = this in setOf(Panel.Posters, Panel.Streams, Panel.Content, Panel.Region, Panel.Providers,
+private val Panel.largeHeading get() = this in setOf(Panel.Tracking, Panel.Posters, Panel.Streams, Panel.Content, Panel.Region, Panel.Providers,
     Panel.FavoriteServices, Panel.GuideProviders, Panel.ReleaseCountry, Panel.DigitalCountry, Panel.Countries)
 
 @Composable
@@ -108,6 +108,7 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
                     } else if (panel.largeHeading) {
                         ProvideTextStyle(LocalTextStyle.current.copy(fontFamily = outfit, letterSpacing = (-.15).sp)) {
                             when (panel) {
+                                Panel.Tracking -> TrackingSettings(library)
                                 Panel.Posters -> PosterSettings(library)
                                 Panel.Streams -> StreamSettings(library.reduceMotion)
                                 Panel.Content -> ContentPreferences(library, navigate)
@@ -150,6 +151,7 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
                                     SettingsLink(Icons.Rounded.ClosedCaption, Panel.Subtitles.label, movieColor) { page = Panel.Subtitles }
                                     SettingsLink(Icons.Rounded.Download, Panel.Downloads.label, movieColor) { page = Panel.Downloads }
                                     SettingsLink(Icons.Rounded.VideoLibrary, Panel.Discovery.label, movieColor) { page = Panel.Discovery }
+                                    SettingsLink(Icons.Rounded.Sync, "Tracking", accentText) { page = Panel.Tracking }
                                     SettingsLink(Icons.Rounded.Extension, "Integrations", Color(0xff9a75fa)) { page = Panel.Integrations }
                                     SettingsLink(Icons.Rounded.MoreHoriz, "Miscellaneous", Color(0xff93949e), last = true) { page = Panel.Misc }
                                 }

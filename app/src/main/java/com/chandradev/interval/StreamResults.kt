@@ -45,7 +45,10 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
     val saved = savedVideos(playbackKey, offlineRevision)
     val offline = saved?.firstOrNull()
     var download by remember(playbackKey) { mutableStateOf<StreamChoice?>(null) }
-    var resume by remember(playbackKey) { mutableLongStateOf(library.resumePoint(playbackKey)) }
+    val mark = remember(playbackKey, library.continuing.revision, library.trackingRevision) {
+        library.remoteResume(playbackKey)
+    }
+    var resume by remember(playbackKey, library.trackingRevision) { mutableLongStateOf(library.resumePoint(playbackKey)) }
     val retries = remember(providers, refresh) { mutableStateMapOf<StreamAddon, Int>() }
     val batches = rememberBatches(providers, refresh, retries)
     for ((addon, _) in providers) key(addon.manifest) {
@@ -82,7 +85,7 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
     }
     var episodeOverview by remember(playbackKey) { mutableStateOf<String?>(null) }
     var episodeName by remember(playbackKey) { mutableStateOf<String?>(null) }
-    var available by remember(playbackKey) { mutableStateOf(episode == null || resume > 0 || request?.stream != null) }
+    var available by remember(playbackKey) { mutableStateOf(episode == null || mark != null || resume > 0 || request?.stream != null) }
     var still by remember(playbackKey) { mutableStateOf<String?>(null) }
     val api = LocalConnections.current
     LaunchedEffect(playbackKey, api.revision, title.tmdbId, tvdb, refresh) {
@@ -116,7 +119,11 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
         autoSource = null
         exact = null
         lastSource = if (addon == null) OFFLINE_SOURCE else sourceId(addon.manifest)
+        val remote = library.remoteResume(playbackKey)
         launch.launch(StreamActivity.intent(context, name, playbackKey, stream)
+            .putExtra("remotePercent", remote?.percent ?: 0.0)
+            .putExtra("remoteTime", remote?.time ?: 0L)
+            .putExtra("completedAt", library.remoteCompletion(playbackKey))
             .putExtra("sourceId", if (addon == null) OFFLINE_SOURCE else sourceId(addon.manifest)).putExtra("streamId", stream.identity())
             .putExtra("imdb", imdb).putStringArrayListExtra("captions", ArrayList(stream.subtitles.map { it.encode() }))
             .putExtra("anime", title.facts.anime || title.genre.split(',').any { it.trim().equals("Anime", true) })
@@ -203,7 +210,8 @@ internal fun StreamResults(title: Title, guide: Guide?, episode: EpisodeId?, tvd
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text("Streams", fontWeight = FontWeight.SemiBold, fontSize = 23.sp)
-                                    if (resume > 0) Text("Resume at " + formatPlaybackTime(resume), color = muted, fontSize = 14.sp)
+                                    if (mark != null) Text("Resume at ${mark.percent.toInt()}%", color = muted, fontSize = 14.sp)
+                                    else if (resume > 0) Text("Resume at " + formatPlaybackTime(resume), color = muted, fontSize = 14.sp)
                                 }
                                 if (providers.isNotEmpty()) IconButton({ refresh++ }, Modifier.glass(pill)) {
                                     Icon(Icons.Rounded.Refresh, "Refresh streams", tint = sun)

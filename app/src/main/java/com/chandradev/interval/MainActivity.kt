@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         foreground.resume()
+        TrackingStore.get(applicationContext).refresh()
     }
 
     override fun onPause() {
@@ -61,12 +62,13 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         val prefs = getSharedPreferences("library", MODE_PRIVATE)
         setContent {
-            val library = remember { Library(prefs) }
+            val library = remember { Library(prefs, TrackingStore.get(applicationContext)) }
             IntervalTheme(library) {
                 val connections = remember { Connections(applicationContext) }
                 CompositionLocalProvider(LocalConnections provides connections,
                     LocalTextStyle provides TextStyle(fontFamily = outfit, fontSize = 16.sp)) {
                     Interval(library, foreground, exit = { finish() })
+                    library.tracking?.let { TrackingRemoval(it) }
                 }
             }
         }

@@ -16,9 +16,9 @@ import javax.crypto.spec.GCMParameterSpec
 internal class ProviderVault(context: Context) {
     private val folder = context.noBackupFilesDir
     private val alias = "interval.provider.keys.1"
-    private fun file(provider: Provider) = AtomicFile(File(folder, "auth-${provider.name}"))
+    private fun file(name: String) = AtomicFile(File(folder, "auth-$name"))
 
-    fun contains(provider: Provider) = file(provider).baseFile.isFile
+    fun contains(provider: Provider) = file(provider.name).baseFile.isFile
 
     @Synchronized
     private fun key(): SecretKey {
@@ -34,15 +34,17 @@ internal class ProviderVault(context: Context) {
         }
     }
 
-    fun put(provider: Provider, credential: Credential) {
+    fun put(provider: Provider, credential: Credential) = store(provider.name, credential)
+
+    fun store(name: String, credential: Credential) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
-        cipher.updateAAD(provider.name.toByteArray())
+        cipher.updateAAD(name.toByteArray())
         val payload = JSONObject().put("key", credential.key).put("pin", credential.pin)
             .toString().toByteArray()
         check(cipher.iv.size == 12)
         val encrypted = cipher.iv + cipher.doFinal(payload)
-        val target = file(provider)
+        val target = file(name)
         val stream = target.startWrite()
         try {
             stream.write(encrypted)
@@ -53,17 +55,21 @@ internal class ProviderVault(context: Context) {
         }
     }
 
-    fun read(provider: Provider): Credential {
-        val bytes = file(provider).readFully()
+    fun read(provider: Provider): Credential = load(provider.name)
+
+    fun load(name: String): Credential {
+        val bytes = file(name).readFully()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
-        cipher.updateAAD(provider.name.toByteArray())
+        cipher.updateAAD(name.toByteArray())
         val obj = JSONObject(String(cipher.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8))
         return Credential(obj.getString("key"), obj.optString("pin"))
     }
 
+    fun erase(name: String) = file(name).delete()
+
     fun delete(provider: Provider) {
-        file(provider).delete()
+        file(provider.name).delete()
         check(!contains(provider))
     }
 }

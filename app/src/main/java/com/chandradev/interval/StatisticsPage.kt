@@ -48,7 +48,7 @@ internal fun StatisticsPage(library: Library, onOpen: OpenTitle) {
     val sessions by produceState<List<WatchEvent>?>(null, revision, kinds) {
         value = withContext(Dispatchers.IO) { readSessions(prefs.all, kinds) }
     }
-    val history = remember(library.titles, library.continuing.revision, today) { library.completions() }
+    val history = remember(library.titles, library.trackingRevision, library.continuing.revision, today) { library.completions() }
     val events = remember(sessions, history) { sessions.orEmpty() + history }
     val years = remember(events, today) {
         (events.mapNotNull { it.day?.year }.filter { it <= today.year } + today.year).distinct().sortedDescending()

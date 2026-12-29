@@ -52,7 +52,7 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
         onDispose { if (dock.homeList === list) dock.homeList = null }
     }
     val titles = library.titles.filter { type == 0 || it.series == (type == 2) }
-    val continuing = remember(titles, library.continuing.revision) {
+    val continuing = remember(titles, library.trackingRevision, library.continuing.revision) {
         titles.filterNot { library.shelf(it)?.inactive == true }
             .mapNotNull { library.continuing.item(it, library.progress(it), library.lastViewed(it.id)) }
             .sortedByDescending { it.time }

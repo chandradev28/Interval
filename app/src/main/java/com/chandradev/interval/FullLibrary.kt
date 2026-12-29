@@ -95,7 +95,7 @@ internal fun FullLibraryPage(library: Library, open: OpenTitle) {
     val term = query.trim()
     val credits = actorMatches(if (LocalHeroActive.current) term else "")
     val titles = library.titles
-    val entries = remember(titles, library.saved, library.favorites, library.liked, library.watched, library.continuing.revision) {
+    val entries = remember(titles, library.saved, library.favorites, library.liked, library.watched, library.trackingRevision, library.continuing.revision) {
         titles.mapNotNull { title ->
             library.shelf(title)?.let { LibraryEntry(title, it) }
         }.sortedByDescending { maxOf(library.actionTime(it.title.id, "saved"), library.lastViewed(it.title.id)) }

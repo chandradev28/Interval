@@ -56,6 +56,7 @@ internal fun ContinueCard(item: ContinueItem, library: Library, open: OpenTitle,
     val label = when {
         upcoming -> date?.shortDay().orEmpty()
         item.upNext -> "Up Next"
+        item.remotePercent != null -> "${item.remotePercent.toInt()}% watched"
         item.duration > item.position -> ((item.duration - item.position + 59999) / 60000).toString() + " min left"
         else -> "Resume"
     }
@@ -91,10 +92,10 @@ internal fun ContinueCard(item: ContinueItem, library: Library, open: OpenTitle,
                 if (episode != null) Text(listOfNotNull("S" + episode.season + " E" + episode.number,
                     metadata?.text("name")).joinToString(" · "), color = Color.White, fontSize = 13.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (item.duration > 0 && !item.upNext) {
+                if ((item.duration > 0 || item.remotePercent != null) && !item.upNext) {
                     Spacer(Modifier.height(7.dp))
                     Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color.White.copy(.32f))) {
-                        Box(Modifier.fillMaxHeight().fillMaxWidth((item.position.toFloat() / item.duration).coerceIn(0f, 1f))
+                        Box(Modifier.fillMaxHeight().fillMaxWidth((item.remotePercent?.toFloat()?.div(100f) ?: item.position.toFloat() / item.duration).coerceIn(0f, 1f))
                             .background(accent))
                     }
                 }

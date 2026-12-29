@@ -140,7 +140,7 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
     val backdrop = guide?.portrait ?: landscape
     var art by remember(backdrop) { mutableStateOf(backdrop) }
     val progress = library.progress(title)
-    var rating by remember(title) { mutableIntStateOf(library.rating(title.id)) }
+    var rating by remember(title, library.trackingRevision) { mutableIntStateOf(library.rating(title.id)) }
     var episodes by rememberSaveable(title.id) { mutableStateOf(request != null && request.key == null) }
     val scroll = rememberScrollState()
     val dockScroll = remember { DockScroll() }

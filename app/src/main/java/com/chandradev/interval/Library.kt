@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -67,7 +68,7 @@ internal data class MiscOptions(
         image.takeUnless { hideUnwatchedStills && !watched }
 }
 
-internal class Library(private val prefs: SharedPreferences) {
+internal class Library(private val prefs: SharedPreferences, val tracking: TrackingStore? = null) {
     var plugins by mutableStateOf(prefs.plugins())
         private set
     fun updatePlugins(next: Plugins) {
@@ -81,8 +82,16 @@ internal class Library(private val prefs: SharedPreferences) {
         addons = next.distinctBy { it.manifest }
         prefs.edit().putString("stream-addons", org.json.JSONArray(addons.map { it.json() }).toString()).apply()
     }
-    val continuing = ContinueStore(prefs)
-    fun resumePoint(key: String) = prefs.getLong("position-$key",0L)
+    val continuing = ContinueStore(prefs, tracking)
+    val trackingRevision get() = tracking?.revision ?: 0
+    private val remoteLibrary get() = tracking?.collection
+    private val remoteProgress get() = tracking?.playback
+    fun remoteResume(key: String) = continuing.remoteMark(key.substringBeforeLast(':'))
+        ?.takeIf { it.key == key.substringAfterLast(':') }
+    fun remoteCompletion(key: String) = historyRow(key.substringBeforeLast(':'))?.history
+        ?.get(key.substringAfterLast(':')) ?: -1L
+    fun resumePoint(key: String) = if (remoteCompletion(key) >= prefs.getLong("cw-time-" + key.substringBeforeLast(':'), 0L))
+        0L else prefs.getLong("position-$key",0L)
 
     var misc by mutableStateOf(MiscOptions(
         liquid = prefs.getBoolean("liquid-glass", false),
@@ -178,7 +187,11 @@ internal class Library(private val prefs: SharedPreferences) {
         if (index >= 0 && find(id)?.let { canFeature(it) } != true) place(index, null)
     }
 
-    fun actionTime(id: String, action: String) = prefs.getLong("activity-$id-$action", 0)
+    fun actionTime(id: String, action: String): Long {
+        val local = prefs.getLong("activity-$id-$action", 0)
+        if (action == "saved") return remoteLibrary?.records?.get(id)?.listed ?: local
+        return maxOf(local, historyRow(id)?.history?.get(action) ?: 0)
+    }
 
     private fun stamp(id: String, action: String, enabled: Boolean) {
         val edit = prefs.edit()
@@ -240,8 +253,13 @@ internal class Library(private val prefs: SharedPreferences) {
         if (homeShows !in value.kinds) value.kinds.firstOrNull()?.let(::chooseHomeShows)
     }
 
-    val titles: List<Title> get() = known.values.filter { it.series in content.kinds }
-    fun find(id: String?): Title? = id?.let { known[it] }
+    val titles: List<Title> get() {
+        val extras = remoteLibrary?.records.orEmpty().keys + remoteProgress?.records.orEmpty().keys
+        return (known.keys + extras).mapNotNull { find(it) }.filter { it.series in content.kinds }
+    }
+    fun find(id: String?): Title? = id?.let {
+        known[it] ?: remoteLibrary?.records?.get(it)?.title ?: remoteProgress?.records?.get(it)?.title
+    }
     fun rememberTitle(title: Title) {
         if (!needsSnapshot(title)) return
         val recent = ids("remote-ids").toMutableSet()
@@ -259,7 +277,7 @@ internal class Library(private val prefs: SharedPreferences) {
     private fun saveSnapshot(title: Title, recent: MutableSet<String>, edit: SharedPreferences.Editor) {
         known[title.id] = title
         if (recent.size >= 80 && title.id !in recent) {
-            val expired = recent.firstOrNull { it !in saved && it !in favorites && it !in watched && it !in liked && it !in disliked &&
+            val expired = recent.firstOrNull { it !in localSaved && it !in favorites && it !in localWatched && it !in liked && it !in disliked &&
                 !prefs.contains("offline-title-$it") && !continuing.active(it) && rating(it) == 0 && ids("episodes-$it").isEmpty() }
             if (expired != null) {
                 recent.remove(expired)
@@ -401,12 +419,25 @@ internal class Library(private val prefs: SharedPreferences) {
         prefs.edit().putStringSet("liked-profiles", likedProfiles).apply()
     }
 
-    fun lastViewed(id: String) = prefs.getLong("viewed-$id", 0L)
+    private fun historyRow(id: String): TrackingRow? {
+        val hub = tracking ?: return null
+        val p = hub.progress ?: return null
+        val row = hub.playback?.records?.get(id) ?: return null
+        if (!hub.enabled(p, TrackOption.History) || row.title.series && !hub.enabled(p, TrackOption.Episodes)) return null
+        val removed = ids("tracking-removed-$id")
+        if (removed.isEmpty()) return row
+        val filtered = row.history.filterNot { (key, time) ->
+            key in removed && time <= prefs.getLong("tracking-reset-$id-$key", -1L)
+        }
+        return row.copy(history = filtered)
+    }
 
-    var saved by mutableStateOf(ids("saved"))
-        private set
+    fun lastViewed(id: String) = maxOf(prefs.getLong("viewed-$id", 0L), historyRow(id)?.last ?: 0L)
+
+    private var localSaved by mutableStateOf(ids("saved"))
+    val saved get() = remoteLibrary?.saved ?: localSaved
     private val shelves = mutableStateMapOf<String, LibraryShelf>().apply {
-        for (id in saved) {
+        for (id in localSaved) {
             LibraryShelf.entries.firstOrNull { it.name == prefs.getString("shelf-$id", null) }?.let { put(id, it) }
         }
     }
@@ -427,17 +458,19 @@ internal class Library(private val prefs: SharedPreferences) {
         migration.apply()
     }
 
-    fun isInLibrary(id: String) = id in saved || id in liked || id in favorites || id in manualWatches
+    fun isInLibrary(id: String) = remoteLibrary?.saved?.contains(id)
+        ?: (id in localSaved || id in liked || id in favorites || id in manualWatches)
 
     fun removeFromLibrary(title: Title) {
         val id = title.id
-        saved = saved - id
+        if (tracking?.membership(title, null) == true) return
+        localSaved = localSaved - id
         liked = liked - id
         favorites = favorites - id
         shelves.remove(id)
         manualWatches.remove(id)
         // An empty set prevents legacy history from restoring the title on restart.
-        prefs.edit().putStringSet("saved", saved).putStringSet("liked", liked)
+        prefs.edit().putStringSet("saved", localSaved).putStringSet("liked", liked)
             .putStringSet("favorites", favorites).putStringSet("manual-watch-$id", emptySet())
             .remove("shelf-$id").remove("shelf-time-$id")
             .remove("activity-$id-saved").remove("activity-$id-liked").remove("activity-$id-favorite")
@@ -448,6 +481,7 @@ internal class Library(private val prefs: SharedPreferences) {
 
     fun shelf(title: Title): LibraryShelf? {
         val id = title.id
+        remoteLibrary?.let { return it.records[id]?.shelf }
         val choice = shelves[id]
         val activeChoice = choice?.takeIf {
             prefs.getLong("shelf-time-$id", 0L) >= prefs.getLong("cw-time-$id", 0L)
@@ -460,6 +494,7 @@ internal class Library(private val prefs: SharedPreferences) {
     fun moveToShelf(title: Title, shelf: LibraryShelf) {
         val id = title.id
         if (shelf == LibraryShelf.All) return
+        if (remoteLibrary != null && shelf != LibraryShelf.Watched && tracking?.membership(title, shelf) == true) return
         if (shelf == LibraryShelf.Watched) {
             rememberTitle(title)
             record(id, progress(title).markAll(title.facts, true, today()))
@@ -510,17 +545,25 @@ internal class Library(private val prefs: SharedPreferences) {
         edit.apply()
     }
 
-    var watched by mutableStateOf(ids("watched"))
-        private set
+    private var localWatched by mutableStateOf(ids("watched"))
+    private var progressRevision by mutableStateOf(0)
+    val watched by derivedStateOf {
+        progressRevision
+        localWatched + remoteProgress?.watched.orEmpty().filter { historyRow(it) != null }
+    }
     var favorites by mutableStateOf(ids("favorites"))
         private set
 
     fun addCollection(titles: List<Title>) {
         val missing = titles.filter { it.id !in saved }.distinctBy { it.id }
         if (missing.isEmpty()) return
-        saved = saved + missing.map { it.id }
+        if (remoteLibrary != null) {
+            for (title in missing) tracking?.membership(title, LibraryShelf.Later)
+            return
+        }
+        localSaved = localSaved + missing.map { it.id }
         val stamp = System.currentTimeMillis()
-        val edit = prefs.edit().putStringSet("saved", saved)
+        val edit = prefs.edit().putStringSet("saved", localSaved)
         val recent = ids("remote-ids").toMutableSet()
         for (title in missing) {
             if (needsSnapshot(title)) saveSnapshot(title, recent, edit)
@@ -531,11 +574,12 @@ internal class Library(private val prefs: SharedPreferences) {
 
     fun toggleBookmark(title: Title) {
         val id = title.id
-        if (id !in saved) rememberTitle(title)
-        saved = saved.toggle(id)
-        if (id !in saved) clearShelf(id)
-        stamp(id, "saved", id in saved)
-        prefs.edit().putStringSet("saved", saved).apply()
+        if (tracking?.membership(title, if (id in saved) null else LibraryShelf.Later) == true) return
+        if (id !in localSaved) rememberTitle(title)
+        localSaved = localSaved.toggle(id)
+        if (id !in localSaved) clearShelf(id)
+        stamp(id, "saved", id in localSaved)
+        prefs.edit().putStringSet("saved", localSaved).apply()
     }
 
     fun favorite(id: String) {
@@ -544,31 +588,100 @@ internal class Library(private val prefs: SharedPreferences) {
         prefs.edit().putStringSet("favorites", favorites).apply()
     }
 
-    fun rating(id: String) = prefs.getInt("stars-$id", 0)
+    fun rating(id: String): Int {
+        val local = prefs.getInt("stars-$id", 0)
+        val hub = tracking ?: return local
+        val source = hub.progress ?: return local
+        if (!hub.enabled(source, TrackOption.Ratings)) return local
+        val remote = hub.playback?.records?.get(id) ?: return local
+        return remote.stars?.takeIf { remote.rated > prefs.getLong("rating-change-$id", -1L) } ?: local
+    }
 
     fun rate(id: String, stars: Int) {
-        prefs.edit().putInt("stars-$id", stars).apply()
+        prefs.edit().putInt("stars-$id", stars).putLong("rating-change-$id", System.currentTimeMillis()).apply()
+        find(id)?.let { tracking?.send(TrackChange(it.trackTarget(), TrackAction.Rating, stars = stars)) }
         stamp(id, "rated", stars > 0)
         ratingRevision++
     }
 
     // Older whole-show flags expand to today's episode list in progress(). Only count saved episodes in statistics.
-    fun recordedEpisodes(id: String) = ids("episodes-$id")
+    fun recordedEpisodes(id: String) = ids("episodes-$id") + historyRow(id)?.history.orEmpty().keys.filter { it.startsWith("S") }
 
     fun progress(title: Title): Progress {
-        progressUpdates[title.id]?.let { return it }
-        val complete = title.id in watched
+        progressRevision
+        val row = historyRow(title.id)
+        if (row == null) progressUpdates[title.id]?.let { return it }
         // Older app versions only stored a whole-show watched flag.
-        val stored = ids("episodes-${title.id}")
-        val episodes = if (complete) title.facts.episodes + stored.filter { it.startsWith("S0E") } else stored
-        return Progress(complete, prefs.getString("date-${title.id}", null), episodes)
+        val stored = recordedEpisodes(title.id)
+        val complete = title.id in localWatched || row?.complete == true ||
+            (row != null && title.facts.episodes.let { it.isNotEmpty() && stored.containsAll(it) })
+        val episodes = if (complete) title.facts.episodes + stored else stored
+        val remoteDate = row?.last?.takeIf { it > prefs.getLong("viewed-${title.id}", 0L) }?.let {
+            java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                .format(DateTimeFormatter.ofPattern("MMM d, uuuu", Locale.ENGLISH))
+        }
+        return Progress(complete, remoteDate ?: prefs.getString("date-${title.id}", null), episodes)
+    }
+
+    // Import is explicit and additive. It must not create manual Library membership,
+    // overwrite a newer local date, synthesize viewing sessions or echo writes to other accounts.
+    fun importHistory(snapshot: TrackSnapshot) {
+        val edit = prefs.edit()
+        val recent = ids("remote-ids").toMutableSet()
+        val completed = localWatched.toMutableSet()
+        for ((id, row) in snapshot.records) {
+            if (row.history.isEmpty()) continue
+            val title = known[id] ?: row.title
+            if (needsSnapshot(title)) {
+                known[id] = title
+                recent.add(id)
+                edit.putString("title-$id", title.snapshot())
+            }
+            val episodes = ids("episodes-$id") + row.history.keys.filter { it.startsWith("S") }
+            val last = maxOf(prefs.getLong("viewed-$id", 0L), row.last)
+            if (row.complete || title.facts.episodes.let { it.isNotEmpty() && episodes.containsAll(it) }) completed.add(id)
+            val date = last.takeIf { it > 0 }?.let { java.time.Instant.ofEpochMilli(it)
+                .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                .format(DateTimeFormatter.ofPattern("MMM d, uuuu", Locale.ENGLISH)) }
+                ?: prefs.getString("date-$id", null)
+            progressUpdates[id] = Progress(id in completed, date, episodes)
+            edit.putStringSet("episodes-$id", episodes).putLong("viewed-$id", last).putString("date-$id", date)
+                .putStringSet("manual-watch-$id", manualWatches[id].orEmpty())
+            for ((episode, at) in row.history) {
+                if (episode.startsWith("S") && at > prefs.getLong("activity-$id-$episode", 0L))
+                    edit.putLong("activity-$id-$episode", at)
+            }
+        }
+        progressRevision++
+        localWatched = completed
+        edit.putStringSet("remote-ids", recent).putStringSet("watched", completed).apply()
+        continuing.refresh()
     }
 
     fun record(id: String, value: Progress) = updateProgress(id, value, manual = true)
     fun recordPlayback(id: String, value: Progress) = updateProgress(id, value, manual = false)
 
     private fun updateProgress(id: String, value: Progress, manual: Boolean) {
-        val previous = progressUpdates[id]?.episodes ?: ids("episodes-$id")
+        val previous = recordedEpisodes(id)
+        if (manual) find(id)?.let { title ->
+            val before = progress(title)
+            val target = title.trackTarget()
+            if (!title.series || before.watched != value.watched && value.episodes.isEmpty() && previous.isEmpty()) {
+                tracking?.send(TrackChange(target, TrackAction.History, if (title.series) "whole" else "movie", watched = value.watched))
+            } else {
+                tracking?.sendAll((value.episodes - previous).map {
+                    TrackChange(target, TrackAction.History, it, watched = true)
+                } + (previous - value.episodes).map { TrackChange(target, TrackAction.History, it) })
+            }
+            val removed = (previous - value.episodes).toMutableSet()
+            if (before.watched && !value.watched) removed.add(if (title.series) "whole" else "movie")
+            if (removed.isNotEmpty()) {
+                val edit = prefs.edit()
+                val now = System.currentTimeMillis()
+                removed.forEach { edit.putLong("tracking-reset-$id-$it", now) }
+                edit.putStringSet("tracking-removed-$id", ids("tracking-removed-$id") + removed).apply()
+            }
+        }
         val timestamp = when {
             value.watched || (value.episodes - previous).isNotEmpty() -> System.currentTimeMillis()
             value.episodes.isEmpty() -> 0L
@@ -577,18 +690,28 @@ internal class Library(private val prefs: SharedPreferences) {
         val marks = manualWatchKeys(manualWatches[id].orEmpty(), previous, value, manual)
         if (marks.isEmpty()) manualWatches.remove(id) else manualWatches[id] = marks
         clearShelf(id)
-        progressUpdates[id] = value
-        watched = if (value.watched) watched + id else watched - id
+        val local = localProgress(ids("episodes-$id"), previous, value, manual)
+        progressUpdates[id] = local
+        localWatched = if (local.watched) localWatched + id else localWatched - id
         checkSpot(id)
         val edit = prefs.edit()
         edit.putStringSet("manual-watch-$id", marks)
         continuing.recorded(id, value, previous, edit)
         (value.episodes - previous).forEach { edit.putLong("activity-$id-$it", timestamp) }
         (previous - value.episodes).forEach { edit.remove("activity-$id-$it") }
-        edit.putLong("viewed-$id", timestamp).putStringSet("watched", watched)
-            .putStringSet("episodes-$id", value.episodes)
-            .putString("date-$id", value.date).apply()
+        edit.putLong("viewed-$id", timestamp).putStringSet("watched", localWatched)
+            .putStringSet("episodes-$id", local.episodes)
+            .putString("date-$id", local.date).apply()
+        progressRevision++
     }
+}
+
+// A remote overlay is not a local import. Only persist the episodes changed by this action.
+internal fun localProgress(stored: Set<String>, displayed: Set<String>, updated: Progress, manual: Boolean): Progress {
+    if (manual && updated.watched) return updated
+    val episodes = (stored - (displayed - updated.episodes)) + (updated.episodes - displayed)
+    val complete = updated.watched && episodes.containsAll(updated.episodes)
+    return Progress(complete, updated.date.takeIf { complete }, episodes)
 }
 
 internal fun today() = LocalDate.now().format(DateTimeFormatter.ofPattern("MMM d, uuuu", Locale.ENGLISH))

@@ -56,9 +56,14 @@ class StreamActivity : ComponentActivity() {
     }
 
     private var persist: (() -> Unit)? = null
+    private val hub by lazy { TrackingStore.get(applicationContext) }
+    private val trackingSession by lazy { intent.playbackTracker(intent.getStringExtra("key").orEmpty(), hub) }
     private var externalPending = false
 
+    private var savedPosition: Pair<Long, Boolean>? = null
     private fun saveProgress(key: String, position: Long, duration: Long, done: Boolean) {
+        if (savedPosition == (position to done)) return
+        savedPosition = position to done
         val id = key.substringBeforeLast(':')
         val edit = getSharedPreferences("library", MODE_PRIVATE).edit()
         if (duration > 0) edit.putLong("duration-$key", duration)
@@ -73,10 +78,13 @@ class StreamActivity : ComponentActivity() {
     private val externalPlayer = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         externalPending = false
         val key = intent.getStringExtra("key")
-        val progress = runCatching { result.data?.playerReturn(result.resultCode == RESULT_OK) }.getOrNull()
+        val progress = runCatching { result.data?.playerReturn(result.resultCode == RESULT_OK, hub.threshold) }.getOrNull()
         if (key != null && progress != null) {
-            saveProgress(key, progress.position, progress.duration, progress.completed)
-            if (progress.completed) setResult(RESULT_OK)
+            val done = progress.completed
+            saveProgress(key, progress.position, progress.duration, done)
+            trackingSession.sample(PlayerPlaybackSnapshot(progress.position, progress.duration, rendered = true,
+                isLoading = false, isEnded = done), done, hub.threshold, closing = true)
+            if (done) setResult(RESULT_OK)
         }
         finish()
     }
@@ -92,7 +100,7 @@ class StreamActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        persist?.invoke()
+        if (!isInPictureInPictureMode) persist?.invoke()
         super.onPause()
     }
 
@@ -107,6 +115,13 @@ class StreamActivity : ComponentActivity() {
             headers = headers.keySet().associateWith { headers.getString(it).orEmpty() })
         val prefs = getSharedPreferences("library", MODE_PRIVATE)
         val viewing = getSharedPreferences("watch-time", MODE_PRIVATE)
+        val remote = intent.getDoubleExtra("remotePercent", 0.0).takeIf {
+            it > 0 && it < 100 && intent.getLongExtra("remoteTime", 0) > prefs.getLong("cw-time-" + key.substringBeforeLast(':'), 0)
+        }
+        val duration = prefs.getLong("duration-$key", 0L)
+        val localPosition = if (intent.getLongExtra("completedAt", -1L) >=
+            prefs.getLong("cw-time-" + key.substringBeforeLast(':'), 0L)) 0L else prefs.getLong("position-$key", 0L)
+        val initialPosition = if (remote == null) localPosition else (duration * remote / 100).toLong()
         val youtube = intent.getBooleanExtra("youtube", false) && videoId.matches(url)
         val options = playerOptions(prefs)
         externalPending = savedInstanceState?.getBoolean("external-pending") == true
@@ -115,7 +130,7 @@ class StreamActivity : ComponentActivity() {
             try {
                 val target = if (youtube) Intent(Intent.ACTION_VIEW, android.net.Uri.parse(watchTrailerUrl(url)))
                     else externalVideo(original, intent.getStringExtra("name") ?: media.title,
-                        prefs.getLong("position-$key", 0L), media.captions)
+                        initialPosition, media.captions)
                 externalPending = true
                 try {
                     externalPlayer.launch(target)
@@ -166,31 +181,53 @@ class StreamActivity : ComponentActivity() {
                 var triedRenewal by remember { mutableStateOf(false) }
                 var attempt by remember { mutableIntStateOf(0) }
                 var engine by remember { mutableStateOf(primary(original)) }
+                var remoteApplied by remember { mutableStateOf(remote == null) }
                 var previousError by remember { mutableStateOf<String?>(null) }
                 androidx.compose.runtime.key(attempt, engine) {
                     val state = remember {
                         TrailerPlaybackState().apply {
-                            snapshot = PlayerPlaybackSnapshot(positionMs = prefs.getLong("position-$key", 0L))
+                            snapshot = PlayerPlaybackSnapshot(positionMs = when {
+                                !remoteApplied -> 0L
+                                savedPosition == null -> localPosition
+                                else -> prefs.getLong("position-$key", 0L)
+                            })
                         }
                     }
                     TrackViewing(state, viewing, key, media.title)
                     var choosing by remember { mutableStateOf(false) }
                     fun complete() = with(state.snapshot) {
-                        finishedPlayback(positionMs, durationMs, isEnded, segments.value?.credits)
+                        finishedPlayback(positionMs, durationMs, isEnded, segments.value?.credits, hub.threshold)
                     }
-                    fun save() {
+                    LaunchedEffect(state, state.canSeek, state.snapshot.durationMs, state.snapshot.rendered) {
+                        if (!remoteApplied && remote != null && state.canSeek && state.snapshot.durationMs > 0) {
+                            state.seekTo((state.snapshot.durationMs * remote / 100.0).toLong())
+                            remoteApplied = true
+                        } else if (!remoteApplied && state.snapshot.rendered) {
+                            delay(5000)
+                            if (!state.canSeek) {
+                                remoteApplied = true
+                                android.widget.Toast.makeText(this@StreamActivity,
+                                    "This stream cannot seek to your saved progress.", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                    fun save(closing: Boolean = false) {
+                        if (!remoteApplied) return
                         val frame = state.snapshot
+                        trackingSession.sample(frame, complete(), hub.threshold, closing)
                         if (frame.seeking || !frame.rendered || frame.positionMs <= 0 && !frame.isEnded || frame.durationMs in 1L..30_000L) return
                         val done = complete()
                         saveProgress(key, frame.positionMs, frame.durationMs, done)
                         if (!choosing) setResult(if (done) RESULT_OK else RESULT_CANCELED)
                     }
                     DisposableEffect(state) {
-                        persist = { save() }
-                        onDispose { save(); persist = null }
+                        persist = { save(true) }
+                        onDispose { save(true); persist = null }
                     }
                     LaunchedEffect(state) { while (true) { delay(5000); save() } }
-                    LaunchedEffect(state.snapshot.isEnded) { if (state.snapshot.isEnded) save() }
+                    LaunchedEffect(state, state.snapshot.isPlaying, state.snapshot.isEnded, state.snapshot.buffering, remoteApplied) {
+                        if (remoteApplied) save()
+                    }
                     val renew = state.error != null && state.linkExpired && !triedRenewal
                     LaunchedEffect(state.error) {
                         if (state.error == null) return@LaunchedEffect
