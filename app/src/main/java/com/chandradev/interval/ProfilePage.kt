@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.sp
 
 private enum class Panel(val label: String, val icon: Int = 0) {
     Root("Settings"), Content("Content", R.drawable.setting_content), Layout("Layout", R.drawable.setting_layout),
+    Posters("Poster Card Style"),
     Colors("App Colors", R.drawable.setting_colors),
     IconsPage("App Icons", R.drawable.setting_icons), Details("Details Screen", R.drawable.setting_details),
     Languages("Languages", R.drawable.setting_languages), Providers("Watch Providers", R.drawable.setting_providers),
@@ -40,7 +41,7 @@ private enum class Panel(val label: String, val icon: Int = 0) {
     Integrations("Integrations"), Misc("Miscellaneous")
 }
 
-private val Panel.largeHeading get() = this in setOf(Panel.Streams, Panel.Content, Panel.Region, Panel.Providers,
+private val Panel.largeHeading get() = this in setOf(Panel.Posters, Panel.Streams, Panel.Content, Panel.Region, Panel.Providers,
     Panel.FavoriteServices, Panel.GuideProviders, Panel.ReleaseCountry, Panel.DigitalCountry, Panel.Countries)
 
 @Composable
@@ -68,13 +69,12 @@ private fun SettingsSurface(content: @Composable () -> Unit) {
 @Composable
 internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section) -> Unit) {
     var page by rememberSaveable { mutableStateOf(Panel.Root) }
-    var posters by rememberSaveable { mutableStateOf(false) }
     var credits by rememberSaveable { mutableStateOf(false) }
     val root = page == Panel.Root
     val leave: () -> Unit = {
         when (page) {
             Panel.Root -> back()
-            Panel.Streams -> page = Panel.Layout
+            Panel.Posters, Panel.Streams -> page = Panel.Layout
             Panel.Addons, Panel.Plugins -> page = Panel.Discovery
             Panel.GuideProviders -> page = Panel.Guide
             Panel.Countries, Panel.FavoriteServices -> page = Panel.Providers
@@ -108,6 +108,7 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
                     } else if (panel.largeHeading) {
                         ProvideTextStyle(LocalTextStyle.current.copy(fontFamily = outfit, letterSpacing = (-.15).sp)) {
                             when (panel) {
+                                Panel.Posters -> PosterSettings(library)
                                 Panel.Streams -> StreamSettings(library.reduceMotion)
                                 Panel.Content -> ContentPreferences(library, navigate)
                                 Panel.Countries -> CountryPicker(library, MarketPage.Streaming, leave)
@@ -159,7 +160,7 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
                             }
                             Panel.Layout -> {
                                 SettingsGroup("Posters") {
-                                    SettingsLink(Icons.Rounded.Movie, "Poster Style", movieColor, last = true) { posters = true }
+                                    SettingsLink(Icons.Rounded.Movie, Panel.Posters.label, movieColor, last = true) { page = Panel.Posters }
                                 }
                                 SettingsGroup("Streams") {
                                     SettingsLink(Icons.Rounded.LocalOffer, "Stream Badges", accentText, last = true) { page = Panel.Streams }
@@ -216,7 +217,6 @@ internal fun SettingsPage(library: Library, back: () -> Unit, navigate: (Section
             }
         }
     }
-    if (posters) PosterSettings(library) { posters = false }
     if (credits) ActionSheet({ credits = false }, title = { Text("Credits") }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Data & artwork", color = sun, fontWeight = FontWeight.SemiBold)
@@ -308,39 +308,5 @@ internal fun Preference(label: String, enabled: Boolean, toggle: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(label, Modifier.weight(1f), fontSize = 16.sp)
         PreferenceSwitch(enabled, 180)
-    }
-}
-
-@Composable
-private fun PosterSettings(library: Library, close: () -> Unit) {
-    var size by rememberSaveable { mutableStateOf(library.posterSize) }
-    var radius by rememberSaveable { mutableIntStateOf(library.posterRadius) }
-    var gap by rememberSaveable { mutableIntStateOf(library.posterSpacing) }
-    ActionSheet(close, title = { Text("Poster Style") }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap.dp, Alignment.CenterHorizontally)) {
-                repeat(size.columns) {
-                    Box(Modifier.width((size.widthDp(360, gap) * .53f).dp)
-                        .aspectRatio(2f / 3f).glass(RoundedCornerShape(radius.dp), lavender.copy(.16f)),
-                        contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Movie, null, tint = sun)
-                    }
-                }
-            }
-            PosterChoice("Size", PosterSize.entries.map { it.name to it.code }, size.code) {
-                size = PosterSize.fromCode(it)
-            }
-            PosterChoice("Corners", listOf("Sharp" to 0, "Soft" to 9, "Round" to 19), radius) { radius = it }
-            PosterChoice("Spacing", listOf("Tight" to 6, "Regular" to 14, "Wide" to 22), gap) { gap = it }
-        }
-    }, confirmButton = { GlassButton({ library.setPosters(size, radius, gap); close() }) { Text("Save") } },
-        dismissButton = { GlassButton({ size = PosterSize.Medium; radius = 19; gap = 14 }) { Text("Reset") } })
-}
-
-@Composable
-private fun PosterChoice(label: String, choices: List<Pair<String, Int>>, value: Int, choose: (Int) -> Unit) {
-    Text(label, color = muted, fontSize = 14.sp)
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        choices.forEach { (name, option) -> FilterPill(name, value == option) { choose(option) } }
     }
 }

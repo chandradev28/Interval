@@ -11,12 +11,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-import coil3.compose.AsyncImage
 import kotlinx.coroutines.*
 
 @Composable
@@ -60,7 +58,7 @@ internal fun DownloadPrompt(name: String, key: String, stream: StreamChoice, lin
 }
 
 @Composable
-internal fun SavedRow(row: SavedVideo, poster: String?, changed: () -> Unit, play: (() -> Unit)?) {
+internal fun SavedRow(row: SavedVideo, poster: Title?, changed: () -> Unit, play: (() -> Unit)?) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var confirm by remember { mutableStateOf(false) }
@@ -70,9 +68,7 @@ internal fun SavedRow(row: SavedVideo, poster: String?, changed: () -> Unit, pla
     Row(Modifier.fillMaxWidth().actionSurface(RoundedCornerShape(18.dp), cardColor)
         .then(if (play != null) Modifier.clickable(onClickLabel = "Play offline", onClick = play) else Modifier)
         .padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (poster != null) AsyncImage(poster, null, Modifier.size(54.dp, 81.dp)
-            .clip(RoundedCornerShape(8.dp)).background(ink).coverBorder(RoundedCornerShape(8.dp)),
-            contentScale = ContentScale.Crop)
+        if (poster != null) Poster(poster, Modifier.posterThumbnail(54))
         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
             Text(entry.name, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis, color = pageText)
             Text(row.status + " · " + size, fontSize = 13.sp, color = pageMuted)
@@ -113,7 +109,7 @@ internal fun DownloadsPage(library: Library, open: OpenTitle) {
             Modifier.padding(6.dp), color = pageMuted) }
         items(visible, key = { it.entry.token }) { row ->
             val title = library.find(row.entry.titleId)
-            SavedRow(row, title?.posterUrl, { revision++ }, if (row.file == null || title == null) null else ({
+            SavedRow(row, title, { revision++ }, if (row.file == null || title == null) null else ({
                 library.continuing.offline(title.id, row.entry.key.substringAfterLast(':'))
                 open(title, Rect.Zero)
             }))

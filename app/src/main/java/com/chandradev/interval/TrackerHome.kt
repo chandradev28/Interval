@@ -15,12 +15,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
 import kotlinx.coroutines.*
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -178,10 +176,10 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
                         else navigate(Section.Watchlist)
                     }
                     if (group.isNotEmpty()) BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        val cardWidth = minOf(510.dp, maxWidth - 12.dp)
-                        LazyRow(contentPadding = PaddingValues(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val cardWidth = minOf(library.posterWidth, maxWidth - 12.dp)
+                        LazyRow(contentPadding = PaddingValues(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(library.posterGap)) {
                             items(group, key = { it.id }) { work ->
-                                LandscapeCard(work, Modifier.width(cardWidth), onOpen, dates[work.id]?.theatrical?.year?.toString() ?: work.year.takeIf { it > 0 }?.toString()) {
+                                HomePoster(work, Modifier.width(cardWidth), onOpen, dates[work.id]?.theatrical?.year?.toString() ?: work.year.takeIf { it > 0 }?.toString()) {
                                     library.record(work.id, library.progress(work).markAll(work.facts, true, today()))
                                 }
                             }
@@ -199,18 +197,18 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
                         fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
                     Text(when { loading || checkingMovies -> "Checking your library…"; failed || missingDates -> "Open Calendar to retry."; else -> "No upcoming releases." },
                         fontSize = 19.sp, color = Color.Gray)
-                } else LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 6.dp)) {
+                } else LazyRow(horizontalArrangement = Arrangement.spacedBy(library.posterGap), contentPadding = PaddingValues(horizontal = 6.dp)) {
                     items(releases) { event ->
                         val prefix = if (event.info.isBlank()) "" else "Digital · "
-                        LandscapeCard(event.title, Modifier.width(210.dp), onOpen, prefix + event.day.shortDay())
+                        HomePoster(event.title, Modifier.width(library.posterWidth), onOpen, prefix + event.day.shortDay())
                     }
                 }
             }
             item {
                 HomeHeading("Recently Watched") { navigate(Section.Watched) }
                 if (recent.isEmpty()) Text("No watch history yet.", Modifier.padding(start = 8.dp), color = pageMuted)
-                else LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(horizontal = 6.dp)) {
-                    items(recent, key = { it.id }) { work -> LandscapeCard(work, Modifier.width(171.dp), onOpen, library.shelfDate(work)) }
+                else LazyRow(horizontalArrangement = Arrangement.spacedBy(library.posterGap), contentPadding = PaddingValues(horizontal = 6.dp)) {
+                    items(recent, key = { it.id }) { work -> HomePoster(work, Modifier.width(library.posterWidth), onOpen, library.shelfDate(work)) }
                 }
             }
         }
@@ -231,23 +229,22 @@ private fun HomeHeading(name: String, action: () -> Unit) {
 }
 
 @Composable
-private fun LandscapeCard(title: Title, modifier: Modifier, onOpen: OpenTitle, subtitle: String? = null,
+private fun HomePoster(title: Title, modifier: Modifier, onOpen: OpenTitle, subtitle: String? = null,
     complete: (() -> Unit)? = null) {
     val bounds = remember(title.id) { mutableStateOf(Rect.Zero) }
-    Box(modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))
-        .coverBorder(RoundedCornerShape(12.dp)).background(ink)
-        .posterBounds(bounds).clickable { onOpen(title, bounds.value) }, contentAlignment = Alignment.BottomStart) {
-        AsyncImage(title.facts.backdrop ?: title.posterUrl, title.name, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
-        if (subtitle != null || complete != null) Row(Modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(.94f))))
-            .padding(start = 7.dp, end = 4.dp, top = 26.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(title.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                subtitle?.let { Text(it, fontSize = 13.sp, color = muted) }
+    val style = LocalPosterStyle.current
+    Column(modifier.clickable { onOpen(title, bounds.value) }) {
+        Box(Modifier.fillMaxWidth().aspectRatio(style.ratio).posterBounds(bounds)) {
+            Poster(title, Modifier.matchParentSize())
+            if (complete != null) IconButton(complete, Modifier.align(Alignment.TopEnd)) {
+                Icon(Icons.Rounded.RadioButtonUnchecked, "Mark watched",
+                    Modifier.size(30.dp).background(Color.Black.copy(.52f), pill).padding(4.dp), tint = Color.White)
             }
-            if (complete != null) IconButton(complete) {
-                Icon(Icons.Rounded.RadioButtonUnchecked, "Mark watched", Modifier.size(34.dp), tint = Color.White.copy(.74f))
-            }
+        }
+        if (!style.hideLabels) {
+            Text(title.name, Modifier.padding(top = 5.dp), maxLines = 2, fontSize = 14.sp, lineHeight = 18.sp,
+                overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+            subtitle?.let { Text(it, fontSize = 13.sp, color = muted) }
         }
     }
 }

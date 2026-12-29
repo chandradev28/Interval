@@ -186,7 +186,7 @@ private fun GuideEpisode(event: Release, onOpen: OpenTitle) {
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(event.title, bounds.value) }
         .padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(event.airtime?.format(guideTime) ?: "TBA", Modifier.width(70.dp), color = pageMuted, fontSize = 15.sp)
-        Poster(event.title, Modifier.size(64.dp, 96.dp).posterBounds(bounds).clip(RoundedCornerShape(9.dp)), RoundedCornerShape(9.dp))
+        Poster(event.title, Modifier.posterThumbnail(64).posterBounds(bounds))
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(event.title.name, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 3, overflow = TextOverflow.Ellipsis)

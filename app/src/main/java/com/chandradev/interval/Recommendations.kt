@@ -187,12 +187,11 @@ private fun PosterShelf(label: String, titles: List<Title>, library: Library, li
     LazyRow(horizontalArrangement = Arrangement.spacedBy(library.posterGap)) {
         itemsIndexed(titles, key = { _, title -> title.id }) { index, title ->
             val bounds = remember(title.id) { mutableStateOf(Rect.Zero) }
-            Column(Modifier.width(library.posterWidth).glass(library.posterShape)
+            Column(Modifier.width(library.posterWidth).then(if (library.posters.hideLabels) Modifier else Modifier.glass(androidx.compose.foundation.shape.RoundedCornerShape(library.posterRadius.coerceAtMost(19).dp)))
                 .then(if (library.reduceMotion) Modifier else Modifier.liftable("$label-${title.id}", lift))
                 .clickable { if (lift.card == null) onOpen(title, bounds.value) }) {
                 Box {
-                    Poster(title, Modifier.fillMaxWidth().aspectRatio(2f / 3f).posterBounds(bounds),
-                        androidx.compose.foundation.shape.RoundedCornerShape(topStart = library.posterRadius.dp, topEnd = library.posterRadius.dp))
+                    Poster(title, Modifier.fillMaxWidth().aspectRatio(library.posters.ratio).posterBounds(bounds))
                     if (numbered) Text("${index+1}", Modifier.padding(7.dp).glass(pill, Color.Black.copy(.68f))
                         .padding(horizontal = 10.dp, vertical = 4.dp), fontWeight = FontWeight.SemiBold)
                     val saved by remember(library, title.id) { derivedStateOf { library.isInLibrary(title.id) } }
@@ -205,7 +204,7 @@ private fun PosterShelf(label: String, titles: List<Title>, library: Library, li
                         LibraryStatusMenu(title, library, picker, { picker = false })
                     }
                 }
-                Text(title.name, Modifier.padding(9.dp), maxLines = 2, minLines = 2, fontSize = 14.sp,
+                if (!library.posters.hideLabels) Text(title.name, Modifier.padding(9.dp), maxLines = 2, minLines = 2, fontSize = 14.sp,
                     fontWeight = FontWeight.Medium, lineHeight = 17.sp, overflow = TextOverflow.Ellipsis)
             }
         }

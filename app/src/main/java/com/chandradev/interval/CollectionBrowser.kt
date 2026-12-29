@@ -225,29 +225,37 @@ private fun CollectionCard(source: CollectionSource, width: Dp, library: Library
                 else Text(collectionCount(info.titles.size, tv), color = profileGrey, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             }
             val posters = info.covers.ifEmpty { listOfNotNull(info.poster) }
-            val posterWidth = height * .577f
+            val style = library.posters
+            val posterWidth = minOf(height * .577f, library.posterWidth)
+            val coverShape = style.shape
             posters.forEachIndexed { index, url ->
                 val left = when (posters.size) {
                     1 -> .61f
                     2 -> .505f + .207f * index
                     else -> .435f + .179f * index
                 }
-                val top = when (index) { 0 -> .133f; 1 -> .267f; else -> .20f }
-                Box(Modifier.offset(x = width * left, y = height * top).width(posterWidth).aspectRatio(2f / 3f)
+                val top = if (style.landscape) .32f + index * .10f else when (index) { 0 -> .133f; 1 -> .267f; else -> .20f }
+                Box(Modifier.offset(x = width * left, y = height * top).width(posterWidth).aspectRatio(style.ratio)
                     .graphicsLayer {
                         alpha = reveal
                         translationY = (1f - reveal) * 12.dp.toPx() - (index + 1) * 3.dp.toPx() * press
                         translationX = (index - 1) * 5.dp.toPx() * press - index * (1f - reveal) * 10.dp.toPx()
                         shadowElevation = 8.dp.toPx()
-                        this.shape = RoundedCornerShape(6.dp)
+                        this.shape = coverShape
                         clip = true
-                    }.coverBorder(RoundedCornerShape(6.dp)).background(charcoal)) {
+                    }.background(charcoal)) {
                     val fallback = info.poster ?: info.backdrop
-                    var failed by remember(url) { mutableStateOf(false) }
-                    Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
-                        Icon(if (tv) Icons.Rounded.LiveTv else Icons.Rounded.Theaters, null, tint = tint)
-                        AsyncImage(if (failed) fallback else url, null, Modifier.matchParentSize(),
-                            contentScale = ContentScale.Crop, onError = { failed = true })
+                    val work = info.titles.firstOrNull { it.posterUrl == url }
+                    if (work != null) {
+                        Poster(work, Modifier.matchParentSize(), fallback = fallback)
+                    } else {
+                        var failed by remember(url) { mutableStateOf(false) }
+                        Box(Modifier.matchParentSize().coverBorder(coverShape)
+                            .cardDepth(CardKind.Posters, coverShape), contentAlignment = Alignment.Center) {
+                            Icon(if (tv) Icons.Rounded.LiveTv else Icons.Rounded.Theaters, null, tint = tint)
+                            AsyncImage(if (failed) fallback else url, null, Modifier.matchParentSize(),
+                                contentScale = ContentScale.Crop, onError = { failed = true })
+                        }
                     }
                 }
             }

@@ -3,7 +3,6 @@ package com.chandradev.interval
 import android.content.SharedPreferences
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalConfiguration
@@ -50,25 +49,6 @@ internal fun manualWatchKeys(prior: Set<String>, previousEpisodes: Set<String>, 
 internal fun legacyWatchKeys(watched: Boolean, episodes: Set<String>, played: (String) -> Boolean): Set<String> =
     if (watched && episodes.isEmpty() && !played("movie")) setOf("whole")
     else episodes.filterNotTo(mutableSetOf(), played)
-
-// Keep the original preference codes so saved Large selections migrate without a reset.
-internal enum class PosterSize(val code: Int, val columns: Int) {
-    Small(3, 3), Medium(2, 2), Large(1, 2);
-
-    fun widthDp(screenWidth: Int, gap: Int): Float {
-        val available = (screenWidth - 32 - gap * (columns - 1)).coerceAtLeast(columns)
-        val slot = available.toFloat() / columns
-        return when (this) {
-            Small -> minOf(slot, 104f)
-            Medium -> minOf(slot, 160f) * .92f
-            Large -> minOf(slot, 160f)
-        }
-    }
-
-    companion object {
-        fun fromCode(code: Int) = entries.firstOrNull { it.code == code } ?: Medium
-    }
-}
 
 internal data class MiscOptions(
     val liquid: Boolean = false,
@@ -357,23 +337,18 @@ internal class Library(private val prefs: SharedPreferences) {
         prefs.edit().putStringSet("services-$region-$shows", result.map { it.toString() }.toSet()).apply()
     }
 
-    var posterSize by mutableStateOf(PosterSize.fromCode(prefs.getInt("posterColumns", 2)))
+    var posters by mutableStateOf(PosterStyle.read(prefs))
         private set
-    var posterRadius by mutableStateOf(prefs.getInt("posterRadius", 19))
-        private set
-    var posterSpacing by mutableStateOf(prefs.getInt("posterGap", 14))
-        private set
-    val posterShape get() = RoundedCornerShape(posterRadius.dp)
-    val posterGap get() = posterSpacing.dp
-    val posterWidth: androidx.compose.ui.unit.Dp
-        @Composable get() = posterSize.widthDp(LocalConfiguration.current.screenWidthDp, posterSpacing).dp
+    val posterRadius get() = posters.radius
+    val posterShape get() = posters.shape
+    val posterGap get() = posters.gap.dp
+    val posterWidth get() = posters.width.dp
+    val posterColumns: Int
+        @Composable get() = posters.gridColumns(LocalConfiguration.current.screenWidthDp - 32)
 
-    fun setPosters(size: PosterSize, radius: Int, spacing: Int) {
-        posterSize = size
-        posterRadius = radius
-        posterSpacing = spacing
-        prefs.edit().putInt("posterColumns", size.code).putInt("posterRadius", radius)
-            .putInt("posterGap", spacing).apply()
+    fun updatePosters(change: PosterStyle.() -> PosterStyle) {
+        posters = posters.change()
+        posters.save(prefs)
     }
 
     var autoTrailers by mutableStateOf(prefs.getBoolean("autoTrailers", true))

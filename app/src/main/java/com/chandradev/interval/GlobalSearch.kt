@@ -341,7 +341,7 @@ private fun SearchPlaceholders(motion: Boolean) {
                 Row(Modifier.fillMaxWidth().background(cardColor, corner).padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     val fill = pageText.copy(.12f)
-                    Box(Modifier.width(80.dp).aspectRatio(2f / 3f).background(fill, RoundedCornerShape(7.dp)))
+                    Box(Modifier.posterThumbnail(90).background(fill, LocalPosterStyle.current.shape))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         for (width in listOf(.33f, .75f, 1f, .56f)) {
                             Box(Modifier.fillMaxWidth(width).height(10.dp).background(fill, pill))
@@ -387,6 +387,7 @@ private fun ResultHighlight(image: String?, type: String, name: String, descript
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(if (person) 70.dp else 54.dp, if (person) 70.dp else 82.dp)
             .clip(RoundedCornerShape(8.dp)).then(if (person) Modifier else Modifier.coverBorder(RoundedCornerShape(8.dp)))
+            .cardDepth(if (person) CardKind.Cast else CardKind.Posters, RoundedCornerShape(8.dp))
             .background(Color(0xff373739)), contentAlignment = Alignment.Center) {
             Icon(if (person) Icons.Rounded.Person else Icons.Rounded.Theaters, null, tint = grey)
             if (image != null) AsyncImage(image, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop,
@@ -413,7 +414,7 @@ private fun WorkResult(result: SearchWork, library: Library, onOpen: OpenTitle, 
     val saved = library.isInLibrary(work.id)
     Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().actionSurface(corner, panel).clickable { onOpen(work, bounds.value) }.padding(16.dp),
         verticalAlignment = Alignment.Bottom) {
-        Poster(work, Modifier.width(90.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(9.dp)).posterBounds(bounds), RoundedCornerShape(9.dp))
+        Poster(work, Modifier.posterThumbnail(90).posterBounds(bounds))
         Column(Modifier.weight(1f).padding(start = 10.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Icon(if (work.series) Icons.Rounded.LiveTv else Icons.Rounded.Theaters, null, Modifier.size(18.dp), tint = tint)

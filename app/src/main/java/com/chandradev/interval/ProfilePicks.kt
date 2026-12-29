@@ -32,8 +32,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.layer.drawLayer
 
-private val spotShape = RoundedCornerShape(10.dp)
-
 @Composable
 internal fun ShapedMe(library: Library, select: (Int) -> Unit) {
     val slots = library.spots.map { id -> library.find(id)?.takeIf { library.canFeature(it) } }
@@ -58,16 +56,16 @@ internal fun ShapedMe(library: Library, select: (Int) -> Unit) {
             drawLayer(layer)
         }.background(pageColor), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             repeat(3) { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(library.posterGap)) {
                     repeat(3) { col ->
                         val index = row * 3 + col
                         val title = slots[index]
-                        Column(Modifier.weight(1f).clip(spotShape).clickable(role = Role.Button) { select(index) }
+                        Column(Modifier.weight(1f).clickable(role = Role.Button) { select(index) }
                             .semantics { contentDescription = "Spot ${index + 1}, ${title?.name ?: "Add a Movie"}" }) {
                             Crossfade(targetState = title, animationSpec = tween(if (library.reduceMotion) 0 else 250),
                                 label = "Featured movie") { movie ->
-                                Box(Modifier.fillMaxWidth().aspectRatio(.71f).clip(spotShape)) {
-                                    if (movie == null) PlaceholderSpot() else Poster(movie, Modifier.fillMaxSize(), spotShape)
+                                Box(Modifier.fillMaxWidth().aspectRatio(library.posters.ratio).clip(library.posterShape)) {
+                                    if (movie == null) PlaceholderSpot() else Poster(movie, Modifier.fillMaxSize(), library.posterShape)
                                     Box(Modifier.padding(6.dp).size(24.dp).background(
                                         if (movie == null) Color(0xff343437) else movieColor, CircleShape),
                                         contentAlignment = Alignment.Center) {
@@ -76,7 +74,7 @@ internal fun ShapedMe(library: Library, select: (Int) -> Unit) {
                                     }
                                 }
                             }
-                            Text(title?.name ?: "Add a Movie", Modifier.padding(top = 6.dp).fillMaxWidth(),
+                            if (title == null || !library.posters.hideLabels) Text(title?.name ?: "Add a Movie", Modifier.padding(top = 6.dp).fillMaxWidth(),
                                 color = if (title == null) Color(0xff797980) else pageText,
                                 textAlign = if (title == null) TextAlign.Center else TextAlign.Start,
                                 fontSize = 12.sp, lineHeight = 14.sp, minLines = 2, maxLines = 2,
@@ -159,17 +157,17 @@ internal fun SpotPicker(index: Int, library: Library, close: () -> Unit) {
         if (sorted.isEmpty()) Box(Modifier.fillMaxWidth().weight(1f).padding(32.dp), contentAlignment = Alignment.Center) {
             Text(if (candidates.isEmpty()) "Save a movie to your library, mark it watched and give it a like or a heart to add it here."
                 else "No matching movies.", color = muted, textAlign = TextAlign.Center, lineHeight = 21.sp)
-        } else LazyVerticalGrid(GridCells.Fixed(3), Modifier.weight(1f).fillMaxWidth(), state = state,
+        } else LazyVerticalGrid(GridCells.Fixed(library.posterColumns), Modifier.weight(1f).fillMaxWidth(), state = state,
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            verticalArrangement = Arrangement.spacedBy(16.dp), horizontalArrangement = Arrangement.spacedBy(library.posterGap)) {
             items(sorted, key = { it.id }) { movie ->
                 val assigned = library.spots.indexOf(movie.id)
-                Column(Modifier.clip(spotShape).clickable(enabled = assigned < 0) {
+                Column(Modifier.clickable(enabled = assigned < 0) {
                     library.place(index, movie)
                     close()
                 }.graphicsLayer { alpha = if (assigned < 0) 1f else .30f }) {
-                    Box(Modifier.fillMaxWidth().aspectRatio(.71f).clip(spotShape)) {
-                        Poster(movie, Modifier.fillMaxSize(), spotShape)
+                    Box(Modifier.fillMaxWidth().aspectRatio(library.posters.ratio).clip(library.posterShape)) {
+                        Poster(movie, Modifier.fillMaxSize(), library.posterShape)
                         if (assigned >= 0) {
                             Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
                                 Color.Black.copy(.15f), Color.Black.copy(.82f)))))
@@ -177,7 +175,7 @@ internal fun SpotPicker(index: Int, library: Library, close: () -> Unit) {
                                 fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
-                    Text(movie.name, Modifier.padding(top = 5.dp, start = 3.dp), fontSize = 12.sp, lineHeight = 14.sp,
+                    if (!library.posters.hideLabels) Text(movie.name, Modifier.padding(top = 5.dp, start = 3.dp), fontSize = 12.sp, lineHeight = 14.sp,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }

@@ -66,7 +66,7 @@ internal fun ContinueCard(item: ContinueItem, library: Library, open: OpenTitle,
     }
     Box(modifier) {
         val shape = RoundedCornerShape(14.dp)
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(shape).coverBorder(shape)
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(shape).coverBorder(shape).cardDepth(CardKind.Continue, shape)
             .background(ink).posterBounds(bounds)
             .combinedClickable(onClick = { launch() }, onLongClick = { menu = true },
                 onLongClickLabel = "Manage " + title.name)) {

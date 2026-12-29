@@ -19,20 +19,18 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
 
 internal val lavender = Color(0xffcdbbff)
 
 @Composable
 internal fun MovieGrid(titles: List<Title>, library: Library, lift: PosterLift, onOpen: OpenTitle,
     header: (@Composable ColumnScope.() -> Unit)? = null, footer: (@Composable () -> Unit)? = null) {
-    val columns = library.posterSize.columns
+    val columns = library.posterColumns
     val rowWidth = library.posterWidth * columns + library.posterGap * (columns - 1)
     val pairs = remember(titles, columns) { titles.chunked(columns) }
     val list = rememberLazyListState()
@@ -65,22 +63,24 @@ internal fun MovieGrid(titles: List<Title>, library: Library, lift: PosterLift, 
 private fun MovieCard(
     title: Title, library: Library, lift: PosterLift, onOpen: OpenTitle, modifier: Modifier
 ) {
+    val compact = library.posters.hideLabels || library.posterWidth <= 104.dp
+    val frame = RoundedCornerShape(library.posterRadius.coerceAtMost(19).dp)
     val source = remember(title.id) { mutableStateOf(Rect.Zero) }
     val saved by remember(library, title.id) { derivedStateOf { library.isInLibrary(title.id) } }
     val tracked = library.find(title.id) ?: title
     val progress = library.progress(tracked)
     Column(
         modifier.then(if (library.reduceMotion) Modifier else Modifier.liftable(title.id, lift))
-            .clip(library.posterShape).background(if (LocalContentColor.current == Color.White) Color.Transparent else cardColor)
-            .glass(library.posterShape)
+            .then(if (library.posters.hideLabels) Modifier.clip(library.posterShape) else Modifier
+                .clip(frame).background(if (LocalContentColor.current == Color.White) Color.Transparent else cardColor)
+                .glass(frame))
             .clickable(onClickLabel = "View details") {
                 if (lift.card == null) onOpen(title, source.value)
             }
     ) {
         Box {
-            Poster(title, Modifier.fillMaxWidth().aspectRatio(2f / 3f).posterBounds(source),
-                RoundedCornerShape(topStart = library.posterRadius.dp, topEnd = library.posterRadius.dp))
-            if (library.posterSize == PosterSize.Small) {
+            Poster(title, Modifier.fillMaxWidth().aspectRatio(library.posters.ratio).posterBounds(source))
+            if (compact) {
                 Bookmark(title, saved, library, lift, Modifier.align(Alignment.TopEnd).padding(5.dp)
                     .size(32.dp).glass(pill, Color.Black.copy(.45f)))
             }
@@ -90,20 +90,20 @@ private fun MovieCard(
                     tint = Color(0xff8ce1c6))
             }
         }
-        Column(Modifier.padding(horizontal = 9.dp, vertical = 10.dp)) {
+        if (!library.posters.hideLabels) Column(Modifier.padding(horizontal = 9.dp, vertical = 10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(title.name, fontWeight = FontWeight.SemiBold, maxLines = 2, lineHeight = 19.sp,
                     fontSize = 16.sp, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (library.posterSize != PosterSize.Small) {
+                if (!compact) {
                     Bookmark(title, saved, library, lift, Modifier.size(30.dp).glass(pill))
                 }
             }
             Spacer(Modifier.height(6.dp))
             val date = if (progress.watched) library.shelfDate(tracked) else null
-            val separateDate = date != null && library.posterSize == PosterSize.Small && library.showScores && title.facts.score != null
+            val separateDate = date != null && compact && library.showScores && title.facts.score != null
             if (separateDate) Text(date.orEmpty(), fontSize = 12.sp, lineHeight = 16.sp)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (library.posterSize != PosterSize.Small || !library.showScores || title.facts.score == null) {
+                if (!compact || !library.showScores || title.facts.score == null) {
                     val color = when {
                         title.listing?.upcoming == true -> lavender
                         LocalContentColor.current == Color.White -> muted
@@ -118,13 +118,13 @@ private fun MovieCard(
                     Text(it, fontSize = 12.sp, color = LocalContentColor.current)
                 }
             }
-            if (tracked.series && tracked.facts.episodes.isNotEmpty() && progress.regularCount > 0 && !progress.watched) {
-                Box(Modifier.padding(top = 7.dp).fillMaxWidth().height(3.dp).clip(pill)
-                    .background(Color.White.copy(.12f))) {
-                    Box(Modifier.fillMaxHeight()
-                        .fillMaxWidth(progress.regularCount.toFloat() / tracked.facts.episodes.size)
-                        .background(lavender))
-                }
+        }
+        if (tracked.series && tracked.facts.episodes.isNotEmpty() && progress.regularCount > 0 && !progress.watched) {
+            Box(Modifier.padding(horizontal = 9.dp).padding(bottom = 7.dp).fillMaxWidth().height(3.dp).clip(pill)
+                .background(Color.White.copy(.12f))) {
+                Box(Modifier.fillMaxHeight()
+                    .fillMaxWidth((progress.regularCount.toFloat() / tracked.facts.episodes.size).coerceIn(0f, 1f))
+                    .background(lavender))
             }
         }
     }
@@ -149,12 +149,4 @@ internal fun Title.caption(progress: Progress): String = when {
     series -> "$year · ${facts.seasons.size} ${if (facts.seasons.size == 1) "season" else "seasons"}"
     year <= 0 -> genre
     else -> "$year · $genre"
-}
-
-@Composable
-internal fun Poster(title: Title, modifier: Modifier, borderShape: Shape = RectangleShape) {
-    Box(modifier.coverBorder(borderShape).background(Color(0xff25252a)), contentAlignment = Alignment.Center) {
-        Icon(Icons.Rounded.Theaters, null, tint = muted)
-        AsyncImage(title.posterUrl, null, modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop)
-    }
 }

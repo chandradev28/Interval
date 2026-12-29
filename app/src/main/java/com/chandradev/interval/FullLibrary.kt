@@ -22,7 +22,6 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -31,7 +30,6 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
-import coil3.compose.AsyncImage
 import kotlinx.coroutines.*
 
 internal enum class LibraryShelf(val label: String, val icon: ImageVector) {
@@ -144,9 +142,9 @@ internal fun FullLibraryPage(library: Library, open: OpenTitle) {
                     else -> "No items on this shelf."
                 }, Modifier.padding(vertical = 24.dp), color = pageMuted)
             } else key(shelf, tab, term) {
-                LazyVerticalGrid(columns = GridCells.Fixed(2), modifier = Modifier.pullReturn(library.reduceMotion),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(bottom = 110.dp)) {
+                LazyVerticalGrid(columns = GridCells.Fixed(library.posterColumns), modifier = Modifier.pullReturn(library.reduceMotion),
+                    horizontalArrangement = Arrangement.spacedBy(library.posterGap),
+                    verticalArrangement = Arrangement.spacedBy(library.posterGap + 6.dp), contentPadding = PaddingValues(bottom = 110.dp)) {
                     items(results, key = { it.title.id }) { entry -> LibraryPoster(entry, library, open) }
                 }
             }
@@ -271,7 +269,7 @@ private fun LibraryPoster(entry: LibraryEntry, library: Library, open: OpenTitle
     val title = entry.title
     val bounds = remember { mutableStateOf(Rect.Zero) }
     var menu by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(8.dp)
+    val shape = library.posterShape
     val date = if (library.misc.completionDates && entry.status == LibraryShelf.Watched)
         library.progress(title).date else null
     var removing by remember(title.id) { mutableStateOf(false) }
@@ -285,9 +283,8 @@ private fun LibraryPoster(entry: LibraryEntry, library: Library, open: OpenTitle
     Column(Modifier.fillMaxWidth().scale(scale).combinedClickable(
         onClick = { open(title, bounds.value) }, onLongClick = removeMenu,
         onLongClickLabel = "Manage " + title.name)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).posterBounds(bounds)
-            .clip(shape).background(cardColor).coverBorder(shape)) {
-            AsyncImage(title.posterUrl, title.name, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+        Box(Modifier.fillMaxWidth().aspectRatio(library.posters.ratio).posterBounds(bounds)) {
+            Poster(title, Modifier.matchParentSize(), shape)
             Box {
                 Box(Modifier.size(38.dp).combinedClickable(role = Role.Button, onClick = { menu = true },
                     onLongClick = removeMenu, onLongClickLabel = "Manage " + title.name).padding(3.dp)) {
@@ -303,9 +300,9 @@ private fun LibraryPoster(entry: LibraryEntry, library: Library, open: OpenTitle
                 LibraryStatusMenu(title, library, menu, { menu = false })
             }
         }
-        Text(title.name, Modifier.padding(top = 4.dp), fontSize = 13.sp, lineHeight = 16.sp,
+        if (!library.posters.hideLabels) Text(title.name, Modifier.padding(top = 4.dp), fontSize = 13.sp, lineHeight = 16.sp,
             fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         val subtitle = date ?: title.releaseDay()?.shortDay() ?: title.year.takeIf { it > 0 }?.toString()
-        if (subtitle != null) Text(subtitle, fontSize = 12.sp, lineHeight = 17.sp, color = pageMuted)
+        if (!library.posters.hideLabels && subtitle != null) Text(subtitle, fontSize = 12.sp, lineHeight = 17.sp, color = pageMuted)
     }
 }

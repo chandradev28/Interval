@@ -354,7 +354,7 @@ private fun ActivityCard(event: ProfileEvent, modifier: Modifier, onOpen: OpenTi
         Icon(if (work.series) Icons.Rounded.LiveTv else Icons.Rounded.Theaters, null,
             Modifier.align(Alignment.TopEnd).size(78.dp).graphicsLayer { rotationZ = -37f }, tint = Color.White.copy(.055f))
         Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Poster(work, Modifier.size(72.dp, 108.dp).clip(RoundedCornerShape(8.dp)).posterBounds(rect), RoundedCornerShape(8.dp))
+            Poster(work, Modifier.posterThumbnail(72).posterBounds(rect))
             Column {
                 Text(event.action, color = muted, fontSize = 12.sp)
                 Text(work.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 3,

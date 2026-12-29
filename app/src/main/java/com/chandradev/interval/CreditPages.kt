@@ -167,15 +167,15 @@ private fun CreditsPage(profileId: String, name: String, image: String?, summary
                 item { ProfilePortrait(name, image, facts, summary, studio) }
                 if (known.isNotEmpty()) item {
                     Heading("Known For")
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(library.posterGap)) {
                         items(known, key = { it.title.id }) { work ->
                             val bounds = remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
-                            Column(Modifier.width(140.dp).clickable { onWork(work.title, bounds.value) }) {
-                                Poster(work.title, Modifier.fillMaxWidth().aspectRatio(2f / 3f).posterBounds(bounds).clip(RoundedCornerShape(10.dp)), RoundedCornerShape(10.dp))
-                                Text(work.title.name, Modifier.padding(top = 5.dp), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (!studio) Text(if (work.acting.isNotBlank()) "as ${work.acting}" else work.crew,
+                            Column(Modifier.width(library.posterWidth).clickable { onWork(work.title, bounds.value) }) {
+                                Poster(work.title, Modifier.fillMaxWidth().aspectRatio(library.posters.ratio).posterBounds(bounds))
+                                if (!library.posters.hideLabels) Text(work.title.name, Modifier.padding(top = 5.dp), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (!library.posters.hideLabels && !studio) Text(if (work.acting.isNotBlank()) "as ${work.acting}" else work.crew,
                                     color = dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                library.shelfDate(work.title)?.let { Text(it, color = dim, fontSize = 12.sp) }
+                                if (!library.posters.hideLabels) library.shelfDate(work.title)?.let { Text(it, color = dim, fontSize = 12.sp) }
                             }
                         }
                     }
@@ -259,6 +259,7 @@ private fun ProfilePortrait(name: String, image: String?, facts: List<Pair<Strin
     val longDate = DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.ENGLISH)
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.width(180.dp).aspectRatio(if (studio) 1.45f else 2f/3f).clip(RoundedCornerShape(16.dp))
+            .then(if (studio) Modifier else Modifier.cardDepth(CardKind.Cast, RoundedCornerShape(16.dp)))
             .background(if (studio) Color.White else ink), contentAlignment = Alignment.Center) {
             if (image == null) Text(name.take(1), color = if (studio) ink else Color.White, fontSize = 60.sp)
             else AsyncImage(image, name, Modifier.fillMaxSize().padding(if (studio) 18.dp else 0.dp),
@@ -302,7 +303,7 @@ private fun CreditRow(work: Credit, library: Library, studio: Boolean, crew: Boo
     val bounds = remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     Row(Modifier.fillMaxWidth().clickable { onWork(title, bounds.value) }.padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Poster(title, Modifier.width(80.dp).aspectRatio(2f/3f).posterBounds(bounds).clip(RoundedCornerShape(8.dp)), RoundedCornerShape(8.dp))
+        Poster(title, Modifier.posterThumbnail(80).posterBounds(bounds))
         Column(Modifier.weight(1f)) {
             Text(if (title.series) "TV SHOW" else "MOVIE", color = title.accent(), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             Text(title.name, Modifier.padding(vertical = 3.dp), fontWeight = FontWeight.Medium, fontSize = 15.sp,

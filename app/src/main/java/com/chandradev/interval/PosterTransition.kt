@@ -95,7 +95,7 @@ internal fun AnimatedVisibilityScope.DetailMotion(
                 translationY = frame.y
                 clip = progress < 1f
                 if (clip) {
-                    val radius = (corner.dp.toPx() + 12.dp.toPx() * progress) * (1f - progress) / frame.scale
+                    val radius = (minOf(corner.dp.toPx(), minOf(origin.width, origin.height) / 2f) + 12.dp.toPx() * progress) * (1f - progress) / frame.scale
                     shape = GenericShape { area, _ ->
                         addRoundRect(RoundRect(Rect(frame.insetX, frame.insetY,
                             area.width - frame.insetX, area.height - frame.insetY), CornerRadius(radius)))
@@ -112,7 +112,7 @@ internal fun AnimatedVisibilityScope.DetailMotion(
             }
             CompositionLocalProvider(LocalDetailProgress provides reveal) { content() }
             // Keep the thumbnail over the first frames while detail artwork decodes.
-            if (anchored && title != null && origin.height > origin.width &&
+            if (anchored && title != null && (origin.height > origin.width || library.posters.landscape) &&
                 remember { derivedStateOf { amount.value < .55f } }.value) {
                 Poster(title, Modifier.align(Alignment.Center).fillMaxWidth()
                     .aspectRatio(origin.width / origin.height).graphicsLayer {

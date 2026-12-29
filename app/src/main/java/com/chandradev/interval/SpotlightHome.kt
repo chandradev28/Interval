@@ -110,14 +110,9 @@ internal fun SpotlightHome(library: Library, lift: PosterLift, onOpen: OpenTitle
                     }
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         val titles = data.titles.filterNot { library.hideWatched && it.id in library.watched }
-                        val fraction = when (library.posterSize) {
-                            PosterSize.Small -> .26f
-                            PosterSize.Medium -> .31f
-                            PosterSize.Large -> .345f
-                        }
-                        val width = minOf(maxWidth, 530.dp) * fraction
+                        val width = minOf(library.posterWidth, maxWidth - 32.dp)
                         if (titles.isEmpty()) {
-                            Box(Modifier.fillMaxWidth().height(width * 1.5f), contentAlignment = Alignment.Center) {
+                            Box(Modifier.fillMaxWidth().height(width / library.posters.ratio), contentAlignment = Alignment.Center) {
                                 when {
                                     data.loading -> CircularProgressIndicator(Modifier.size(24.dp), color = sun)
                                     data.message != null -> GlassButton(data::retry) { Text("Retry · ${shelf.label}") }
@@ -125,16 +120,15 @@ internal fun SpotlightHome(library: Library, lift: PosterLift, onOpen: OpenTitle
                                 }
                             }
                         } else LazyRow(contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            horizontalArrangement = Arrangement.spacedBy(library.posterGap)) {
                             itemsIndexed(titles, key = { _, t -> t.id }) { i, title ->
                                 val bounds = remember(title.id) { mutableStateOf(Rect.Zero) }
                                 val drag = if (library.reduceMotion) Modifier else Modifier.liftable("${shelf.name}-${title.id}", lift)
-                                Box(Modifier.width(width).aspectRatio(2f / 3f).posterBounds(bounds).then(drag)
-                                    .clip(RoundedCornerShape(library.posterRadius.coerceIn(0, 10).dp))
+                                Box(Modifier.width(width).aspectRatio(library.posters.ratio).posterBounds(bounds).then(drag)
+                                    .clip(library.posterShape)
                                     .semantics { contentDescription = title.name }
                                     .clickable { if (lift.card == null) onOpen(title, bounds.value) }) {
-                                    Poster(title, Modifier.fillMaxSize(), RoundedCornerShape(library.posterRadius.coerceIn(0, 10).dp))
-                                    if (title.poster.isBlank()) Text(title.name, Modifier.align(Alignment.BottomStart).padding(8.dp), fontSize = 13.sp)
+                                    Poster(title, Modifier.fillMaxSize(), library.posterShape)
                                     if (shelf == HomeShelf.Films || shelf == HomeShelf.Series) {
                                         Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Black.copy(.48f), .25f to Color.Transparent)))
                                         Text("${i+1}", Modifier.padding(start = 8.dp, top = 3.dp), fontWeight = FontWeight.Bold,

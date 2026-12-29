@@ -154,12 +154,11 @@ private fun CollectionRow(title: Title, library: Library, lift: PosterLift, onOp
     val saved = library.isInLibrary(title.id)
     val drag = if (library.reduceMotion) Modifier else Modifier.liftable("part-${title.id}", lift)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
-        val coverWidth = minOf(120.dp, maxWidth * .366f)
+        val coverWidth = minOf(library.posterWidth, maxWidth * if (library.posters.landscape) .46f else .366f)
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button) {
             if (lift.card == null) onOpen(title, bounds.value)
         }, verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Poster(title, Modifier.width(coverWidth).aspectRatio(.69f).posterBounds(bounds)
-                .then(drag).clip(RoundedCornerShape(8.dp)), RoundedCornerShape(8.dp))
+            Poster(title, Modifier.width(coverWidth).aspectRatio(library.posters.ratio).posterBounds(bounds).then(drag))
             Column(Modifier.weight(1f)) {
                 Text(title.name, fontWeight = FontWeight.Medium, fontSize = 17.sp, color = Color.White,
                     lineHeight = 22.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)

@@ -147,7 +147,7 @@ internal fun StatisticsPage(library: Library, onOpen: OpenTitle) {
                         }
                     }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (title != null) Poster(title, Modifier.size(40.dp, 60.dp).clip(RoundedCornerShape(6.dp)))
+                        if (title != null) Poster(title, Modifier.posterThumbnail(40))
                         Column(Modifier.weight(1f)) {
                             Text(event.label, fontWeight = FontWeight.Medium)
                             Text(label, color = if (event.series) showColor else movieColor, fontSize = 14.sp)

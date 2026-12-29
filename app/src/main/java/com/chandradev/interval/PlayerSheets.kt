@@ -138,7 +138,9 @@ internal fun PlayerEpisodes(media: PlaybackInfo, autoplay: Boolean, toggleAuto: 
     dismiss: () -> Unit, choose: (EpisodeId) -> Unit) {
     val context = LocalContext.current
     val api = remember { Connections(context.applicationContext) }
-    val hide = context.getSharedPreferences("library", 0).getBoolean("hide-unwatched-stills", false)
+    val prefs = context.getSharedPreferences("library", 0)
+    val hide = prefs.getBoolean("hide-unwatched-stills", false)
+    val depth = remember(prefs) { PosterStyle.read(prefs).depth }
     var season by remember { mutableIntStateOf(media.season) }
     LazyRow(state = rememberLazyListState(media.seasons.indexOf(season).coerceAtLeast(0)),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -162,7 +164,8 @@ internal fun PlayerEpisodes(media: PlaybackInfo, autoplay: Boolean, toggleAuto: 
                 val data = rows?.optJSONObject((index+1).toString())
                 val still = data?.text("image")?.takeUnless { hide && episode.key !in media.watched }
                 PlayerCard(current, { if (current) dismiss() else choose(episode) }) {
-                    Box(Modifier.fillMaxWidth(.30f).aspectRatio(1.48f).clip(RoundedCornerShape(10.dp)).background(Color.Black)) {
+                    Box(Modifier.fillMaxWidth(.30f).aspectRatio(1.48f).clip(RoundedCornerShape(10.dp))
+                        .cardDepth(CardKind.Episodes, RoundedCornerShape(10.dp), depth).background(Color.Black)) {
                         AsyncImage(still ?: media.backdrop, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                         Text("S$season E" + (index+1), Modifier.align(Alignment.BottomStart).padding(5.dp)
                             .background(Color.Black.copy(.75f), pill).padding(horizontal = 7.dp), fontSize = 12.sp)

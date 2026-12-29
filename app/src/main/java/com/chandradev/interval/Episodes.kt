@@ -99,7 +99,7 @@ internal fun EpisodeList(title: Title, progress: Progress, tvdb: Enrichment?, gu
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 var failed by remember(item.poster) { mutableStateOf(false) }
                 AsyncImage(if (failed) title.posterUrl else item.poster ?: title.posterUrl, item.name,
-                    Modifier.size(70.dp, 105.dp).clip(RoundedCornerShape(10.dp)).coverBorder(RoundedCornerShape(10.dp)).background(ink.copy(.35f)),
+                    Modifier.size(70.dp, 105.dp).clip(RoundedCornerShape(10.dp)).coverBorder(RoundedCornerShape(10.dp)).cardDepth(CardKind.Posters, RoundedCornerShape(10.dp)).background(ink.copy(.35f)),
                     contentScale = ContentScale.Crop, onError = { failed = true })
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -148,7 +148,7 @@ private fun EpisodeRow(id: EpisodeId, title: Title, first: JSONObject?, second: 
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         var failed by remember(image) { mutableStateOf(false) }
         val fallback = title.facts.backdrop ?: title.posterUrl
-        Box(Modifier.fillMaxWidth(.395f).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).coverBorder(RoundedCornerShape(6.dp))
+        Box(Modifier.fillMaxWidth(.395f).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).coverBorder(RoundedCornerShape(6.dp)).cardDepth(CardKind.Episodes, RoundedCornerShape(6.dp))
             .background(ink.copy(.45f))) {
             key(image) {
                 AsyncImage(if (failed) fallback else image ?: fallback, "Episode ${id.number} watched",

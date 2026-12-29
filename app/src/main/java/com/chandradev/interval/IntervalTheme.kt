@@ -52,7 +52,7 @@ internal fun IntervalTheme(library: Library, content: @Composable () -> Unit) {
     val colors = if (night) darkColorScheme(primary = bright, background = ink, surface = ink, onSurface = Color.White)
         else lightColorScheme(primary = deep, background = Color(0xfff3f3f8), surface = Color.White)
     CompositionLocalProvider(LocalLiquidGlass provides library.misc.liquid,
-        LocalCoverBorders provides library.misc.coverBorders, LocalNight provides night, LocalAccent provides bright, LocalMediaColors provides selection) {
+        LocalPosterStyle provides library.posters, LocalCoverBorders provides library.misc.coverBorders, LocalNight provides night, LocalAccent provides bright, LocalMediaColors provides selection) {
         MaterialTheme(colorScheme = colors, content = content)
     }
 }

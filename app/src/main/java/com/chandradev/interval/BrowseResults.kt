@@ -68,7 +68,9 @@ internal fun BrowseResults(base: BrowseQuery, name: String, library: Library, li
     var rating by rememberSaveable { mutableIntStateOf(0) }
     var mature by rememberSaveable { mutableStateOf(false) }
     var hideWatched by rememberSaveable { mutableStateOf(false) }
-    var columns by rememberSaveable { mutableIntStateOf(3) }
+    val defaultColumns = library.posterColumns
+    var gridOverride by rememberSaveable { mutableIntStateOf(0) }
+    val columns = gridOverride.takeIf { it > 0 } ?: defaultColumns
     val query = base.copy(type = type.takeIf { it in types } ?: types.first(), sort = sort, ascending = ascending, rating = rating, mature = mature)
     val brandKey = "${base.kind}/${base.id}"
     val brand = base.kind == Directory.Network || base.kind == Directory.Studio
@@ -124,21 +126,21 @@ internal fun BrowseResults(base: BrowseQuery, name: String, library: Library, li
             }
         }
         item("controls") {
-            BrowseControls(query, types, columns, hideWatched, { type = it }, { order, direction ->
+            BrowseControls(query, types, gridOverride, hideWatched, { type = it }, { order, direction ->
                 sort = order
                 ascending = direction
-            }, { columns = it }, { rating = it }, { mature = it }, { hideWatched = it })
+            }, { gridOverride = it }, { rating = it }, { mature = it }, { hideWatched = it })
         }
         items(rows, key = { it.first().id }) { row ->
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = library.posterGap),
+                horizontalArrangement = Arrangement.spacedBy(library.posterGap)) {
                 row.forEach { title ->
                     key(title.id) {
                         val bounds = remember { mutableStateOf(Rect.Zero) }
-                        Poster(title, Modifier.weight(1f).aspectRatio(2f / 3f)
+                        Poster(title, Modifier.weight(1f).aspectRatio(library.posters.ratio)
                             .posterBounds(bounds).then(if (library.reduceMotion) Modifier else Modifier.liftable(title.id, lift))
-                            .clip(RoundedCornerShape(8.dp)).semantics { contentDescription = title.name }
-                            .clickable { if (lift.card == null) onOpen(title, bounds.value) }, RoundedCornerShape(8.dp))
+                            .clip(library.posterShape).semantics { contentDescription = title.name }
+                            .clickable { if (lift.card == null) onOpen(title, bounds.value) })
                     }
                 }
                 repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
@@ -222,12 +224,12 @@ private fun BrowseControls(
             MenuChoice("Include mature", query.mature, Icons.Rounded.Visibility) { setMature(!query.mature) }
             MenuChoice("Reset filters", false, Icons.Rounded.Refresh) { setRating(0); setUnseen(false); setMature(false); close() }
         }
-        MenuAnchor(menu == BrowseMenu.Size, 3, close, {
+        MenuAnchor(menu == BrowseMenu.Size, 5, close, {
             ControlPill("Grid size", { menu = BrowseMenu.Size }) {
                 Icon(gridIcon(columns), null, Modifier.size(16.dp), tint = sun)
             }
         }) {
-            listOf(4 to "Compact Grid", 3 to "Medium Grid", 2 to "Large Grid").forEach { (count, label) ->
+            listOf(0 to "Poster Card Style", 4 to "Compact Grid", 3 to "Medium Grid", 2 to "Large Grid", 1 to "Single Column").forEach { (count, label) ->
                 MenuChoice(label, columns == count, gridIcon(count)) { setSize(count); close() }
             }
         }
