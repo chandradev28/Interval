@@ -90,7 +90,7 @@ internal fun <T : Any> loadExtra(path: String, parse: (JSONObject) -> T): T? {
 
 @Composable
 internal fun FranchisePage(collection: MovieCollection, library: Library, back: () -> Unit,
-    navigate: (Section) -> Unit, onWork: (Title) -> Unit) {
+    navigate: (Section) -> Unit, onWork: OpenTitle) {
     val dock = remember { DockScroll() }
     val dockArt = rememberDockBackdrop()
     val lift = rememberPosterLift()
@@ -98,7 +98,7 @@ internal fun FranchisePage(collection: MovieCollection, library: Library, back: 
         Box(Modifier.fillMaxSize().dockSource(dockArt)) {
             CompositionLocalProvider(LocalDockScroll provides dock) {
                 CollectionDetail(CollectionSource(movieId = collection.id), library, lift,
-                    { work, _ -> onWork(work) }, back, collection)
+                    onWork, back, collection)
             }
         }
         IntervalDock(dock, library, navigate, pageLabel = "Library", backdrop = dockArt)

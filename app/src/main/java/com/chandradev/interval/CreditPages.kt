@@ -40,7 +40,7 @@ private val control = Color(0xf5202022)
 
 @Composable
 internal fun PersonPage(person: Actor, library: Library, back: () -> Unit, navigate: (Section) -> Unit,
-    onWork: (Title) -> Unit) {
+    onWork: OpenTitle) {
     Surface(Modifier.fillMaxSize(), color = Color.Black, contentColor = Color.White) {
         Column {
             val info = loadExtra("person/${person.id}?append_to_response=combined_credits") { biography(it, person) }
@@ -54,7 +54,7 @@ internal fun PersonPage(person: Actor, library: Library, back: () -> Unit, navig
 
 @Composable
 internal fun StudioPage(studio: Studio, initialShows: Boolean, library: Library, back: () -> Unit,
-    navigate: (Section) -> Unit, onWork: (Title) -> Unit) {
+    navigate: (Section) -> Unit, onWork: OpenTitle) {
     Surface(Modifier.fillMaxSize(), color = Color.Black, contentColor = Color.White) {
         Column {
             val id = studio.id ?: loadExtra("search/company?query=${encoded(studio.name)}") {
@@ -109,7 +109,7 @@ internal fun creditSections(credits: List<Credit>, query: String, type: Int, ord
 @Composable
 private fun CreditsPage(profileId: String, name: String, image: String?, summary: String?,
     facts: List<Pair<String,String>>, allCredits: List<Credit>, library: Library, back: () -> Unit,
-    navigate: (Section) -> Unit, onWork: (Title) -> Unit, initialCrew: Boolean, loading: Boolean,
+    navigate: (Section) -> Unit, onWork: OpenTitle, initialCrew: Boolean, loading: Boolean,
     studio: Boolean = false, pages: List<Results> = emptyList()) {
     val credits = allCredits.filter { it.title.series in library.content.kinds }
     val dock = remember { DockScroll() }
@@ -161,7 +161,7 @@ private fun CreditsPage(profileId: String, name: String, image: String?, summary
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                 0f to Color.Black.copy(.36f), .38f to Color.Black.copy(.50f), .95f to Color.Black)))
         }
-        LazyColumn(Modifier.fillMaxSize().dockSource(dockArt), state = list,
+        LazyColumn(Modifier.fillMaxSize().pullReturn(library.reduceMotion).dockSource(dockArt), state = list,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = inset + 66.dp, bottom = 134.dp)) {
             if (!searching) {
                 item { ProfilePortrait(name, image, facts, summary, studio) }
@@ -169,8 +169,9 @@ private fun CreditsPage(profileId: String, name: String, image: String?, summary
                     Heading("Known For")
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
                         items(known, key = { it.title.id }) { work ->
-                            Column(Modifier.width(140.dp).clickable { onWork(work.title) }) {
-                                Poster(work.title, Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)), RoundedCornerShape(10.dp))
+                            val bounds = remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+                            Column(Modifier.width(140.dp).clickable { onWork(work.title, bounds.value) }) {
+                                Poster(work.title, Modifier.fillMaxWidth().aspectRatio(2f / 3f).posterBounds(bounds).clip(RoundedCornerShape(10.dp)), RoundedCornerShape(10.dp))
                                 Text(work.title.name, Modifier.padding(top = 5.dp), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 if (!studio) Text(if (work.acting.isNotBlank()) "as ${work.acting}" else work.crew,
                                     color = dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -294,13 +295,14 @@ private fun ProfilePortrait(name: String, image: String?, facts: List<Pair<Strin
 }
 
 @Composable
-private fun CreditRow(work: Credit, library: Library, studio: Boolean, crew: Boolean, onWork: (Title) -> Unit) {
+private fun CreditRow(work: Credit, library: Library, studio: Boolean, crew: Boolean, onWork: OpenTitle) {
     val title = work.title
     var picker by remember(title.id) { mutableStateOf(false) }
     val saved = library.isInLibrary(title.id)
-    Row(Modifier.fillMaxWidth().clickable { onWork(title) }.padding(vertical = 8.dp),
+    val bounds = remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    Row(Modifier.fillMaxWidth().clickable { onWork(title, bounds.value) }.padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Poster(title, Modifier.width(80.dp).aspectRatio(2f/3f).clip(RoundedCornerShape(8.dp)), RoundedCornerShape(8.dp))
+        Poster(title, Modifier.width(80.dp).aspectRatio(2f/3f).posterBounds(bounds).clip(RoundedCornerShape(8.dp)), RoundedCornerShape(8.dp))
         Column(Modifier.weight(1f)) {
             Text(if (title.series) "TV SHOW" else "MOVIE", color = title.accent(), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             Text(title.name, Modifier.padding(vertical = 3.dp), fontWeight = FontWeight.Medium, fontSize = 15.sp,

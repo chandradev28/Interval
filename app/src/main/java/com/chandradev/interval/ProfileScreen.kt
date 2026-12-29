@@ -73,7 +73,7 @@ internal fun ProfilePage(library: Library, clock: ForegroundClock, onOpen: OpenT
     var spot by rememberSaveable { mutableIntStateOf(-1) }
     var monthOpen by rememberSaveable { mutableStateOf(false) }
     val recent = summary.events
-    LazyColumn(Modifier.fillMaxSize().background(pageColor), state = list,
+    LazyColumn(Modifier.fillMaxSize().background(pageColor).pullReturn(library.reduceMotion, sun.copy(.46f)), state = list,
         contentPadding = PaddingValues(bottom = 185.dp)) {
         item("identity") {
             ProfileIdentity(library, summary, today, { monthOpen = true }) { activity = it }

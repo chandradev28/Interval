@@ -83,7 +83,7 @@ internal fun SpotlightHome(library: Library, lift: PosterLift, onOpen: OpenTitle
         rankedPicks(candidates, taste, library.watched + library.disliked)
     } else emptyList()
     val features = remember(picks) { spotlightTitles(picks.getOrNull(0).orEmpty(), picks.getOrNull(1).orEmpty()) }
-    LazyColumn(Modifier.fillMaxSize().background(pageColor), state = list,
+    LazyColumn(Modifier.fillMaxSize().background(pageColor).pullReturn(library.reduceMotion), state = list,
         contentPadding = PaddingValues(bottom = 186.dp)) {
         if (personal) item(Tile.Personal.name) {
             if (features.isNotEmpty()) HeroCarousel(features, library.reduceMotion, onOpen, spotlight = true)

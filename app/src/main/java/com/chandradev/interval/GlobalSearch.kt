@@ -3,6 +3,11 @@ package com.chandradev.interval
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -49,19 +54,29 @@ private fun Modifier.searchSurface() = actionSurface(pill, Color(0xff212123))
 
 @Composable
 internal fun SearchPage(library: Library, background: DockBackdrop?, back: () -> Unit, onOpen: OpenTitle,
-    detail: (DetailPage) -> Unit) {
+    active: Boolean, detail: (DetailPage, Rect) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var editing by rememberSaveable { mutableStateOf(true) }
     val dock = LocalDockScroll.current
     val focus = LocalFocusManager.current
     val term = query.trim()
     val suggestions = matchingSearches(library.recentSearches, term)
-    val duration = if (library.reduceMotion) 0 else 245
+    val duration = if (library.reduceMotion) 0 else 265
+    var closing by remember { mutableStateOf(false) }
+    val leave: () -> Unit = { focus.clearFocus(); closing = true }
+    val results = remember { MutableTransitionState(false) }
+    results.targetState = term.isNotEmpty() && !closing
     val entry = remember { MutableTransitionState(false) }
-    entry.targetState = editing
+    entry.targetState = editing && !closing
+    LaunchedEffect(closing) {
+        if (closing) {
+            snapshotFlow { entry.isIdle && !entry.currentState && results.isIdle && !results.currentState }.first { it }
+            back()
+        }
+    }
     val finish: () -> Unit = {
         focus.clearFocus()
-        if (term.isEmpty()) back() else {
+        if (term.isEmpty()) leave() else {
             library.updateSearch(term)
             editing = false
         }
@@ -70,58 +85,71 @@ internal fun SearchPage(library: Library, background: DockBackdrop?, back: () ->
         dock.editSearch = { editing = true }
         onDispose { dock.editSearch = null }
     }
-    SideEffect { dock.searchActive = editing }
-    BackHandler(enabled = editing) { if (term.isEmpty()) back() else finish() }
+    SideEffect { dock.searchActive = editing && !closing }
+    BackHandler(enabled = active) { if (!editing || term.isEmpty()) leave() else finish() }
+    // Anchor the editor to the search shortcut, then let IME insets lift it with the keyboard.
     // Block touches to the page underneath without resizing its artwork for the IME.
     Box(Modifier.fillMaxSize().pointerInput(Unit) {
         awaitPointerEventScope { while (true) awaitPointerEvent() }
     }) {
         val searchArt = if (term.isEmpty()) background else rememberDockBackdrop()
-        if (term.isNotEmpty()) {
+        AnimatedVisibility(visibleState = results, enter = fadeIn(tween(duration * 2 / 3)),
+            exit = fadeOut(tween(duration / 2))) {
+            var lastTerm by remember { mutableStateOf(term) }
+            if (term.isNotEmpty()) SideEffect { lastTerm = term }
             Box(Modifier.fillMaxSize().background(pageColor).dockSource(searchArt).imePadding()) {
-                SearchResults(term, library, editing, back, finish, { title, bounds ->
+                SearchResults(term.ifEmpty { lastTerm }, library, editing, leave, finish, { title, bounds ->
                     finish()
                     onOpen(title, bounds)
-                }, { page ->
+                }, { page, origin ->
                     finish()
-                    detail(page)
+                    detail(page, origin)
                 })
             }
         }
-        AnimatedVisibility(visibleState = entry, modifier = Modifier.align(Alignment.BottomCenter).imePadding(),
-            enter = fadeIn(tween(duration)) + slideInVertically(tween(duration)) { it / 2 } +
-                scaleIn(tween(duration), initialScale = .86f, transformOrigin = TransformOrigin(.94f, .8f)),
-            exit = fadeOut(tween(duration / 2)) + slideOutVertically(tween(duration / 2)) { it / 3 }) {
+        AnimatedVisibility(visibleState = entry, modifier = Modifier.align(Alignment.BottomCenter)
+            .widthIn(max = 480.dp),
+            enter = fadeIn(tween(duration / 2)), exit = fadeOut(tween(duration * 2 / 3))) {
+            val expand = transition.animateFloat(transitionSpec = {
+                tween(if (targetState == EnterExitState.Visible) duration else duration * 2 / 3,
+                    easing = FastOutSlowInEasing)
+            }, label = "Expand search from shortcut") { if (it == EnterExitState.Visible) 1f else 0f }
             CompositionLocalProvider(LocalGlassSource provides searchArt) {
-                Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)) {
-                    AnimatedVisibility(suggestions.isNotEmpty(),
-                        enter = fadeIn(tween(duration, duration / 2)) + slideInVertically(tween(duration)) { it / 3 },
-                        exit = fadeOut(tween(duration / 2))) {
-                        LazyRow(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(suggestions, key = { it }) { previous ->
-                                Row(Modifier.searchSurface(), verticalAlignment = Alignment.CenterVertically) {
-                                    Row(Modifier.clickable {
-                                        query = previous
-                                        library.updateSearch(previous)
-                                        focus.clearFocus()
-                                        editing = false
-                                    }.padding(start = 12.dp, top = 9.dp, bottom = 9.dp),
-                                        verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Rounded.History, null, Modifier.size(16.dp), tint = grey)
-                                        Text(previous, Modifier.padding(start = 6.dp).widthIn(max = 150.dp), color = Color.White,
-                                            maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+                BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                    val dockSize = dockDiameter(maxWidth)
+                    // IME animates its own insets. Keep the editor above either the dock or the IME.
+                    val anchor = WindowInsets.navigationBars.add(WindowInsets(bottom = dockSize + 10.dp))
+                    Column(Modifier.fillMaxWidth().windowInsetsPadding(anchor.union(WindowInsets.ime)
+                        .only(WindowInsetsSides.Bottom)).padding(bottom = 10.dp)) {
+                        AnimatedVisibility(suggestions.isNotEmpty(),
+                            enter = fadeIn(tween(duration, duration / 2)) + slideInVertically(tween(duration)) { it / 3 },
+                            exit = fadeOut(tween(duration / 2))) {
+                            LazyRow(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(suggestions, key = { it }) { previous ->
+                                    Row(Modifier.searchSurface(), verticalAlignment = Alignment.CenterVertically) {
+                                        Row(Modifier.clickable {
+                                            query = previous
+                                            library.updateSearch(previous)
+                                            focus.clearFocus()
+                                            editing = false
+                                        }.padding(start = 12.dp, top = 9.dp, bottom = 9.dp),
+                                            verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Rounded.History, null, Modifier.size(16.dp), tint = grey)
+                                            Text(previous, Modifier.padding(start = 6.dp).widthIn(max = 150.dp), color = Color.White,
+                                                maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+                                        }
+                                        Icon(Icons.Rounded.Close, "Remove $previous", Modifier.clickable {
+                                            library.updateSearch(previous, remove = true)
+                                        }.padding(10.dp).size(16.dp), tint = muted)
                                     }
-                                    Icon(Icons.Rounded.Close, "Remove $previous", Modifier.clickable {
-                                        library.updateSearch(previous, remove = true)
-                                    }.padding(10.dp).size(16.dp), tint = muted)
                                 }
                             }
                         }
+                        SearchEditor(query, library.misc.quickKeyboard, { query = it }, finish, {
+                            focus.clearFocus()
+                            if (term.isEmpty()) leave() else editing = false
+                        }, reveal = expand, reduceMotion = library.reduceMotion)
                     }
-                    SearchEditor(query, library.misc.quickKeyboard, { query = it }, finish, {
-                        focus.clearFocus()
-                        if (term.isEmpty()) back() else editing = false
-                    })
                 }
             }
         }
@@ -129,7 +157,8 @@ internal fun SearchPage(library: Library, background: DockBackdrop?, back: () ->
 }
 
 @Composable
-internal fun SearchEditor(query: String, autoFocus: Boolean, change: (String) -> Unit, submit: () -> Unit, close: () -> Unit, inLibrary: Boolean = false) {
+internal fun SearchEditor(query: String, autoFocus: Boolean, change: (String) -> Unit, submit: () -> Unit,
+    close: () -> Unit, inLibrary: Boolean = false, reveal: State<Float>? = null, reduceMotion: Boolean = false) {
     val requester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val window = LocalWindowInfo.current
@@ -143,14 +172,28 @@ internal fun SearchEditor(query: String, autoFocus: Boolean, change: (String) ->
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        BasicTextField(query, change, Modifier.weight(1f).focusRequester(requester).searchSurface()
+        BasicTextField(query, change, Modifier.weight(1f).focusRequester(requester).graphicsLayer {
+            // Keep the editor and its cursor at their final size while the pill unfolds from the right.
+            val progress = reveal?.value ?: 1f
+            clip = progress < 1f
+            if (clip) {
+                shape = androidx.compose.foundation.shape.GenericShape { area, _ ->
+                    val radius = area.height / 2f
+                    val left = (area.width - area.height).coerceAtLeast(0f) * (1f - progress)
+                    addRoundRect(androidx.compose.ui.geometry.RoundRect(
+                        Rect(left, 0f, area.width, area.height), androidx.compose.ui.geometry.CornerRadius(radius)))
+                }
+            }
+        }.searchSurface()
             .heightIn(min = if (inLibrary) 44.dp else 50.dp).padding(horizontal = if (inLibrary) 12.dp else 20.dp),
             singleLine = true, cursorBrush = SolidColor(sun),
             textStyle = TextStyle(color = Color.White, fontFamily = outfit, fontSize = 16.sp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { submit() }),
             decorationBox = { input ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.graphicsLayer {
+                    alpha = (((reveal?.value ?: 1f) - .48f) / .52f).coerceIn(0f, 1f)
+                }, verticalAlignment = Alignment.CenterVertically) {
                     if (inLibrary) {
                         Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = Color.White)
                         Spacer(Modifier.width(7.dp))
@@ -160,9 +203,18 @@ internal fun SearchEditor(query: String, autoFocus: Boolean, change: (String) ->
                             color = Color(0xff96969b), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         input()
                     }
+                    AnimatedVisibility(query.isNotEmpty(),
+                        enter = if (reduceMotion) EnterTransition.None else fadeIn() + scaleIn(),
+                        exit = if (reduceMotion) ExitTransition.None else fadeOut() + scaleOut()) {
+                        IconButton({ change(""); requester.requestFocus(); keyboard?.show() }, Modifier.size(32.dp)) {
+                            Icon(Icons.Rounded.Cancel, "Clear search", Modifier.size(18.dp), tint = muted)
+                        }
+                    }
                 }
             })
-        SearchClose(Modifier.size(if (inLibrary) 44.dp else 50.dp), if (inLibrary) sun else Color.White, close)
+        SearchClose(Modifier.size(if (inLibrary) 44.dp else 50.dp).graphicsLayer {
+            rotationZ = -45f * (1f - (reveal?.value ?: 1f))
+        }, if (inLibrary) sun else Color.White, close)
     }
 }
 
@@ -176,7 +228,7 @@ private fun SearchClose(modifier: Modifier, tint: Color, close: () -> Unit) {
 
 @Composable
 private fun SearchResults(term: String, library: Library, editing: Boolean, back: () -> Unit,
-    submit: () -> Unit, onOpen: OpenTitle, detail: (DetailPage) -> Unit) {
+    submit: () -> Unit, onOpen: OpenTitle, detail: (DetailPage, Rect) -> Unit) {
     var picked by rememberSaveable { mutableIntStateOf(0) }
     val tabs = library.content.tabs
     val tab = picked.takeIf { it in tabs } ?: 0
@@ -208,8 +260,11 @@ private fun SearchResults(term: String, library: Library, editing: Boolean, back
     val batches = listOfNotNull(people, franchises, titles)
     val list = key(term, tab) { rememberLazyListState() }
     val scrolling = list.isScrollInProgress
+    val motion = !library.reduceMotion
+    val loading = batches.any { it.loading }
+    val placeholders = loading && matches.isEmpty()
     LaunchedEffect(scrolling) { if (editing && scrolling) submit() }
-    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), state = list,
+    LazyColumn(Modifier.fillMaxSize().statusBarsPadding().pullReturn(!motion), state = list,
         contentPadding = PaddingValues(top = 4.dp, bottom = if (editing) 94.dp else 178.dp)) {
         item("controls") {
             SearchClose(Modifier.padding(start = 16.dp).size(44.dp), sun, back)
@@ -234,7 +289,7 @@ private fun SearchResults(term: String, library: Library, editing: Boolean, back
         if (cast.isNotEmpty()) item("people") {
             ResultRail("Cast & Crew", term, cast, people, { "person-${it.actor.id}" }) { person ->
                 ResultHighlight(person.actor.photo, person.actor.role.orEmpty().uppercase(), person.actor.name,
-                    person.known.filter { it.title.series in library.content.kinds }.joinToString(", ") { it.title.name }, true) { detail(DetailPage.Person(person.actor)) }
+                    person.known.filter { it.title.series in library.content.kinds }.joinToString(", ") { it.title.name }, true) { detail(DetailPage.Person(person.actor), it) }
             }
         }
         if (collections.isNotEmpty()) item("collections") {
@@ -245,15 +300,21 @@ private fun SearchResults(term: String, library: Library, editing: Boolean, back
                             val source = CollectionSource(movieId = hit.collection.id)
                             rememberCollection(source).info?.let { CollectionProgress(it.titles, library, movieColor) }
                         }
-                    }) { detail(DetailPage.Franchise(hit.collection)) }
+                    }) { detail(DetailPage.Franchise(hit.collection), it) }
             }
         }
         if (!online) item { Text("Searching your library", Modifier.padding(16.dp), color = grey) }
         items(matches, key = { "work-${it.title.id}" }) { result ->
-            WorkResult(result, library, onOpen) { library.updateSearch(term) }
+            Box(if (motion) Modifier.animateItem(fadeInSpec = tween(210), placementSpec = tween(240)) else Modifier) {
+                WorkResult(result, library, onOpen) { library.updateSearch(term) }
+            }
         }
         if (titles != null && titles.more && titles.error == null && !titles.loading) item("next") { NextPage(titles) }
-        if (batches.any { it.loading }) item {
+        if (placeholders) item("loading-cards") {
+            Box(if (motion) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = tween(130)) else Modifier) {
+                SearchPlaceholders(motion)
+            }
+        } else if (loading) item {
             Box(Modifier.fillMaxWidth().padding(22.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(24.dp), color = sun, strokeWidth = 2.dp)
             }
@@ -263,6 +324,31 @@ private fun SearchResults(term: String, library: Library, editing: Boolean, back
             }.padding(16.dp), color = sun)
         } else if (matches.isEmpty() && cast.isEmpty() && collections.isEmpty() && titles?.more != true) item {
             Text("No matches for “$term”", Modifier.padding(20.dp), color = grey)
+        }
+    }
+}
+
+@Composable
+private fun SearchPlaceholders(motion: Boolean) {
+    val entry = remember { MutableTransitionState(!motion).apply { targetState = true } }
+    AnimatedVisibility(visibleState = entry, enter = fadeIn(tween(225, 130)) +
+        slideInVertically(tween(310, 110)) { it / 6 }) {
+        val pulse = if (motion) rememberInfiniteTransition(label = "Searching").animateFloat(
+            .45f, .88f, infiniteRepeatable(tween(760), RepeatMode.Reverse), label = "Result skeleton") else null
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            .graphicsLayer { alpha = pulse?.value ?: 1f }, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            repeat(3) {
+                Row(Modifier.fillMaxWidth().background(cardColor, corner).padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val fill = pageText.copy(.12f)
+                    Box(Modifier.width(80.dp).aspectRatio(2f / 3f).background(fill, RoundedCornerShape(7.dp)))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        for (width in listOf(.33f, .75f, 1f, .56f)) {
+                            Box(Modifier.fillMaxWidth(width).height(10.dp).background(fill, pill))
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -294,8 +380,10 @@ private fun <T> ResultRail(label: String, term: String, entries: List<T>, batch:
 
 @Composable
 private fun ResultHighlight(image: String?, type: String, name: String, description: String,
-    person: Boolean, footer: @Composable () -> Unit = {}, action: () -> Unit) {
-    Row(Modifier.width(278.dp).heightIn(min = if (person) 108.dp else 130.dp).actionSurface(corner, panel).clickable(onClick = action).padding(16.dp),
+    person: Boolean, footer: @Composable () -> Unit = {}, action: (Rect) -> Unit) {
+    val origin = remember { mutableStateOf(Rect.Zero) }
+    Row(Modifier.width(278.dp).heightIn(min = if (person) 108.dp else 130.dp)
+        .posterBounds(origin).actionSurface(corner, panel).clickable { action(origin.value) }.padding(16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(if (person) 70.dp else 54.dp, if (person) 70.dp else 82.dp)
             .clip(RoundedCornerShape(8.dp)).then(if (person) Modifier else Modifier.coverBorder(RoundedCornerShape(8.dp)))

@@ -1,7 +1,9 @@
 package com.chandradev.interval
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.*
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
@@ -46,40 +48,53 @@ internal fun Details(title: Title, library: Library, dismiss: () -> Unit, naviga
     DetailStack(DetailPage.Work(title), library, dismiss, navigate)
 }
 
+private class DetailEntry(val page: DetailPage, val origin: Rect, val depth: Int, val token: Int)
+
 @Composable
 internal fun DetailStack(initial: DetailPage, library: Library, dismiss: () -> Unit, navigate: (Section) -> Unit) {
-    val history = remember(initial) { mutableStateListOf(initial) }
+    val history = remember(initial) { mutableStateListOf(DetailEntry(initial, Rect.Zero, 0, 0)) }
+    var token by remember { mutableIntStateOf(0) }
     val state = rememberSaveableStateHolder()
-    val index = history.lastIndex
-    val current = history[index]
-    // Ignore late clicks from a page that has already been replaced.
-    fun push(page: DetailPage) {
-        if (history.lastOrNull() === current && page != current) history.add(page)
-    }
-    val close: () -> Unit = {
-        if (history.lastOrNull() === current) {
-            if (index > 0) {
-                state.removeState(index)
-                history.removeAt(index)
-            } else dismiss()
+    val top = history.last()
+    fun pop(entry: DetailEntry) {
+        if (history.lastOrNull() !== entry) return
+        if (entry.depth == 0) dismiss() else {
+            state.removeState(entry.token)
+            history.removeAt(entry.depth)
         }
     }
-    BackHandler(index > 0) { close() }
-    val open: (Title) -> Unit = { next ->
-        val cached = library.find(next.id)?.takeIf { it.tmdbId == next.tmdbId }
-        push(DetailPage.Work(cached ?: next))
-    }
-    // Recreate the scroll, player and artwork layers even for Work -> Work.
-    key(index, current) {
-        state.SaveableStateProvider(index) {
-            when (current) {
-                is DetailPage.Work -> TitleDetails(current.title, library, close, navigate, open,
-                    person = { push(DetailPage.Person(it)) },
-                    studio = { push(DetailPage.Company(it, current.title.series)) },
-                    franchise = { push(DetailPage.Franchise(it)) })
-                is DetailPage.Franchise -> FranchisePage(current.collection, library, close, navigate, open)
-                is DetailPage.Person -> PersonPage(current.actor, library, close, navigate, open)
-                is DetailPage.Company -> StudioPage(current.studio, current.shows, library, close, navigate, open)
+    BackHandler(top.depth > 0) { pop(top) }
+    val stack = updateTransition(top, label = "Detail history")
+    stack.AnimatedContent(transitionSpec = {
+        // On back, reveal the restored page underneath the returning card.
+        (EnterTransition.None togetherWith ExitTransition.KeepUntilTransitionsFinished).apply {
+            targetContentZIndex = targetState.depth.toFloat()
+        }.using(null)
+    }, contentKey = { it.token }) { entry ->
+        val current = entry.page
+        fun push(page: DetailPage, origin: Rect = Rect.Zero) {
+            if (history.lastOrNull() === entry && page != current) {
+                history.add(DetailEntry(page, origin, entry.depth + 1, ++token))
+            }
+        }
+        val close = { pop(entry) }
+        val open: OpenTitle = { next, bounds ->
+            val cached = library.find(next.id)?.takeIf { it.tmdbId == next.tmdbId }
+            push(DetailPage.Work(cached ?: next), bounds)
+        }
+        val opening = remember { entry.depth > stack.currentState.depth }
+        val closing = entry.depth > top.depth
+        DetailMotion((current as? DetailPage.Work)?.title, entry.origin, library, opening, closing) {
+            state.SaveableStateProvider(entry.token) {
+                when (current) {
+                    is DetailPage.Work -> TitleDetails(current.title, library, close, navigate, open,
+                        person = { actor, origin -> push(DetailPage.Person(actor), origin) },
+                        studio = { push(DetailPage.Company(it, current.title.series)) },
+                        franchise = { collection, origin -> push(DetailPage.Franchise(collection), origin) })
+                    is DetailPage.Franchise -> FranchisePage(current.collection, library, close, navigate, open)
+                    is DetailPage.Person -> PersonPage(current.actor, library, close, navigate, open)
+                    is DetailPage.Company -> StudioPage(current.studio, current.shows, library, close, navigate, open)
+                }
             }
         }
     }
@@ -87,8 +102,8 @@ internal fun DetailStack(initial: DetailPage, library: Library, dismiss: () -> U
 
 @Composable
 private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
-    navigate: (Section) -> Unit, open: (Title) -> Unit, person: (Actor) -> Unit, studio: (Studio) -> Unit,
-    franchise: (MovieCollection) -> Unit) {
+    navigate: (Section) -> Unit, open: OpenTitle, person: (Actor, Rect) -> Unit, studio: (Studio) -> Unit,
+    franchise: (MovieCollection, Rect) -> Unit) {
     val live = rememberEnrichment(base, library.releaseRegion, library.contentLanguage)
     val tmdb = live.data[Provider.TMDB]
     val tvdb = live.data[Provider.TVDB]
@@ -183,7 +198,7 @@ private fun TitleDetails(base: Title, library: Library, dismiss: () -> Unit,
                                 startY = headerPx - 15.dp.toPx(), endY = headerPx + 18.dp.toPx()
                             ), blendMode = BlendMode.DstIn)
                         }
-                    }.verticalScroll(scroll), contentAlignment = Alignment.TopCenter) {
+                    }.pullReturn(library.reduceMotion).verticalScroll(scroll), contentAlignment = Alignment.TopCenter) {
                         Box(Modifier.fillMaxWidth().height(heroHeight)) {
                             HeroArt(title, art, art == guide?.portrait) {
                                 art = if (art != landscape) landscape else title.posterUrl

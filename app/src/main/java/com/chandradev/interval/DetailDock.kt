@@ -2,6 +2,11 @@ package com.chandradev.interval
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
@@ -38,6 +43,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal val sun: Color @Composable get() = LocalAccent.current
 internal val libraryShortcuts = listOf(Section.Watchlist, Section.Downloads, Section.Watched, Section.Favorites, Section.Calendar, Section.Explore)
+private val dockCurve = CubicBezierEasing(.23f, .84f, .24f, 1f)
+internal fun dockDiameter(width: Dp) = (width * .194f).coerceIn(54.dp, 72.dp)
 private val graphite = Color(0xff202020)
 
 @Composable
@@ -73,13 +80,17 @@ internal fun BoxScope.IntervalDock(
     LaunchedEffect(scroll) {
         for (event in scroll.movement) {
             compact = true
-            while (withTimeoutOrNull(480L) { scroll.movement.receive() } != null) {
+            while (withTimeoutOrNull(620L) { scroll.movement.receive() } != null) {
                 // Keep the dock compact through the last frame of a fling.
             }
             compact = false
         }
     }
-    if (keyboardOpen || (section == Section.Search && scroll.searchActive)) return
+    val editing = section == Section.Search && scroll.searchActive
+    val reduced = library.reduceMotion
+    val dockReveal = animateFloatAsState(if (keyboardOpen) 0f else 1f,
+        tween(if (reduced) 0 else if (keyboardOpen) 115 else 230, easing = dockCurve), label = "Keyboard dock")
+    if (keyboardOpen && dockReveal.value == 0f) return
     val scope = rememberCoroutineScope()
     val home: () -> Unit = {
         val list = scroll.homeList
@@ -130,17 +141,27 @@ internal fun BoxScope.IntervalDock(
     }
     val animatedCollapse by animateFloatAsState(
         if (compact && !menu && !library.misc.keepTabs) 1f else 0f,
-        animationSpec = tween(if (library.reduceMotion) 0 else if (compact) 440 else 560),
+        animationSpec = tween(if (reduced) 0 else if (compact) 295 else 380, easing = dockCurve),
         label = "Compact navigation"
     )
     val collapse = if (guide) 1f else animatedCollapse
-    BoxWithConstraints(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 9.dp)
+    val detailProgress = LocalDetailProgress.current
+    BoxWithConstraints(Modifier.align(Alignment.BottomCenter).graphicsLayer {
+        val reveal = dockReveal.value
+        alpha = reveal * (((detailProgress?.value ?: 1f) - .72f) / .28f).coerceIn(0f, 1f)
+        translationY = (1f - reveal) * 24.dp.toPx()
+    }.navigationBarsPadding().padding(bottom = 9.dp)
         .widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = if (guide) 28.dp else 20.dp)) {
-        val diameter = if (guide) 48.dp else (maxWidth * .194f).coerceIn(54.dp, 72.dp)
+        val diameter = if (guide) 48.dp else dockDiameter(maxWidth)
         val fullWidth = maxWidth - diameter - 8.dp
         val button = diameter * .79f
-        if (showSearch && collapse < .5f) Box(Modifier.align(Alignment.TopEnd)
-            .graphicsLayer { alpha = 1f - collapse * 2f }.padding(end = (diameter - button) / 2)
+        if (showSearch && !editing && collapse < .82f) Box(Modifier.align(Alignment.TopEnd)
+            .graphicsLayer {
+                alpha = (1f - collapse / .82f).coerceIn(0f, 1f)
+                scaleX = 1f - collapse * .34f
+                scaleY = scaleX
+                translationY = collapse * button.toPx() * .72f
+            }.padding(end = (diameter - button) / 2)
             .size(button).dockSurface().clickable(role = Role.Button, onClick = search),
             contentAlignment = Alignment.Center) {
             DockGlass(backdrop)
@@ -156,30 +177,59 @@ internal fun BoxScope.IntervalDock(
             Box(Modifier.width(lerp(fullWidth, diameter, collapse)).height(diameter).dockSurface(),
                 contentAlignment = Alignment.CenterStart) {
                 DockGlass(backdrop)
-                if (collapse < .5f) {
-                    Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true).width(fullWidth)
-                        .graphicsLayer { alpha = 1f - collapse * 2f }
-                        .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        DockItem("Home", action = home)
-                        Box(Modifier.weight(1f)) {
-                            Row {
-                                DockItem("Library", active = section == Section.FullLibrary) {
-                                    if (section == Section.FullLibrary) menu = true else navigate(Section.FullLibrary)
+                val selected = when (section) {
+                    Section.Home -> 0
+                    Section.FullLibrary -> 1
+                    Section.Statistics -> 2
+                    Section.Profile -> 3
+                    else -> if (section != null && section in libraryShortcuts) 1 else -1
+                }
+                if (collapse < .78f) {
+                    val tabWidth = (fullWidth - 20.dp) / 4.26f
+                    val tabIndex = remember { mutableIntStateOf(selected.coerceAtLeast(0)) }
+                    SideEffect { if (selected >= 0) tabIndex.intValue = selected }
+                    val offset by animateFloatAsState(when (tabIndex.intValue) {
+                        1 -> 1f; 2 -> 2f; 3 -> 3.22f; else -> 0f
+                    }, tween(if (reduced) 0 else 280, easing = dockCurve), label = "Selected tab position")
+                    val span by animateFloatAsState(when (tabIndex.intValue) {
+                        2 -> 1.22f; 3 -> 1.04f; else -> 1f
+                    }, tween(if (reduced) 0 else 250), label = "Selected tab width")
+                    val highlight by animateFloatAsState(if (selected < 0) 0f else 1f,
+                        tween(if (reduced) 0 else 170), label = "Tab highlight")
+                    Box(Modifier.wrapContentWidth(Alignment.Start, unbounded = true).width(fullWidth)
+                        .fillMaxHeight().graphicsLayer {
+                            alpha = (1f - collapse / .78f).coerceIn(0f, 1f)
+                            transformOrigin = TransformOrigin(0f, .5f)
+                            scaleX = 1f - collapse * .36f
+                            scaleY = 1f - collapse * .22f
+                        }.padding(horizontal = 10.dp)) {
+                        Box(Modifier.offset(x = tabWidth * offset).width(tabWidth * span).fillMaxHeight()
+                            .padding(vertical = 3.dp).background(Color.Black.copy(.72f * highlight), pill))
+                        Row(Modifier.fillMaxSize()) {
+                            DockItem("Home", active = selected == 0, reduced = reduced, action = home)
+                            Box(Modifier.weight(1f)) {
+                                Row {
+                                    DockItem("Library", active = selected == 1, reduced = reduced) {
+                                        if (section == Section.FullLibrary) menu = true else navigate(Section.FullLibrary)
+                                    }
                                 }
+                                LibraryMenu(menu, { menu = false }, navigate)
                             }
-                            LibraryMenu(menu, { menu = false }, navigate)
+                            DockItem("Statistics", 1.22f, selected == 2, reduced) { navigate(Section.Statistics) }
+                            DockItem("Profile", 1.04f, selected == 3, reduced) { navigate(Section.Profile) }
                         }
-                        DockItem("Statistics", 1.22f, active = section == Section.Statistics) {
-                            navigate(Section.Statistics)
-                        }
-                        DockItem("Profile", 1.04f) { navigate(Section.Profile) }
                     }
-                } else {
-                    Box(Modifier.fillMaxSize().clickable(role = Role.Button, onClick = currentPage)
-                        .semantics { contentDescription = compactLabel }.graphicsLayer { alpha = collapse * 2f - 1f },
-                        contentAlignment = Alignment.Center) {
-                        if (compactIcon != null) Icon(compactIcon, null, Modifier.size(28.dp), tint = sun)
-                        else DockGlyph(compactLabel, if (guide) Color.White else sun)
+                }
+                if (collapse > .36f) {
+                    Box(Modifier.size(diameter).clickable(role = Role.Button, onClick = currentPage)
+                        .semantics { contentDescription = compactLabel }.graphicsLayer {
+                            alpha = ((collapse - .36f) / .64f).coerceIn(0f, 1f)
+                            scaleX = .68f + .32f * alpha
+                            scaleY = scaleX
+                        }, contentAlignment = Alignment.Center) {
+                        val tint = if (guide || section == Section.Spotlight) Color.White else sun
+                        if (compactIcon != null) Icon(compactIcon, null, Modifier.size(28.dp), tint = tint)
+                        else DockGlyph(compactLabel, tint)
                     }
                 }
             }
@@ -189,7 +239,9 @@ internal fun BoxScope.IntervalDock(
                 else navigate(Section.Spotlight)
             }.semantics { contentDescription = "Discover" }, contentAlignment = Alignment.Center) {
                 DockGlass(backdrop)
-                val goggles = if (section == Section.Statistics || section == Section.FullLibrary || collapse >= .5f && section != Section.Spotlight && !guide) Color.White else sun
+                val goggles by animateColorAsState(if (section == Section.Spotlight || section == null || guide ||
+                    section == Section.Directory || section == Section.Search) sun else Color.White,
+                    tween(if (reduced) 0 else 180), label = "Discover tint")
                 Canvas(Modifier.size(diameter * if (guide) .60f else .48f)) {
                     scale(size.width / 32f, pivot = Offset.Zero) {
                         for (x in listOf(7.5f, 24.5f)) {
@@ -229,10 +281,15 @@ private fun LibraryMenu(open: Boolean, close: () -> Unit, navigate: (Section) ->
 }
 
 @Composable
-private fun RowScope.DockItem(label: String, weight: Float = 1f, active: Boolean = false, action: () -> Unit) {
-    val tint = if (active) sun else Color.White
+private fun RowScope.DockItem(label: String, weight: Float = 1f, active: Boolean, reduced: Boolean, action: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pop by animateFloatAsState(if (pressed && !reduced) .86f else 1f,
+        tween(if (reduced) 0 else if (pressed) 85 else 205, easing = dockCurve), label = "Tab press")
+    val tint by animateColorAsState(if (active) sun else Color.White, tween(if (reduced) 0 else 155), label = "Tab color")
     Column(Modifier.weight(weight).fillMaxHeight().padding(vertical = 3.dp).clip(pill)
-        .background(if (active) Color.Black.copy(.72f) else Color.Transparent).clickable(role = Role.Button, onClick = action),
+        .graphicsLayer { scaleX = pop; scaleY = pop }
+        .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = action),
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         DockGlyph(label, tint)
         Text(label, color = tint, fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium,

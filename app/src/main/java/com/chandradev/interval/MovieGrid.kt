@@ -42,7 +42,7 @@ internal fun MovieGrid(titles: List<Title>, library: Library, lift: PosterLift, 
         onDispose { if (dock.homeList === list) dock.homeList = null }
     }
     LazyColumn(
-        Modifier.fillMaxSize(), state = list,
+        Modifier.fillMaxSize().pullReturn(library.reduceMotion), state = list,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 7.dp, bottom = 146.dp),
         verticalArrangement = Arrangement.spacedBy(library.posterGap + 6.dp)
     ) {

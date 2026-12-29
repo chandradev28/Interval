@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
@@ -87,6 +88,7 @@ private fun Interval(
     val searching = section == Section.Search
     val page = if (searching) searchFrom else section
     var searchDetail by remember { mutableStateOf<DetailPage?>(null) }
+    var searchOrigin by remember { mutableStateOf(Rect.Zero) }
     val dockScroll = remember(section) { DockScroll() }
     var beforeProfile by rememberSaveable { mutableStateOf(Section.Home) }
     var beforeShortcut by rememberSaveable { mutableStateOf(Section.Home) }
@@ -158,7 +160,14 @@ private fun Interval(
                         val background = if (searching) rememberDockBackdrop() else null
                         val behind = if (searching) Modifier.consumeWindowInsets(WindowInsets.ime)
                             .dockSource(background) else Modifier
-                        Box(if (settings || searching) behind.clearAndSetSemantics {} else behind) {
+                        val pageReveal = remember(page) { androidx.compose.animation.core.Animatable(if (library.reduceMotion) 1f else 0f) }
+                        LaunchedEffect(page, library.reduceMotion) {
+                            if (library.reduceMotion) pageReveal.snapTo(1f) else pageReveal.animateTo(1f, tween(225))
+                        }
+                        Box((if (settings || searching) behind.clearAndSetSemantics {} else behind).graphicsLayer {
+                            alpha = pageReveal.value
+                            translationY = 9.dp.toPx() * (1f - pageReveal.value)
+                        }) {
                             holder.SaveableStateProvider(page.name) {
                                 if (library.content.kinds.isEmpty() || (page == Section.Guide && true !in library.content.kinds)) {
                                     Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
@@ -187,7 +196,11 @@ private fun Interval(
                         }
                         if (searching) holder.SaveableStateProvider(Section.Search.name) {
                             CompositionLocalProvider(LocalContentColor provides pageText) {
-                                SearchPage(library, background, back, open) { searchDetail = it }
+                                SearchPage(library, background, back, open,
+                                    active = selected == null && searchDetail == null && !settings) { detail, card ->
+                                    searchOrigin = card
+                                    searchDetail = detail
+                                }
                             }
                         }
                     }
@@ -198,11 +211,14 @@ private fun Interval(
                     }
                 }
             }
-            searchDetail?.let { initial ->
-                DetailStack(initial, library, { searchDetail = null }, navigate)
-            }
-            if (!settings && selected == null && searchDetail == null) {
+            if (!settings) {
                 IntervalDock(dockScroll, library, navigate, section = section, showSearch = section != Section.FullLibrary && section != Section.Statistics, backdrop = dockArt)
+            }
+            AnimatedVisibility(searchDetail != null, enter = EnterTransition.None, exit = ExitTransition.None) {
+                val initial = remember { searchDetail }
+                if (initial != null) DetailMotion(null, searchOrigin, library) {
+                    DetailStack(initial, library, { searchDetail = null }, navigate)
+                }
             }
         }
     }

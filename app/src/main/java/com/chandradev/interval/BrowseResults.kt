@@ -94,7 +94,7 @@ internal fun BrowseResults(base: BrowseQuery, name: String, library: Library, li
     val watched = if (hideWatched) library.watched else emptySet()
     val visible = remember(titles, watched) { titles.filterNot { it.id in watched } }
     val rows = remember(visible, columns) { visible.chunked(columns) }
-    LazyColumn(Modifier.fillMaxSize().background(pageColor), state = list, contentPadding = PaddingValues(bottom = 180.dp)) {
+    LazyColumn(Modifier.fillMaxSize().background(pageColor).pullReturn(library.reduceMotion), state = list, contentPadding = PaddingValues(bottom = 180.dp)) {
         item("hero") {
             Box(Modifier.fillMaxWidth()) {
                 if (visible.isNotEmpty()) HeroCarousel(visible, library.reduceMotion, onOpen)

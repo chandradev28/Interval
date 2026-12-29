@@ -153,9 +153,14 @@ internal class Connections(context: Context) {
         }
     }
 
+    fun cachedDetails(provider: Provider, title: Title, market: String, language: String): Enrichment? {
+        val cached = cache[provider to "${title.id}-$market-$language"] ?: return null
+        return cached.second.takeIf { SystemClock.elapsedRealtime() < cached.first }
+    }
+
     suspend fun details(provider: Provider, title: Title, market: String, language: String = "en-US"): Enrichment {
         val key = provider to "${title.id}-$market-$language"
-        cache[key]?.let { (expires, value) -> if (SystemClock.elapsedRealtime() < expires) return value }
+        cachedDetails(provider, title, market, language)?.let { return it }
         val result = withContext(Dispatchers.IO) {
             ProviderApi.load(provider, credential(provider), title, market, language)
         }
@@ -180,7 +185,17 @@ internal class LiveDetails {
 @Composable
 internal fun rememberEnrichment(title: Title, market: String, language: String = "en-US"): LiveDetails {
     val connections = LocalConnections.current
-    val live = remember(title.id, market, language, connections.revision, connections.releaseCache.revision) { LiveDetails() }
+    // Restore the full scroll range before the first measure on return from a related title.
+    // Waiting even one frame can clamp a saved offset to the shorter loading layout.
+    val live = remember(title.id, market, language, connections.revision, connections.releaseCache.revision) {
+        LiveDetails().apply {
+            for (provider in Provider.entries) {
+                if (connections.enabled(provider)) {
+                    connections.cachedDetails(provider, title, market, language)?.let { data[provider] = it }
+                }
+            }
+        }
+    }
     val resolved = live.data[Provider.TMDB]?.title ?: title
     Provider.entries.forEach { provider ->
         if (provider != Provider.SERIESGRAPH && connections.enabled(provider) &&

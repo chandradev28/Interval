@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -194,7 +195,7 @@ private fun Caption(name: String, subtitle: String?) {
 }
 
 @Composable
-internal fun PeopleRail(guide: Guide, onPerson: (Actor) -> Unit) {
+internal fun PeopleRail(guide: Guide, onPerson: (Actor, Rect) -> Unit) {
     if (guide.cast.isEmpty() && guide.crew.isEmpty()) return
     var filter by rememberSaveable { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf(false) }
@@ -232,8 +233,9 @@ internal fun PeopleRail(guide: Guide, onPerson: (Actor) -> Unit) {
         key(filter) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(people) { actor ->
-                    Column(Modifier.width(width).clickable(enabled = actor.id != null) { onPerson(actor) }) {
-                        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(11.dp))
+                    val origin = remember { mutableStateOf(Rect.Zero) }
+                    Column(Modifier.width(width).clickable(enabled = actor.id != null) { onPerson(actor, origin.value) }) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).posterBounds(origin).clip(RoundedCornerShape(11.dp))
                             .background(Color.Black.copy(.27f)), contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.Person, null, Modifier.size(48.dp), tint = subtext)
                             actor.photo?.let { AsyncImage(it, actor.name, Modifier.fillMaxSize(),
@@ -271,13 +273,14 @@ internal fun TrailerRail(guide: Guide, play: (String) -> Unit) {
 }
 
 @Composable
-internal fun RelatedRail(titles: List<Title>, library: Library, onRelated: (Title) -> Unit) {
+internal fun RelatedRail(titles: List<Title>, library: Library, onRelated: OpenTitle) {
     if (titles.isEmpty()) return
     Heading("You Might Also Like")
     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         items(titles, key = { it.id }) { title ->
-            Column(Modifier.width(library.posterWidth).clickable { onRelated(title) }) {
-                Poster(title, Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(library.posterShape), library.posterShape)
+            val origin = remember { mutableStateOf(Rect.Zero) }
+            Column(Modifier.width(library.posterWidth).clickable { onRelated(title, origin.value) }) {
+                Poster(title, Modifier.fillMaxWidth().aspectRatio(2f / 3f).posterBounds(origin).clip(library.posterShape), library.posterShape)
                 Caption(title.name, library.shelfDate(title))
             }
         }
@@ -285,12 +288,13 @@ internal fun RelatedRail(titles: List<Title>, library: Library, onRelated: (Titl
 }
 
 @Composable
-internal fun FranchiseArt(collection: MovieCollection, current: Title, library: Library, onOpen: (MovieCollection) -> Unit) {
+internal fun FranchiseArt(collection: MovieCollection, current: Title, library: Library, onOpen: (MovieCollection, Rect) -> Unit) {
+    val origin = remember { mutableStateOf(Rect.Zero) }
     Heading("See Franchise Collection")
     val info = if (library.misc.collectionProgress) rememberCollection(CollectionSource(movieId = collection.id)).info else null
     var failed by remember(collection.id) { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(17.dp))
-        .coverBorder(RoundedCornerShape(17.dp)).background(ink).clickable { onOpen(collection) }) {
+    Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).posterBounds(origin).clip(RoundedCornerShape(17.dp))
+        .coverBorder(RoundedCornerShape(17.dp)).background(ink).clickable { onOpen(collection, origin.value) }) {
         val image = if (failed) current.posterUrl else collection.poster ?: collection.backdrop ?: current.posterUrl
         AsyncImage(image, collection.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
             onError = { failed = true })

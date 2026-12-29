@@ -88,7 +88,7 @@ internal fun WeeklyTvGuide(library: Library, onOpen: OpenTitle, settings: () -> 
         }
         GuideDates(days, day, library.reduceMotion) { epoch = it.toEpochDay() }
         val data = result
-        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 110.dp)) {
+        LazyColumn(Modifier.fillMaxSize().pullReturn(library.reduceMotion), state = list, contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 110.dp)) {
             data?.groups?.forEach { group ->
                 val source = group.source
                 val key = "${source.provider}/${source.id}"

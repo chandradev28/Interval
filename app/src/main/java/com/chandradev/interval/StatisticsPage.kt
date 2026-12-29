@@ -99,7 +99,7 @@ internal fun StatisticsPage(library: Library, onOpen: OpenTitle) {
                 }
                 if (sessions == null) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = accentText) }
-                } else LazyColumn(state = list, modifier = Modifier.fillMaxSize(),
+                } else LazyColumn(state = list, modifier = Modifier.fillMaxSize().pullReturn(library.reduceMotion),
                     verticalArrangement = Arrangement.spacedBy(28.dp),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 158.dp)) {
                     item("overview") {

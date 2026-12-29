@@ -135,7 +135,7 @@ internal fun TrackerHome(library: Library, navigate: (Section) -> Unit, onOpen: 
     }).sortedBy { it.day }
     Box(Modifier.fillMaxSize().background(pageColor)) {
         val homeArt = rememberDockBackdrop()
-        LazyColumn(Modifier.fillMaxSize().dockSource(homeArt), state = list, contentPadding = PaddingValues(bottom = 190.dp)) {
+        LazyColumn(Modifier.fillMaxSize().pullReturn(library.reduceMotion).dockSource(homeArt), state = list, contentPadding = PaddingValues(bottom = 190.dp)) {
             item {
                 if (covers.isNotEmpty()) HeroCarousel(covers, library.reduceMotion, onOpen)
                 else Box(Modifier.fillMaxWidth().height(260.dp).topGlow(), contentAlignment = Alignment.Center) {

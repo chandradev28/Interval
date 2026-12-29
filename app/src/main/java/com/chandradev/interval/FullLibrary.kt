@@ -1,6 +1,8 @@
 package com.chandradev.interval
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -110,8 +112,15 @@ internal fun FullLibraryPage(library: Library, open: OpenTitle) {
         Column(Modifier.fillMaxSize().background(pageColor).statusBarsPadding().imePadding()
             .padding(horizontal = 16.dp)) {
             Box(Modifier.fillMaxWidth().height(52.dp), contentAlignment = Alignment.Center) {
-                if (editing) SearchEditor(query, true, { query = it }, { focus.clearFocus() }, close, inLibrary = true)
-                else LibraryHeader(shelf, results.size, { shelf = it }, { editing = true })
+                AnimatedContent(editing, transitionSpec = {
+                    val ms = if (library.reduceMotion) 0 else 225
+                    (fadeIn(tween(ms)) + expandHorizontally(tween(ms), expandFrom = Alignment.End))
+                        .togetherWith(fadeOut(tween(ms / 2))).using(null)
+                }, label = "Library search") { editor ->
+                    if (editor) SearchEditor(query, true, { query = it }, { focus.clearFocus() }, close,
+                        inLibrary = true, reduceMotion = library.reduceMotion)
+                    else LibraryHeader(shelf, results.size, { shelf = it }, { editing = true })
+                }
             }
             LazyRow(Modifier.padding(top = 9.dp, bottom = 3.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(tabs) { index ->
@@ -135,7 +144,8 @@ internal fun FullLibraryPage(library: Library, open: OpenTitle) {
                     else -> "No items on this shelf."
                 }, Modifier.padding(vertical = 24.dp), color = pageMuted)
             } else key(shelf, tab, term) {
-                LazyVerticalGrid(columns = GridCells.Fixed(2), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                LazyVerticalGrid(columns = GridCells.Fixed(2), modifier = Modifier.pullReturn(library.reduceMotion),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(bottom = 110.dp)) {
                     items(results, key = { it.title.id }) { entry -> LibraryPoster(entry, library, open) }
                 }
