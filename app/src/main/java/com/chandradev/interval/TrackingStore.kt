@@ -5,6 +5,7 @@ import android.util.AtomicFile
 import androidx.compose.runtime.*
 import androidx.work.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
@@ -41,6 +42,8 @@ internal class TrackingStore private constructor(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val locks = Tracker.entries.associateWith { Mutex() }
     private val sessions = mutableMapOf<Tracker, Job>()
+    private val callbacks = mutableMapOf<Tracker, Channel<String>>()
+    val browserUrls = mutableStateMapOf<Tracker, String>()
     private val refreshing = mutableMapOf<Tracker, Job>()
     private val sources = mutableStateMapOf<Tracker, TrackSnapshot>()
     private val options = mutableStateMapOf<String, Boolean>()
@@ -122,6 +125,7 @@ internal class TrackingStore private constructor(private val context: Context) {
         prefs.edit().putBoolean("private", value).apply()
         if (value) {
             sessions.values.toList().forEach { it.cancel() }
+            scope.launch(Dispatchers.IO) { Tracker.entries.forEach { vault.erase(pendingKey(it)) } }
             refreshing.values.toList().forEach { it.cancel() }
             WorkManager.getInstance(context).cancelUniqueWork(WORK)
         } else refresh(true)
@@ -138,20 +142,15 @@ internal class TrackingStore private constructor(private val context: Context) {
         prefs.edit().putString("log", log.joinToString("\n")).apply()
     }
 
-    fun connect(p: Tracker, client: String, secret: String) {
-        if (privacy || p in accounts || busy[p] == true) return
-        if (!client.matches(Regex("[A-Za-z0-9._-]{4,256}")) || p == Tracker.Trakt && secret.isBlank()) {
-            messages[p] = "Enter the registered app credentials."
-            return
-        }
-        sessions[p] = scope.launch {
-            busy[p] = true
-            messages.remove(p)
-            try {
-                val config = JSONObject().put("client", client).put("secret", secret)
-                val api = TrackingApi(p, config)
+    private fun pendingKey(p: Tracker) = "tracking-login-${p.name}"
+
+    fun connect(p: Tracker, openBrowser: (String) -> Unit) {
+        if (p.clientId.isBlank() || privacy || p in accounts || busy[p] == true) return
+        startSession(p) { api ->
+            if (p == Tracker.Mdb) {
                 val link = withContext(Dispatchers.IO) { api.begin() }
                 links[p] = link
+                openBrowser(link.url)
                 var interval = link.interval
                 while (true) {
                     delay(interval * 1000L)
@@ -163,6 +162,63 @@ internal class TrackingStore private constructor(private val context: Context) {
                         interval += 5
                     }
                 }
+            } else {
+                val login = BrowserLogin(p, p.clientId, p.redirect)
+                val channel = Channel<String>(Channel.CONFLATED)
+                callbacks[p] = channel
+                // Persist only in the vault so Android can reclaim the app while the browser is open.
+                withContext(Dispatchers.IO) { vault.store(pendingKey(p), Credential(login.encode())) }
+                val url = login.authorizeUrl()
+                browserUrls[p] = url
+                openBrowser(url)
+                val fields = withTimeoutOrNull(15 * 60_000L) {
+                    var result: JSONObject? = null
+                    while (result == null) result = login.exchangeFields(channel.receive())
+                    result
+                } ?: throw TrackFailure("Sign-in expired. Connect again.")
+                browserUrls.remove(p)
+                withContext(Dispatchers.IO) {
+                    vault.erase(pendingKey(p))
+                    api.exchange(fields)
+                }
+            }
+        }
+    }
+
+    fun receive(p: Tracker, callback: String) {
+        if (privacy || p == Tracker.Mdb || p.clientId.isBlank() || p in accounts) return
+        callbacks[p]?.let { it.trySend(callback); return }
+        if (busy[p] == true) return
+        // Cold start after Android killed the original browser session.
+        scope.launch {
+            val login = withContext(Dispatchers.IO) {
+                runCatching { BrowserLogin.decode(vault.load(pendingKey(p)).key) }.getOrNull()
+            } ?: return@launch
+            if (busy[p] == true || p in accounts || privacy || login.client != p.clientId ||
+                login.provider != p || login.redirect != p.redirect) return@launch
+            val fields = try { login.exchangeFields(callback) } catch (e: TrackFailure) {
+                note(p, e.reason)
+                withContext(Dispatchers.IO) { vault.erase(pendingKey(p)) }
+                return@launch
+            } ?: return@launch
+            startSession(p) { api ->
+                withContext(Dispatchers.IO) {
+                    vault.erase(pendingKey(p))
+                    api.exchange(fields)
+                }
+            }
+        }
+    }
+
+    private fun startSession(p: Tracker, authorize: suspend (TrackingApi) -> Unit) {
+        busy[p] = true
+        messages.remove(p)
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val config = JSONObject().put("client", p.clientId)
+                val api = TrackingApi(p, config)
+                authorize(api)
+                links.remove(p)
                 val (name, image) = withContext(Dispatchers.IO) { api.account() }
                 val id = UUID.randomUUID().toString()
                 withContext(Dispatchers.IO) { vault.store(p.trackKey(id), Credential(config.toString())) }
@@ -172,9 +228,18 @@ internal class TrackingStore private constructor(private val context: Context) {
                 note(p, "Connected")
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { note(p, e.userMessage()) }
-            finally { links.remove(p); busy.remove(p); sessions.remove(p) }
+            finally {
+                callbacks.remove(p)?.close()
+                browserUrls.remove(p)
+                links.remove(p)
+                withContext(NonCancellable + Dispatchers.IO) { vault.erase(pendingKey(p)) }
+                busy.remove(p)
+                sessions.remove(p)
+            }
             if (p in accounts) sync(p)
         }
+        sessions[p] = job
+        job.start()
     }
 
     fun cancel(p: Tracker) { sessions[p]?.cancel() }

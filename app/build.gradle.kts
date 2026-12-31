@@ -4,6 +4,21 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose") version "2.3.20"
 }
 
+// Public OAuth identifiers only. An APK cannot keep a client secret.
+val oauthDomain = providers.environmentVariable("INTERVAL_OAUTH_HOST").orNull.orEmpty().trim().lowercase()
+require(oauthDomain.isEmpty() || oauthDomain.matches(Regex("""[a-z0-9][a-z0-9.-]*\.[a-z]{2,}"""))) {
+    "INTERVAL_OAUTH_HOST must be a hostname without a scheme, port or path"
+}
+val oauthScheme = if (oauthDomain.isNotEmpty()) "https" else
+    if (System.getenv("INTERVAL_PREVIEW_KEYSTORE").isNullOrBlank()) "com.chandradev.interval.dev"
+    else "com.chandradev.interval.preview"
+val oauthHost = oauthDomain.ifEmpty { "login" }
+val clientIds = listOf("TRAKT_CLIENT_ID", "SIMKL_CLIENT_ID", "MDBLIST_CLIENT_ID").associateWith { name ->
+    providers.environmentVariable(name).orNull.orEmpty().trim().also {
+        require(it.isEmpty() || it.matches(Regex("[A-Za-z0-9._~-]{4,256}"))) { "Invalid public ID in $name" }
+    }
+}
+
 android {
     namespace = "com.chandradev.interval"
     compileSdk = 36
@@ -14,6 +29,11 @@ android {
         versionCode = 18
         versionName = "0.11.0"
         manifestPlaceholders["appLabel"] = "Interval"
+        manifestPlaceholders["oauthScheme"] = oauthScheme
+        manifestPlaceholders["oauthHost"] = oauthHost
+        manifestPlaceholders["verifyOAuth"] = oauthDomain.isNotEmpty().toString()
+        buildConfigField("String", "OAUTH_BASE", "\"$oauthScheme://$oauthHost/oauth\"")
+        clientIds.forEach { (name, id) -> buildConfigField("String", name, "\"$id\"") }
     }
     val previewKeystore = System.getenv("INTERVAL_PREVIEW_KEYSTORE")
     if (!previewKeystore.isNullOrBlank()) {
@@ -34,7 +54,7 @@ android {
         applicationIdSuffix = if (preview) ".preview" else ".dev"
         manifestPlaceholders["appLabel"] = if (preview) "Interval Preview" else "Interval Dev"
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

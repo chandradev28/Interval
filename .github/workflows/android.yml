@@ -35,6 +35,11 @@ jobs:
           printf '%s' "$KEYSTORE_B64" | tr -d '\r\n' | base64 --decode > "$RUNNER_TEMP/preview.keystore"
           echo "INTERVAL_PREVIEW_KEYSTORE=$RUNNER_TEMP/preview.keystore" >> "$GITHUB_ENV"
       - name: Test and build debug APK
+        env:
+          TRAKT_CLIENT_ID: ${{ vars.TRAKT_CLIENT_ID }}
+          SIMKL_CLIENT_ID: ${{ vars.SIMKL_CLIENT_ID }}
+          MDBLIST_CLIENT_ID: ${{ vars.MDBLIST_CLIENT_ID }}
+          INTERVAL_OAUTH_HOST: ${{ vars.INTERVAL_OAUTH_HOST }}
         run: ./gradlew testDebugUnitTest assembleDebug
       - name: Remove temporary signing key
         if: always()

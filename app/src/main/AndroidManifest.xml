@@ -8,6 +8,16 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/episode_share_paths" />
         </provider>
         <activity android:name=".MainActivity" android:windowSoftInputMode="adjustResize" android:exported="true"/>
+        <activity android:name=".TrackingCallbackActivity" android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter android:autoVerify="${verifyOAuth}">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="${oauthScheme}" android:host="${oauthHost}" android:path="/oauth/trakt"/>
+                <data android:scheme="${oauthScheme}" android:host="${oauthHost}" android:path="/oauth/simkl"/>
+            </intent-filter>
+        </activity>
         <activity android:name=".StreamActivity" android:exported="false" android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"/>
         <activity android:name=".TrailerActivity" android:exported="false"

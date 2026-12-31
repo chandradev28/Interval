@@ -23,10 +23,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -236,9 +234,7 @@ private fun AccountCard(p: Tracker, hub: TrackingStore, library: Library, open: 
 
 @Composable
 private fun LinkAccount(p: Tracker, hub: TrackingStore) {
-    var client by remember { mutableStateOf("") }
-    var secret by remember { mutableStateOf("") }
-    val focus = LocalFocusManager.current
+    val browserUrl = hub.browserUrls[p]
     val context = LocalContext.current
     val session = hub.links[p]
     var browserError by remember { mutableStateOf(false) }
@@ -246,25 +242,33 @@ private fun LinkAccount(p: Tracker, hub: TrackingStore) {
         browserError = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.isFailure
     }
     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (hub.busy[p] == true) {
-            if (session != null) {
-                Text("Approve Interval in your browser with this code.", color = pageMuted)
-                SelectionContainer { Text(session.display, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = accentText) }
-                GlassButton({ visit(session.url) }) { Text("Open ${p.label}") }
-            } else Text("Requesting a sign-in code…", color = pageMuted)
-            TextButton({ hub.cancel(p) }) { Text("Cancel") }
-        } else {
-            Text("Use a registered ${p.label} application. Approve access in your browser to sync lists, ratings and playback.",
-                fontSize = 14.sp, lineHeight = 19.sp, color = pageMuted)
-            Text("Application settings", Modifier.clickable { visit(p.developer) }.padding(vertical = 5.dp), color = accentText)
-            OutlinedTextField(client, { client = it.trim() }, Modifier.fillMaxWidth(), singleLine = true,
-                shape = RoundedCornerShape(16.dp), label = { Text("Client ID") })
-            if (p == Tracker.Trakt) OutlinedTextField(secret, { secret = it.trim() }, Modifier.fillMaxWidth(),
-                singleLine = true, shape = RoundedCornerShape(16.dp), label = { Text("Client secret") },
-                visualTransformation = PasswordVisualTransformation())
-            GlassButton({ focus.clearFocus(); hub.connect(p, client, secret); secret = "" },
-                enabled = !hub.privacy && client.isNotBlank() && (p != Tracker.Trakt || secret.isNotBlank())) {
-                Text("Connect ${p.label}")
+        when {
+            hub.busy[p] == true -> {
+                when {
+                    session != null -> {
+                        Text("Approve Interval on MDBList. If prompted, enter this code.", color = pageMuted)
+                        SelectionContainer {
+                            Text(session.display, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = accentText)
+                        }
+                        GlassButton({ visit(session.url) }) { Text("Open MDBList") }
+                    }
+                    browserUrl != null -> {
+                        Text("Finish signing in on ${p.label} and allow access to Interval.", color = pageMuted)
+                        GlassButton({ visit(browserUrl) }) { Text("Reopen ${p.label}") }
+                    }
+                    else -> Text("Connecting to ${p.label}…", color = pageMuted)
+                }
+                TextButton({ hub.cancel(p) }) { Text("Cancel") }
+            }
+            else -> {
+                val description = when {
+                    hub.privacy -> "Turn off private mode to connect."
+                    p.clientId.isBlank() -> "${p.label} sign-in is unavailable in this version of Interval."
+                    else -> "Sign in on ${p.label} to sync your library, ratings and watch progress."
+                }
+                Text(description, fontSize = 14.sp, lineHeight = 19.sp, color = pageMuted)
+                GlassButton({ browserError = false; hub.connect(p, ::visit) },
+                    enabled = !hub.privacy && p.clientId.isNotBlank()) { Text("Connect ${p.label}") }
             }
         }
         if (browserError) Text("No browser available.", color = pageMuted)

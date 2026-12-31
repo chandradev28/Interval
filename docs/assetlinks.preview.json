@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.chandradev.interval.preview",
+      "sha256_cert_fingerprints": ["33:4B:8D:4D:80:6F:30:95:03:94:36:1D:3B:3D:F4:CC:6E:2A:29:E5:3B:BC:04:3F:C5:79:5C:16:DF:FB:C6:F8"]
+    }
+  }
+]

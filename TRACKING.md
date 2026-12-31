@@ -1,11 +1,32 @@
 # Tracking in Interval
 
-Open **Settings → Tracking** to connect Trakt, SIMKL or MDBList. Each service needs a registered OAuth application with device authorization. This checkout contains no application credentials for those services.
+Open **Settings → Tracking** and expand the service you want to use.
 
-1. Expand the service card. Use **Application settings** to find the provider's settings. Enter the client ID and, for Trakt, the client secret from your own application. Only enter credentials on your device. The MDBList metadata API key in Integrations is separate.
-2. Tap **Connect**, open the provider in your browser and approve the code. Return to Interval before the code expires. After the first sync, choose either or both sources.
+1. Tap **Connect**. Sign in with your own account on the provider's website and approve Interval. Trakt and SIMKL return to the app automatically. For MDBList, use the displayed code if prompted and return to Interval.
+2. Wait for the first sync. A service marked unavailable needs to be enabled by the developer in a future build. You can keep using local tracking meanwhile.
 3. Use **Library Source** to choose where adding or removing a title takes effect. Trakt supports the watchlist and personal lists, SIMKL supports status lists, and MDBList supports the watchlist and static lists. Choose a specific list under **Library list**. Changing sources leaves the other libraries intact. Trakt and MDBList keep Interval-only shelf labels on this device.
 4. Use **Watch Progress** independently for resume, Continue Watching and history. For example, combine a Trakt library with SIMKL progress. Newer local playback wins over older remote positions. Interval converts percentages to positions once the player knows the duration. An external player needs to return playback information for Interval to record progress.
+
+## Developer setup
+
+Register **Interval** once per provider. The app never needs user passwords or a shared client secret. Put the three **public client IDs** in [Repository variables](https://github.com/chandradev28/Interval/settings/variables/actions) using **New repository variable**. Only enter the ID itself, without quotes. Variables are read when GitHub Actions builds the APK. Changes require a new APK. A missing ID disables only that provider.
+
+| Variable | Where to register | Preview configuration |
+| --- | --- | --- |
+| `TRAKT_CLIENT_ID` | [Trakt My Apps](https://developer.trakt.tv/apps) | Create a development app, enable browser sign-in with PKCE and register `com.chandradev.interval.preview://login/oauth/trakt`. Invite testers in Trakt. |
+| `SIMKL_CLIENT_ID` | [SIMKL developer settings](https://simkl.com/settings/developer/) | Choose AUTH V2 and **Mobile, desktop & browser apps**. Register `com.chandradev.interval.preview://login/oauth/simkl`. Interval requests `media:read media:write`. |
+| `MDBLIST_CLIENT_ID` | [MDBList developer portal](https://mdblist.com/developer/) | Register an OAuth app with device authorization and write access. This flow uses no redirect. The metadata API key in Integrations is separate. |
+
+For unsigned-by-Preview development builds, the default URI scheme is `com.chandradev.interval.dev`. Use the same variable names in the environment for non-Actions builds.
+
+### Verified links for public distribution
+
+[Trakt production access](https://developer.trakt.tv/docs/create-an-app) requires a domain you control and a separate production client ID. Use HTTPS also if a provider does not accept the development scheme.
+
+1. Set the optional repository variable `INTERVAL_OAUTH_HOST` to your hostname without protocol or path, for example `login.example.org`. This switches **both** redirect addresses to HTTPS.
+2. Register `https://login.example.org/oauth/trakt` and `https://login.example.org/oauth/simkl` with the respective services, substituting your actual hostname. No trailing slash. Update the client IDs to match those registrations.
+3. Serve [the Preview association file](docs/assetlinks.preview.json) as `https://login.example.org/.well-known/assetlinks.json` with JSON content type and no redirects. Merge it with existing entries if present. It contains only the public signing fingerprint and package name verified by the Preview workflow. For another signing certificate or package use the corresponding values. See [Android App Links](https://developer.android.com/training/app-links/configure-assetlinks).
+4. Build and install the configured APK. Verify link handling on a device before inviting users. Avoid logging OAuth callback query strings on the website.
 
 ## What gets shared
 
